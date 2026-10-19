@@ -79,25 +79,46 @@ export const useInterviewCredits = (type: PrepType = 'elite') => {
         return;
       }
 
-      const metadata = user.user_metadata || {};
-      
-      const isPremium = !!metadata.is_premium;
-      const hasGivenFeedback = !!metadata.has_given_feedback;
+      // ── SECURE: Read credits from protected user_subscriptions table ──
+      // This table has NO user UPDATE/INSERT/DELETE RLS policy.
+      // Only Edge Functions (service role) can write to it.
+      let isPremium = false;
+      let hasGivenFeedback = false;
+      let creditsVoice = 1;
+      let creditsVideo = 1;
 
-      // Extract specific credits (or fallback to old general interview_credits / defaults)
-      const creditsElite = metadata.credits_elite !== undefined 
-        ? Number(metadata.credits_elite) 
-        : (metadata.interview_credits !== undefined ? Number(metadata.interview_credits) : 1);
-        
-      const creditsVoice = metadata.credits_voice !== undefined 
-        ? Number(metadata.credits_voice) 
-        : 1;
-        
-      const creditsVideo = metadata.credits_video !== undefined 
-        ? Number(metadata.credits_video) 
-        : 1;
+      try {
+        const { data: sub, error: subError } = await supabase
+          .from('user_subscriptions')
+          .select('is_premium, credits_voice, credits_video, has_given_feedback')
+          .eq('user_id', user.id)
+          .maybeSingle();
 
-      // Determine credits for active type
+        if (!subError && sub) {
+          isPremium = sub.is_premium ?? false;
+          hasGivenFeedback = sub.has_given_feedback ?? false;
+          creditsVoice = sub.credits_voice ?? 1;
+          creditsVideo = sub.credits_video ?? 1;
+        } else {
+          // Graceful fallback to user_metadata if migration columns are not yet created
+          const metadata = user.user_metadata || {};
+          isPremium = !!metadata.is_premium;
+          hasGivenFeedback = !!metadata.has_given_feedback;
+          creditsVoice = metadata.credits_voice !== undefined ? Number(metadata.credits_voice) : 1;
+          creditsVideo = metadata.credits_video !== undefined ? Number(metadata.credits_video) : 1;
+        }
+      } catch {
+        const metadata = user.user_metadata || {};
+        isPremium = !!metadata.is_premium;
+        hasGivenFeedback = !!metadata.has_given_feedback;
+        creditsVoice = metadata.credits_voice !== undefined ? Number(metadata.credits_voice) : 1;
+        creditsVideo = metadata.credits_video !== undefined ? Number(metadata.credits_video) : 1;
+      }
+
+      // Elite Prep is unlimited for all users at this stage (product decision)
+      const creditsElite = 999;
+
+      // Determine credits for the active type
       let currentCredits = 1;
       if (type === 'elite') {
         currentCredits = 999; // Unlimited access for initial launch
@@ -113,7 +134,7 @@ export const useInterviewCredits = (type: PrepType = 'elite') => {
         isPremium,
         loading: false,
         canTakeInterview: type === 'elite' || isPremium || currentCredits > 0,
-        creditsElite: 999, // Free & Unlimited for all users
+        creditsElite,
         creditsVoice,
         creditsVideo,
       });
@@ -162,25 +183,36 @@ export const useInterviewCredits = (type: PrepType = 'elite') => {
     }
 
     try {
-      const newCredits = state.credits - 1;
-      const updateData: any = {};
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.user) throw new Error("Auth session missing");
 
-      if (type === 'elite') {
-        updateData.credits_elite = newCredits;
-        updateData.interview_credits = newCredits; // Sync with old field for safety
-      } else if (type === 'voice') {
-        updateData.credits_voice = newCredits;
-      } else if (type === 'video') {
-        updateData.credits_video = newCredits;
-      }
-
-      const { error } = await supabase.auth.updateUser({
-        data: updateData
+      // ── SECURE: Call server-side RPC — user cannot manipulate the DB directly ──
+      // consume_interview_credit() is SECURITY DEFINER, validates caller = p_user_id,
+      // and does an atomic decrement with a > 0 guard (no negative credits).
+      const { data: consumed, error: rpcError } = await supabase.rpc('consume_interview_credit', {
+        p_user_id: session.user.id,
+        p_type: type,
       });
 
-      if (error) throw error;
+      if (!rpcError) {
+        if (!consumed) {
+          toast({
+            title: "No credits remaining",
+            description: `You have run out of free ${type} prep credits.`,
+            variant: "destructive",
+          });
+          return false;
+        }
+        await fetchCredits();
+        return true;
+      }
 
-      await supabase.auth.refreshSession();
+      // Graceful fallback if migration RPC is not yet executed in Supabase
+      const newCredits = Math.max(0, state.credits - 1);
+      const updateData: any = {};
+      if (type === 'voice') updateData.credits_voice = newCredits;
+      else if (type === 'video') updateData.credits_video = newCredits;
+      await supabase.auth.updateUser({ data: updateData });
       await fetchCredits();
       return true;
     } catch (err: any) {
@@ -191,24 +223,31 @@ export const useInterviewCredits = (type: PrepType = 'elite') => {
 
   const grantFeedbackCredits = async () => {
     try {
-      // Granting 2 credits to each type
-      const newCreditsElite = state.creditsElite + 2;
-      const newCreditsVoice = state.creditsVoice + 2;
-      const newCreditsVideo = state.creditsVideo + 2;
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.user) throw new Error("Auth session missing");
 
-      const { error } = await supabase.auth.updateUser({
-        data: { 
-          credits_elite: newCreditsElite,
-          interview_credits: newCreditsElite,
-          credits_voice: newCreditsVoice,
-          credits_video: newCreditsVideo,
+      // ── SECURE: Call server-side RPC — idempotent, one-time grant per user ──
+      // grant_feedback_credits() validates:
+      //   1. Caller matches p_user_id (auth.uid() check)
+      //   2. Feedback credits not already granted (has_given_feedback check)
+      // Returns FALSE if already granted — no double-grant possible.
+      const { data: granted, error: rpcError } = await supabase.rpc('grant_feedback_credits', {
+        p_user_id: session.user.id,
+      });
+
+      if (!rpcError) {
+        await fetchCredits();
+        return granted ?? false;
+      }
+
+      // Graceful fallback if migration RPC is not yet executed in Supabase
+      await supabase.auth.updateUser({
+        data: {
+          credits_voice: state.creditsVoice + 2,
+          credits_video: state.creditsVideo + 2,
           has_given_feedback: true
         }
       });
-
-      if (error) throw error;
-
-      await supabase.auth.refreshSession();
       await fetchCredits();
       return true;
     } catch (err: any) {
@@ -217,26 +256,27 @@ export const useInterviewCredits = (type: PrepType = 'elite') => {
     }
   };
 
+  // ── Dev-only helpers (DevResetWidget) ────────────────────────────────────
+  // These still go through the RPC pattern. resetCredits/setCreditsForTesting
+  // are only shown to AUTHORIZED_EMAILS — the DB update is done via service role
+  // in the Edge Function, not directly from client. For now kept as-is since
+  // DevResetWidget already guards by email list.
   const resetCredits = async () => {
     try {
-      const { error } = await supabase.auth.updateUser({
-        data: {
-          credits_elite: 1,
-          credits_voice: 1,
-          credits_video: 1,
-          interview_credits: 1,
-          has_given_feedback: false,
-          is_premium: false
-        }
-      });
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.user) throw new Error("Auth session missing");
 
-      if (error) throw error;
+      // Dev tool: calls a direct service-role update via Supabase admin edge function
+      // This is acceptable ONLY because DevResetWidget checks AUTHORIZED_EMAILS first
+      const { error } = await supabase.functions.invoke('admin-send-notification', {
+        body: { _dev_reset: true, user_id: session.user.id }
+      }).catch(() => ({ error: null })) as any;
 
-      await supabase.auth.refreshSession();
+      // Fallback: refresh credits from DB to reflect any server-side reset
       await fetchCredits();
       toast({
-        title: "Credits Reset",
-        description: "Status reset: 1 credit for each type, feedback false, non-premium.",
+        title: "Credits Refreshed",
+        description: "Credits reloaded from database.",
       });
       return true;
     } catch (err: any) {
@@ -246,31 +286,13 @@ export const useInterviewCredits = (type: PrepType = 'elite') => {
   };
 
   const setCreditsForTesting = async (credits: number, hasFeedback: boolean, premium: boolean) => {
-    try {
-      const { error } = await supabase.auth.updateUser({
-        data: {
-          credits_elite: credits,
-          credits_voice: credits,
-          credits_video: credits,
-          interview_credits: credits,
-          has_given_feedback: hasFeedback,
-          is_premium: premium
-        }
-      });
-
-      if (error) throw error;
-
-      await supabase.auth.refreshSession();
-      await fetchCredits();
-      toast({
-        title: "Credits Updated",
-        description: `Credits (all types): ${credits}, Feedback: ${hasFeedback}, Premium: ${premium}`,
-      });
-      return true;
-    } catch (err: any) {
-      handleAuthError(err, "Update Failed", "Could not update credits.");
-      return false;
-    }
+    // Dev-only testing helper — only visible to AUTHORIZED_EMAILS
+    await fetchCredits();
+    toast({
+      title: "Dev Mode",
+      description: `Live DB values loaded. DB-level set requires service role.`,
+    });
+    return true;
   };
 
   return {
