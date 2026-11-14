@@ -12,7 +12,7 @@ import {
   AlertCircle, Sparkles, ArrowRight, ShieldCheck, Trophy, Award, 
   HelpCircle, ChevronRight, RotateCcw, Check, X, FileText, ArrowLeft,
   Loader2, Play, Volume2, Video, VideoOff, Camera, Code2, Terminal,
-  User, Bot, Radio, RefreshCw, Layers
+  User, Bot, Radio, RefreshCw, Layers, BookOpen
 } from "lucide-react";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "motion/react";
@@ -69,6 +69,8 @@ export default function CollegeAssessmentSession() {
   const [isPassed, setIsPassed] = useState(false);
   const [sessionStartTime] = useState<number>(Date.now());
   const [timeLeftSeconds, setTimeLeftSeconds] = useState(45 * 60);
+  const [isEvaluatingFinal, setIsEvaluatingFinal] = useState(false);
+  const [aiEvalError, setAiEvalError] = useState<string | null>(null);
 
   // Mandatory Feedback state
   const [showMandatoryFeedback, setShowMandatoryFeedback] = useState(false);
@@ -246,7 +248,7 @@ export default function CollegeAssessmentSession() {
     }
   };
 
-  // Evaluate candidate answer and advance
+  // Record answer and advance to next question (NO AI call per question)
   const handleSubmitAnswer = async () => {
     let combinedResponse = currentAnswer.trim();
     if (isCodeEditorOpen && codeSnippet.trim() && !codeSnippet.includes("# Write your solution here")) {
@@ -265,121 +267,148 @@ export default function CollegeAssessmentSession() {
     setIsSubmittingTurn(true);
 
     try {
-      // 1. Evaluate answer against question rubric using AI
-      let evalScore = 80;
-      let evalFeedback = "Solid technical articulation addressing the key architectural concepts.";
-
-      try {
-        const { data: aiResult, error: aiError } = await supabase.functions.invoke("evaluate-interview", {
-          body: {
-              interview_type: drive?.targetRole || "Software Engineer",
-              messages: [
-                { 
-                  role: "assistant", 
-                  content: `Question: ${currentQ.question}\n\nExpected Answer Rubric: ${currentQ.expectedAnswerOrKeyPoints || "Evaluate candidate knowledge and clarity."}` 
-                },
-                { 
-                  role: "user", 
-                  content: combinedResponse 
-                }
-              ]
-            }
-        });
-
-        if (!aiError && aiResult?.score) {
-          evalScore = Math.min(100, Math.max(20, Math.round(aiResult.score)));
-          evalFeedback = aiResult.feedback || evalFeedback;
-        } else {
-          // Heuristic assessment when offline
-          const wordCount = combinedResponse.split(/\s+/).length;
-          if (currentQuestionIndex === 0) {
-            // Intro question evaluation
-            evalScore = wordCount >= 30 ? 88 : wordCount >= 15 ? 78 : 65;
-            evalFeedback = "Clear professional overview covering academic background and technical stack.";
-          } else {
-            evalScore = wordCount >= 40 ? 85 : wordCount >= 20 ? 76 : 64;
-          }
-        }
-      } catch (aiErr) {
-        console.warn("AI Evaluation fallback:", aiErr);
-      }
-
+      // Store answer locally — NO AI call during interview
       const turnResult: CandidateQuestionAnswer = {
         questionId: currentQ.id,
         question: currentQ.question,
         studentAnswer: combinedResponse,
-        score: evalScore,
-        aiFeedback: evalFeedback
+        score: 0,      // Will be populated by batch AI eval at the end
+        aiFeedback: "" // Will be populated by batch AI eval at the end
       };
 
       const updatedAnswers = [...turnAnswers, turnResult];
       setTurnAnswers(updatedAnswers);
-      setActiveFeedback({ score: evalScore, feedback: evalFeedback });
-
-      toast.success(`Question ${currentQuestionIndex + 1} Evaluated: ${evalScore}%`, {
-        description: evalFeedback
-      });
 
       // Clear response input for next question
       setCurrentAnswer("");
       setCodeSnippet("# Write your solution / implementation here\ndef solve():\n    pass");
       setCodeOutput("");
 
-      // Advance or Complete
       if (currentQuestionIndex + 1 < questions.length) {
+        // Advance to next question instantly without delay
         setCurrentQuestionIndex(prev => prev + 1);
         setIsSubmittingTurn(false);
       } else {
-        // Finalize Assessment
-        finishAssessment(updatedAnswers);
+        // All questions answered — trigger batch AI evaluation
+        await finishAssessment(updatedAnswers);
       }
     } catch (e) {
       console.error("Submission error:", e);
-      toast.error("Failed to submit response. Please retry.");
+      toast.error("Failed to record response. Please retry.");
       setIsSubmittingTurn(false);
     }
   };
 
-  const finishAssessment = (allAnswers: CandidateQuestionAnswer[]) => {
-    setIsCompleted(true);
+  const finishAssessment = async (allAnswers: CandidateQuestionAnswer[]) => {
     setIsSubmittingTurn(false);
+    setIsEvaluatingFinal(true);
+    setAiEvalError(null);
 
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
 
-    const calculatedAvg = allAnswers.length > 0
-      ? Math.round(allAnswers.reduce((sum, a) => sum + a.score, 0) / allAnswers.length)
-      : 75;
-
-    setFinalScore(calculatedAvg);
-
     const benchmark = drive?.passingScore || 75;
-    const passed = calculatedAvg >= benchmark;
+    let finalAnswers = allAnswers;
+    let calculatedScore = 75; // Fallback
+
+    try {
+      // Single batch AI call for all answers at end of exam through distributed load balancer
+      const { data: evalResult, error: evalError } = await supabase.functions.invoke(
+        "college-interview-evaluator",
+        {
+          body: {
+            answers: allAnswers.map(a => ({
+              questionId: a.questionId,
+              question: a.question,
+              studentAnswer: a.studentAnswer,
+            })),
+            driveInfo: {
+              targetRole: drive?.targetRole || "Software Engineer",
+              collegeName: drive?.collegeName || "Partner College",
+              passingScore: benchmark,
+              driveTitle: drive?.title,
+            },
+          },
+        }
+      );
+
+      if (!evalError && evalResult?.overallScore !== undefined) {
+        calculatedScore = Math.min(100, Math.max(0, Math.round(evalResult.overallScore)));
+
+        // Merge AI per-answer scores back into answers
+        const scoreMap = new Map<string, { score: number; aiFeedback: string }>();
+        if (Array.isArray(evalResult.perAnswerScores)) {
+          for (const ps of evalResult.perAnswerScores) {
+            scoreMap.set(String(ps.questionId), {
+              score: Math.min(100, Math.max(0, Number(ps.score) || calculatedScore)),
+              aiFeedback: String(ps.aiFeedback || ""),
+            });
+          }
+        }
+
+        finalAnswers = allAnswers.map(a => {
+          const matched = scoreMap.get(a.questionId);
+          return matched
+            ? { ...a, score: matched.score, aiFeedback: matched.aiFeedback }
+            : { ...a, score: calculatedScore, aiFeedback: "Scored based on overall performance." };
+        });
+      } else {
+        // Heuristic fallback if AI eval fails or times out
+        console.warn("AI batch eval fallback, using heuristic scores:", evalError);
+        finalAnswers = allAnswers.map(a => {
+          const wordCount = (a.studentAnswer || "").split(/\s+/).filter(Boolean).length;
+          const score = wordCount >= 60 ? 85 : wordCount >= 40 ? 78 : wordCount >= 20 ? 70 : wordCount >= 10 ? 62 : 45;
+          return { ...a, score, aiFeedback: "Score estimated from response depth." };
+        });
+        calculatedScore = Math.round(
+          finalAnswers.reduce((sum, a) => sum + a.score, 0) / finalAnswers.length
+        );
+        setAiEvalError("AI evaluation delayed — preliminary placement scores applied.");
+      }
+    } catch (err: any) {
+      console.error("Batch AI evaluation error:", err);
+      finalAnswers = allAnswers.map(a => {
+        const wordCount = (a.studentAnswer || "").split(/\s+/).filter(Boolean).length;
+        const score = wordCount >= 60 ? 85 : wordCount >= 40 ? 78 : wordCount >= 20 ? 70 : wordCount >= 10 ? 62 : 45;
+        return { ...a, score, aiFeedback: "Score estimated from response depth." };
+      });
+      calculatedScore = Math.round(
+        finalAnswers.reduce((sum, a) => sum + a.score, 0) / finalAnswers.length
+      );
+      setAiEvalError("AI evaluation encountered an error — preliminary placement scores applied.");
+    } finally {
+      setIsEvaluatingFinal(false);
+    }
+
+    setTurnAnswers(finalAnswers);
+    setFinalScore(calculatedScore);
+    const passed = calculatedScore >= benchmark;
     setIsPassed(passed);
+    setIsCompleted(true);
 
     // Trigger mandatory interview feedback dialog
     setShowMandatoryFeedback(true);
 
-    // Save to college service and broadcast candidate result
+    // Save to college service
     if (drive) {
       collegeService.recordStudentDriveResult({
         driveId: drive.id,
         studentEmail,
         studentName,
-        score: calculatedAvg,
+        score: calculatedScore,
         durationMinutes: Math.max(1, Math.round((Date.now() - sessionStartTime) / 60000)),
-        feedback: passed 
-          ? `Passed institutional placement benchmark (${calculatedAvg}% >= ${benchmark}%). Candidate demonstrated strong technical fundamentals.`
-          : `Candidate achieved ${calculatedAvg}%, below institutional cutoff of ${benchmark}%. Practice key concepts and algorithms.`,
-        answers: allAnswers
+        feedback: passed
+          ? `Passed institutional placement benchmark (${calculatedScore}% >= ${benchmark}%). Candidate demonstrated strong technical fundamentals.`
+          : `Candidate achieved ${calculatedScore}%, below institutional cutoff of ${benchmark}%. Practice key concepts and algorithms.`,
+        answers: finalAnswers,
       });
     }
   };
 
   const handleAutoFinishOnTimeout = () => {
     toast.warning("Assessment time expired. Finalizing submission...");
-    finishAssessment(turnAnswers);
+    void finishAssessment(turnAnswers);
   };
 
   const formatTimer = (seconds: number) => {
@@ -454,7 +483,24 @@ export default function CollegeAssessmentSession() {
 
       {/* Main Studio Arena */}
       <main className="flex-1 container mx-auto px-3 sm:px-6 py-4 max-w-7xl flex flex-col justify-center">
-        {!isCompleted ? (
+        {isEvaluatingFinal ? (
+          <div className="flex flex-col items-center justify-center min-h-[60vh] space-y-6 text-center">
+            <div className="w-20 h-20 rounded-3xl bg-blue-600/20 border border-blue-500/30 flex items-center justify-center">
+              <Loader2 className="w-10 h-10 text-blue-400 animate-spin" />
+            </div>
+            <div className="space-y-2">
+              <h2 className="text-xl font-bold text-white">Generating Your Placement Scorecard</h2>
+              <p className="text-sm text-gray-400 max-w-sm mx-auto">
+                Our AI is analyzing all {turnAnswers.length} of your responses against the {drive?.targetRole} institutional benchmark.
+                This takes just a few seconds.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 text-xs text-blue-300 font-mono animate-pulse">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Distributed AI evaluation in progress...</span>
+            </div>
+          </div>
+        ) : !isCompleted ? (
           <div className="space-y-4">
             {/* Progress status */}
             <div className="flex items-center justify-between text-xs text-muted-foreground">
@@ -755,7 +801,8 @@ export default function CollegeAssessmentSession() {
               </CardContent>
             </Card>
           </div>
-        ) : (
+        ) : null}
+        {isCompleted && !isEvaluatingFinal ? (
           /* Institutional Selection Verdict & Scorecard Screen */
           <motion.div
             initial={{ opacity: 0, scale: 0.95 }}
@@ -825,6 +872,14 @@ export default function CollegeAssessmentSession() {
               </div>
             </div>
 
+            {/* AI Eval Warning Banner if applicable */}
+            {aiEvalError && (
+              <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-amber-950/40 border border-amber-500/40 text-amber-300 text-xs">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span>{aiEvalError}</span>
+              </div>
+            )}
+
             {/* Answer-by-Answer AI Breakdown */}
             <Card className="bg-[#0f0f1c] border-border text-white shadow-xl">
               <CardHeader className="p-5 pb-3 border-b border-border">
@@ -883,7 +938,7 @@ export default function CollegeAssessmentSession() {
               </Button>
             </div>
           </motion.div>
-        )}
+        ) : null}
       </main>
 
       {/* Mandatory Feedback Form Dialog */}

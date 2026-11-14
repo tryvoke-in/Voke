@@ -27,19 +27,27 @@ export interface GeminiPipelineResult {
   stream?: any;
   errorText?: string;
   providerInfo?: any;
+  usageMetadata?: any;
+  modelName?: string;
 }
 
 export async function callGeminiPipeline(options: GeminiPipelineOptions, isStream = false): Promise<GeminiPipelineResult> {
   const keys = getGeminiApiKeys();
-  const modelsToTry = [
+  const rawModels = [
     ...(options.modelName ? [options.modelName] : []),
+    'gemini-3.5-flash-lite',
     'gemini-3.1-flash-lite',
-    'gemini-2.5-flash',
-    'gemini-1.5-flash'
+    'gemini-3.5-flash',
+    'gemini-3.8-flash'
   ];
+  // Filter out deprecated models like 2.5-flash, 1.5-flash, 2.0-flash
+  const modelsToTry = [...new Set(rawModels)].filter(
+    m => !m.includes('2.5-flash') && !m.includes('1.5-flash') && !m.includes('2.0-flash')
+  );
 
   let allErrors: string[] = [];
 
+  // 1. Try Google Gemini models in sequence
   for (const currentModel of modelsToTry) {
     let currentKeyIndex = 0;
     while (currentKeyIndex < keys.length) {
@@ -93,16 +101,76 @@ export async function callGeminiPipeline(options: GeminiPipelineOptions, isStrea
         const errorText = await response.text();
         allErrors.push('[' + currentModel + ' Key ' + currentKeyIndex + '] ' + response.status + ': ' + errorText.substring(0, 200));
 
-        if (response.status === 429 || response.status === 403 || response.status < 500) {
+        if (response.status === 404) {
+          // Model does not exist or deprecated, skip to next model immediately (don't burn other keys)
+          break;
+        } else if (response.status === 429 || response.status === 403) {
+          // Key quota / permission issue, try next key
           currentKeyIndex++;
           continue;
         } else {
-          break; // 5xx error, switch to next model
+          // 5xx (e.g. 503 high demand spike), switch to next model immediately
+          break;
         }
       } catch (err: any) {
         allErrors.push('[' + currentModel + ' Key ' + currentKeyIndex + '] Exception: ' + err.message);
         break; // Network fail, try next model
       }
+    }
+  }
+
+  // 2. Fallback to Groq (llama-3.3-70b-versatile) if all Gemini models/keys fail
+  const groqKey = Deno.env.get("GROQ_API_KEY") || Deno.env.get("GROQ_KEY_1") || Deno.env.get("GROQ_KEY_2") || Deno.env.get("GROQ_KEY_3");
+  if (groqKey) {
+    try {
+      console.warn("[gemini-pipeline] All Gemini models failed, attempting Groq fallback...");
+      const groqMessages = [
+        { role: "system", content: options.systemPrompt },
+        ...options.geminiContents.map(c => ({
+          role: c.role === 'model' ? 'assistant' : 'user',
+          content: c.parts?.map((p: any) => p.text).join('\n') || ''
+        }))
+      ];
+      const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${groqKey}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          model: "llama-3.3-70b-versatile",
+          messages: groqMessages,
+          temperature: options.temperature ?? 0.6,
+          stream: isStream,
+          ...(options.responseSchema ? { response_format: { type: "json_object" } } : {})
+        })
+      });
+
+      if (groqRes.ok) {
+        if (isStream) {
+          return {
+            ok: true,
+            status: 200,
+            stream: groqRes.body,
+            providerInfo: { provider: 'Groq', model: 'llama-3.3-70b-versatile', apiLabel: '(llama-3.3-70b)' }
+          };
+        }
+        const groqData = await groqRes.json();
+        const aiContent = groqData.choices?.[0]?.message?.content || "";
+        return {
+          ok: true,
+          status: 200,
+          data: groqData,
+          aiContent,
+          modelName: "llama-3.3-70b-versatile",
+          providerInfo: { provider: 'Groq', model: 'llama-3.3-70b-versatile', apiLabel: '(llama-3.3-70b)' }
+        };
+      } else {
+        const groqErrText = await groqRes.text();
+        allErrors.push(`[Groq Fallback] ${groqRes.status}: ${groqErrText.substring(0, 150)}`);
+      }
+    } catch (groqErr: any) {
+      allErrors.push(`[Groq Fallback Exception] ${groqErr.message}`);
     }
   }
 

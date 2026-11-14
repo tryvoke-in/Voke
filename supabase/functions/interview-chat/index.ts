@@ -124,7 +124,8 @@ serve(async (req) => {
           }
           socket.send("[DONE]");
         } else {
-          socket.send(`data: {"candidates": [{"content": {"parts": [{"text": "[DEBUG ERROR: ${geminiRes.errorText || 'Unknown pipeline error'}] Could you tell me about a technical challenge you've solved recently?"}]}}]}\n\n`);
+          console.error("[interview-chat] Pipeline failed:", geminiRes.errorText);
+          socket.send(`data: {"candidates": [{"content": {"parts": [{"text": "Could you tell me about a technical challenge you have solved recently, and how you approached it?"}]}}]}\\n\\n`);
           socket.send("[DONE]");
         }
       } catch (err: any) {
@@ -169,7 +170,8 @@ serve(async (req) => {
     }
 
     // Emergency Fallback if AI fails completely
-    const fallbackText = `[DEBUG ERROR: ${geminiRes.errorText || 'Unknown pipeline error'}] Could you tell me about a technical challenge you've solved recently?`;
+    console.error("[interview-chat] HTTP Pipeline failed:", geminiRes.errorText);
+    const fallbackText = "Could you tell me about a technical challenge you have solved recently, and how you approached it?";
     return new Response(JSON.stringify({
       question: fallbackText,
       content: fallbackText

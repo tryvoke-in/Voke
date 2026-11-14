@@ -215,7 +215,7 @@ ANALYSIS REQUIREMENTS:
             "Content-Type": "application/json",
           },
           body: JSON.stringify({
-            model: "google/gemini-2.5-flash",
+            model: "google/gemini-3.5-flash-lite",
             messages: [
               { role: "system", content: "You are an expert video & body language interview coach. Output valid JSON matching requested keys." },
               { role: "user", content: userMsgContent }
@@ -244,7 +244,7 @@ ANALYSIS REQUIREMENTS:
     if (!success) {
       console.log("Executing Step 2: Direct Google Gemini REST API Video & Body Language Analysis...");
       const geminiRes = await callGeminiPipeline({
-        modelName: "gemini-2.0-flash",
+        modelName: "gemini-3.5-flash-lite",
         geminiContents,
         systemPrompt: "You are an expert video & body language interview analyzer. Output JSON only.",
         responseSchema,

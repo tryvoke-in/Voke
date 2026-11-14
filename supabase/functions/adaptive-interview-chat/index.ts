@@ -104,7 +104,7 @@ RESPONSE STRUCTURE (Strict Markdown):
 
     // STEP 1: Try Direct Gemini REST API (gemini-3.1-flash-lite) with Primary -> Secondary Failover
     const geminiRes = await callGeminiPipeline({
-      modelName: "gemini-3.1-flash-lite",
+      modelName: "gemini-3.5-flash-lite",
       geminiContents,
       systemPrompt,
       temperature: 0.7,
@@ -126,7 +126,7 @@ RESPONSE STRUCTURE (Strict Markdown):
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
-              model: "google/gemini-2.5-flash",
+              model: "google/gemini-3.5-flash-lite",
               messages: [
                 { role: "system", content: systemPrompt },
                 ...messages,

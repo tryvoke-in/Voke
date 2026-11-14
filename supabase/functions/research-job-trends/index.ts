@@ -66,7 +66,7 @@ Base your analysis on current 2024-2025 tech market conditions.`;
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "google/gemini-2.5-flash",
+          model: "google/gemini-3.5-flash-lite",
           messages: [
             {
               role: "user",

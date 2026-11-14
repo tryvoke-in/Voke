@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useInterviewCredits } from "@/hooks/useInterviewCredits";
 import { Button } from "@/components/ui/button";
+import { useTokenCounter } from "@/contexts/TokenContext";
 import {
   FlaskConical,
   RotateCcw,
@@ -18,7 +19,8 @@ import {
   Award,
   Zap,
   RefreshCw,
-  X
+  X,
+  Cpu
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { supabase } from "@/integrations/supabase/client";
@@ -38,7 +40,7 @@ import { AUTHORIZED_EMAILS, isLocalhost } from "@/utils/devTools";
 
 export const DevResetWidget = () => {
   const [isOpen, setIsOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<'elite' | 'credits' | 'mascot' | 'pro'>('elite');
+  const [activeTab, setActiveTab] = useState<'elite' | 'credits' | 'mascot' | 'pro' | 'tokens'>('elite');
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -60,6 +62,7 @@ export const DevResetWidget = () => {
     creditsVideo,
     hasGivenFeedback,
   } = useInterviewCredits();
+  const { isTracking, tokenData, startTracking, stopTracking, resetCounter } = useTokenCounter();
 
   useEffect(() => {
     const fetchUser = async () => {
@@ -170,7 +173,7 @@ export const DevResetWidget = () => {
             </div>
 
             {/* Navigation Tabs */}
-            <div className="grid grid-cols-4 gap-1 bg-muted/50 p-1 rounded-xl mb-3 border border-border/40 overflow-x-auto">
+            <div className="grid grid-cols-5 gap-1 bg-muted/50 p-1 rounded-xl mb-3 border border-border/40 overflow-x-auto">
               <button
                 type="button"
                 onClick={() => setActiveTab('elite')}
