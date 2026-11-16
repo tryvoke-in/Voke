@@ -41,7 +41,7 @@ serve(async (req: Request) => {
     }
 
     // Check if admin
-    const adminEmails = ["sharma.priyanshu3434@gmail.com", "nikhilbhor201@gmail.com"];
+    const adminEmails = ["sharma.priyanshu3434@gmail.com", "nikhilbhor201@gmail.com", "ompawar396@gmail.com"];
     if (!user.email || !adminEmails.includes(user.email)) {
       return new Response(
         JSON.stringify({ error: "Unauthorized: Not an admin" }),

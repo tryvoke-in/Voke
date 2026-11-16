@@ -124,7 +124,7 @@ const Auth = () => {
             fullName: session.user.user_metadata?.full_name || session.user.email.split("@")[0].replace(/[._]/g, " ")
           });
         }
-        if (session.user.email === ADMIN_EMAIL) {
+        if (isAdminEmail(session.user.email)) {
           navigate("/admin");
         } else {
           navigate("/dashboard");
