@@ -7,7 +7,7 @@ import {
   LayoutDashboard, Users, Settings, LogOut, Activity, 
   Shield, AlertTriangle, Search, Bell, Database, TrendingUp,
   MoreVertical, CheckCircle2, XCircle, Clock, FileText, Plus, Image as ImageIcon, Trash2, Edit, MessageSquare, Flag, Ban, Code2, Mail, MapPin,
-  GraduationCap, Building2, ExternalLink, ShieldCheck, Award
+  GraduationCap, Building2, ExternalLink, ShieldCheck, Award, Megaphone
 } from "lucide-react";
 import { collegeService, College } from "@/services/collegeService";
 import {
@@ -32,6 +32,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { TractionChartWidget } from "@/components/admin/TractionChartWidget";
+import { InfluencerCampaignsTab } from "@/components/admin/InfluencerCampaignsTab";
 
 const formatDate = (dateString: string) => {
   if (!dateString) return "N/A";
@@ -705,6 +706,7 @@ const AdminDashboard = () => {
         <nav className="flex-1 px-4 space-y-2">
           {[
             { id: "overview", label: "Overview", icon: LayoutDashboard },
+            { id: "campaigns", label: "Influencer Campaigns", icon: Megaphone },
             { id: "colleges", label: "Partner Colleges", icon: GraduationCap },
             { id: "analytics", label: "Analytics", icon: TrendingUp },
             { id: "users", label: "User Management", icon: Users },
@@ -991,6 +993,23 @@ const AdminDashboard = () => {
                     </Table>
                   </CardContent>
                 </Card>
+              </motion.div>
+            )}
+
+            {activeTab === "campaigns" && (
+              <motion.div
+                key="campaigns"
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -20 }}
+                transition={{ duration: 0.3 }}
+              >
+                <InfluencerCampaignsTab
+                  activities={activities}
+                  users={users}
+                  isLoading={isLoadingAnalytics}
+                  onRefresh={fetchAnalytics}
+                />
               </motion.div>
             )}
 

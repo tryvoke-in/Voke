@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { getStoredUTM } from "@/utils/utm";
 
 // In-memory session ID.
 // This is cleared whenever the tab/page is closed or fully reloaded,
@@ -55,7 +56,17 @@ export const trackEvent = async (
     const userAgent = navigator.userAgent;
     
     const location = await getUserLocation();
+    const storedUtm = getStoredUTM();
+    const utmDetails = storedUtm ? {
+      utm_source: storedUtm.utm_source,
+      utm_medium: storedUtm.utm_medium,
+      utm_campaign: storedUtm.utm_campaign,
+      ...(storedUtm.utm_content ? { utm_content: storedUtm.utm_content } : {}),
+      ...(storedUtm.utm_term ? { utm_term: storedUtm.utm_term } : {}),
+    } : {};
+
     const finalActionDetails = {
+      ...utmDetails,
       ...actionDetails,
       ...(location ? { ip_city: location.city, ip_country: location.country } : {})
     };

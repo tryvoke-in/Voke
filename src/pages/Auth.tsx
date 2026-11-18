@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { trackEvent } from "@/utils/analytics";
+import { getStoredUTM } from "@/utils/utm";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -177,6 +178,7 @@ const Auth = () => {
     setLoading(true);
 
     try {
+      const storedUtm = getStoredUTM();
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
@@ -184,6 +186,11 @@ const Auth = () => {
           emailRedirectTo: `${window.location.origin}/`,
           data: {
             full_name: fullName,
+            ...(storedUtm?.utm_source ? {
+              utm_source: storedUtm.utm_source,
+              utm_medium: storedUtm.utm_medium,
+              utm_campaign: storedUtm.utm_campaign,
+            } : {}),
           },
         },
       });

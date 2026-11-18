@@ -2,14 +2,33 @@ import { useEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { trackEvent } from "@/utils/analytics";
+import { captureUTM } from "@/utils/utm";
 
 export const AnalyticsTracker = () => {
   const location = useLocation();
   const currentPathRef = useRef(location.pathname);
   const enterTimeRef = useRef(Date.now());
 
-  // 1. Track page views on location change and log previous page duration
+  // 1. Track page views on location change and capture any UTM campaign attribution
   useEffect(() => {
+    // Capture UTM attribution from URL query params (persisted in localStorage)
+    const hasUtmParams = location.search && (
+      location.search.toLowerCase().includes("utm_") || 
+      location.search.toLowerCase().includes("influencer=") || 
+      location.search.toLowerCase().includes("creator=")
+    );
+
+    if (hasUtmParams) {
+      const captured = captureUTM(location.search, location.pathname);
+      if (captured) {
+        trackEvent("campaign_landing", location.pathname, {
+          utm_source: captured.utm_source,
+          utm_medium: captured.utm_medium,
+          utm_campaign: captured.utm_campaign,
+        });
+      }
+    }
+
     // Track new page view
     trackEvent("page_view", location.pathname, {
       search: location.search,
