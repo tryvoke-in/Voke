@@ -977,7 +977,7 @@ const Profile = () => {
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground font-sans selection:bg-blue-500/30">
+    <div className="min-h-screen bg-background text-foreground font-sans selection:bg-emerald-500/30">
       <div className="relative">
         {/* Navigation Bar */}
         <header className={`fixed z-50 backdrop-blur-xl transition-all duration-500 ${isScrolled ? "top-1 left-[2%] right-[2%] bg-background/80 border border-border/60 rounded-full shadow-lg shadow-black/5 dark:shadow-black/20" : "top-0 left-0 right-0 bg-background/80 border-b border-border/40"}`}>
@@ -1018,7 +1018,7 @@ const Profile = () => {
                 className="relative group"
               >
                 <Card className="bg-card/50 backdrop-blur-xl border-border/50 overflow-hidden relative">
-                  <div className="h-32 bg-gradient-to-b from-blue-600 to-white-600 border-border/40 relative overflow-hidden" />
+                  <div className="h-32 bg-gradient-to-br from-[#003B2D] via-[#0F6B38] to-emerald-500/40 border-b border-border/40 relative overflow-hidden" />
                   <div className="px-6 pb-6 relative">
                     <div className="relative -mt-16 mb-4 flex justify-center lg:justify-start">
                       <div className="relative w-32 h-32 group/avatar">
@@ -1046,16 +1046,16 @@ const Profile = () => {
                     <div className="text-center lg:text-left space-y-1">
                       <h2 className="text-2xl font-bold text-foreground">{resumeData.fullName || profile?.full_name || "Anonymous User"}</h2>
                       <p className="text-muted-foreground flex items-center justify-center lg:justify-start gap-2 text-sm">
-                        <Briefcase className="w-4 h-4 text-blue-500" />
+                        <Briefcase className="w-4 h-4 text-[#0F6B38] dark:text-emerald-400" />
                         {resumeData.targetRole || profile?.target_role || "Software Engineer"}
                       </p>
                     </div>
 
                     {/* <div className="mt-6 flex flex-wrap gap-2 justify-center lg:justify-start">
-                      <Badge variant="outline" className="bg-blue-500/10 text-blue-500 border-blue-500/20 px-3 py-1">
+                      <Badge variant="outline" className="bg-emerald-500/10 text-[#0F6B38] dark:text-emerald-400 border-emerald-500/20 px-3 py-1">
                         LEVEL {Math.floor(((stats.completedSessions * 500) + (stats.peerSessions * 300)) / 2000) + 1}
                       </Badge>
-                      <Badge variant="outline" className="bg-blue-500/10 text-blue-400 border-blue-500/20 px-3 py-1">
+                      <Badge variant="outline" className="bg-emerald-500/10 text-[#0F6B38] dark:text-emerald-400 border-emerald-500/20 px-3 py-1">
                         {Math.floor(((stats.completedSessions * 500) + (stats.peerSessions * 300)) / 2000) + 1 >= 5 ? 'MASTER' : 'SCHOLAR'}
                       </Badge>
                     </div> */}
@@ -1134,9 +1134,9 @@ const Profile = () => {
               {/* Quick Stats Grid */}
               <div className="grid grid-cols-2 gap-3">
                 {[
-                  { label: "Interviews", value: stats.totalInterviews, icon: Target, color: "text-blue-500" },
+                  { label: "Interviews", value: stats.totalInterviews, icon: Target, color: "text-[#0F6B38] dark:text-emerald-400" },
                   { label: "Completed", value: stats.completedSessions, icon: Award, color: "text-green-500" },
-                  { label: "Avg Score", value: `${stats.averageScore}%`, icon: TrendingUp, color: "text-blue-500" },
+                  { label: "Avg Score", value: `${stats.averageScore}%`, icon: TrendingUp, color: "text-emerald-600 dark:text-emerald-400" },
                   { label: "Peers", value: stats.peerSessions, icon: User, color: "text-orange-500" },
                 ].map((stat, i) => (
                   <motion.div
@@ -1214,7 +1214,7 @@ const Profile = () => {
                     <TabsTrigger
                       key={tab.id}
                       value={tab.id}
-                      className="flex-1 min-w-[100px] gap-2 rounded-lg data-[state=active]:bg-blue-600 data-[state=active]:text-white transition-all"
+                      className="flex-1 min-w-[100px] gap-2 rounded-lg data-[state=active]:bg-[#0F6B38] dark:data-[state=active]:bg-emerald-600 data-[state=active]:text-white data-[state=active]:shadow-xs transition-all"
                     >
                       <tab.icon className="w-4 h-4" />
                       {tab.label}
@@ -1231,7 +1231,7 @@ const Profile = () => {
                     <Card className="bg-card/50 backdrop-blur-xl border border-border/50 rounded-2xl shadow-sm">
                       <CardHeader className="pb-4">
                         <CardTitle className="text-base font-bold flex items-center gap-2 text-foreground">
-                          <Activity className="w-5 h-5 text-blue-500" />
+                          <Activity className="w-5 h-5 text-[#0F6B38] dark:text-emerald-400" />
                           Recent Activity
                         </CardTitle>
                         <CardDescription className="text-xs text-muted-foreground">
@@ -1286,7 +1286,7 @@ const Profile = () => {
                                           navigate(`/interview/results/${activity.id}`);
                                         }
                                       }}
-                                      className="h-8 text-xs text-blue-500 hover:text-blue-600 hover:bg-blue-500/10 rounded-lg font-semibold cursor-pointer"
+                                      className="h-8 text-xs text-[#0F6B38] dark:text-emerald-400 hover:text-[#0B572D] dark:hover:text-emerald-300 hover:bg-emerald-500/10 rounded-lg font-semibold cursor-pointer"
                                     >
                                       View Results
                                     </Button>
@@ -1312,7 +1312,7 @@ const Profile = () => {
                             <CardHeader className="pb-3 border-b border-border/40 bg-secondary/10">
                               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                                 <div className="flex items-center gap-3">
-                                  <div className="w-10 h-10 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 font-bold">
+                                  <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-[#0F6B38] dark:text-emerald-400 font-bold">
                                     <FileText className="w-5 h-5" />
                                   </div>
                                   <div>
@@ -1339,7 +1339,7 @@ const Profile = () => {
                                     size="sm"
                                     onClick={handleSaveResumeData}
                                     disabled={savingResume}
-                                    className="h-9 px-4 text-xs font-medium rounded-xl gap-1.5 bg-blue-600 hover:bg-blue-500 text-white shadow-sm"
+                                    className="h-9 px-4 text-xs font-semibold rounded-xl gap-1.5 bg-[#0F6B38] hover:bg-[#0B572D] text-white shadow-sm shadow-[#0F6B38]/20 transition-all cursor-pointer"
                                   >
                                     {savingResume ? (
                                       <>
@@ -1391,7 +1391,7 @@ const Profile = () => {
                         <CardHeader className="pb-4">
                           <div className="flex items-center justify-between">
                             <CardTitle className="text-base font-bold flex items-center gap-2">
-                              <Upload className="w-4 h-4 text-blue-400" />
+                              <Upload className="w-4 h-4 text-[#0F6B38] dark:text-emerald-400" />
                               Resume Document Upload & Verification
                             </CardTitle>
                             {profile?.resume_url && (
@@ -1406,7 +1406,7 @@ const Profile = () => {
                           </CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-4">
-                          <div className="border-2 border-dashed border-border/60 dark:border-zinc-800 hover:border-blue-500/50 rounded-2xl p-6 transition-all bg-secondary/5 hover:bg-secondary/15 dark:bg-zinc-900/40 text-center relative group">
+                          <div className="border-2 border-dashed border-border/60 dark:border-zinc-800 hover:border-emerald-500/50 rounded-2xl p-6 transition-all bg-secondary/5 hover:bg-secondary/15 dark:bg-zinc-900/40 text-center relative group">
                             <input
                               type="file"
                               className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-20"
@@ -1415,7 +1415,7 @@ const Profile = () => {
                             />
                             <div className="mx-auto w-12 h-12 bg-secondary/30 dark:bg-zinc-800 border border-border/50 dark:border-zinc-700 rounded-full flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
                               {resumeFile ? (
-                                <FileText className="w-6 h-6 text-blue-400" />
+                                <FileText className="w-6 h-6 text-[#0F6B38] dark:text-emerald-400" />
                               ) : (
                                 <Upload className="w-6 h-6 text-muted-foreground dark:text-zinc-300" />
                               )}
@@ -1430,7 +1430,7 @@ const Profile = () => {
                               <div className="mt-4 flex items-center justify-center gap-3 relative z-30">
                                 <Button
                                   size="sm"
-                                  className="bg-blue-600 hover:bg-blue-500 text-white shadow-sm h-8 px-3.5 text-xs font-medium"
+                                  className="bg-[#0F6B38] hover:bg-[#0B572D] text-white shadow-sm shadow-[#0F6B38]/20 h-8 px-3.5 text-xs font-semibold cursor-pointer transition-all"
                                   onClick={handleResumeUpload}
                                   disabled={saving}
                                 >
@@ -1490,7 +1490,7 @@ const Profile = () => {
                       <Card className="bg-card/50 backdrop-blur-xl border border-border/50 dark:border-zinc-800">
                         <CardHeader className="pb-4">
                           <CardTitle className="text-base font-bold flex items-center gap-2 text-foreground">
-                            <User className="w-4 h-4 text-blue-400" />
+                            <User className="w-4 h-4 text-[#0F6B38] dark:text-emerald-400" />
                             1. Personal & Contact Information
                           </CardTitle>
                           <CardDescription className="text-xs text-muted-foreground dark:text-zinc-300">
@@ -1505,7 +1505,7 @@ const Profile = () => {
                                 placeholder="e.g. Alex Morgan"
                                 value={resumeData.fullName}
                                 onChange={(e) => setResumeData({ ...resumeData, fullName: e.target.value })}
-                                className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-blue-500 transition-colors h-10 text-sm"
+                                className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors h-10 text-sm"
                               />
                             </div>
 
@@ -1515,7 +1515,7 @@ const Profile = () => {
                                 placeholder="e.g. Full Stack Software Engineer"
                                 value={resumeData.targetRole}
                                 onChange={(e) => setResumeData({ ...resumeData, targetRole: e.target.value })}
-                                className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-blue-500 transition-colors h-10 text-sm"
+                                className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors h-10 text-sm"
                               />
                             </div>
 
@@ -1525,7 +1525,7 @@ const Profile = () => {
                                 placeholder="e.g. alex.morgan@example.com"
                                 value={resumeData.email}
                                 onChange={(e) => setResumeData({ ...resumeData, email: e.target.value })}
-                                className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-blue-500 transition-colors h-10 text-sm"
+                                className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors h-10 text-sm"
                               />
                             </div>
 
@@ -1535,7 +1535,7 @@ const Profile = () => {
                                 placeholder="e.g. +1 (555) 234-5678"
                                 value={resumeData.phone}
                                 onChange={(e) => setResumeData({ ...resumeData, phone: e.target.value })}
-                                className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-blue-500 transition-colors h-10 text-sm"
+                                className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors h-10 text-sm"
                               />
                             </div>
 
@@ -1545,7 +1545,7 @@ const Profile = () => {
                                 placeholder="e.g. San Francisco, CA / Remote"
                                 value={resumeData.location}
                                 onChange={(e) => setResumeData({ ...resumeData, location: e.target.value })}
-                                className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-blue-500 transition-colors h-10 text-sm"
+                                className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors h-10 text-sm"
                               />
                             </div>
 
@@ -1555,7 +1555,7 @@ const Profile = () => {
                                 placeholder="e.g. https://linkedin.com/in/alexmorgan"
                                 value={resumeData.linkedin}
                                 onChange={(e) => setResumeData({ ...resumeData, linkedin: e.target.value })}
-                                className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-blue-500 transition-colors h-10 text-sm"
+                                className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors h-10 text-sm"
                               />
                             </div>
 
@@ -1565,7 +1565,7 @@ const Profile = () => {
                                 placeholder="e.g. https://github.com/alexmorgan"
                                 value={resumeData.github}
                                 onChange={(e) => setResumeData({ ...resumeData, github: e.target.value })}
-                                className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-blue-500 transition-colors h-10 text-sm"
+                                className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors h-10 text-sm"
                               />
                             </div>
 
@@ -1575,7 +1575,7 @@ const Profile = () => {
                                 placeholder="e.g. https://alexmorgan.dev"
                                 value={resumeData.website}
                                 onChange={(e) => setResumeData({ ...resumeData, website: e.target.value })}
-                                className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-blue-500 transition-colors h-10 text-sm"
+                                className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors h-10 text-sm"
                               />
                             </div>
                           </div>
@@ -1587,7 +1587,7 @@ const Profile = () => {
                         <CardHeader className="pb-4">
                           <div className="flex items-center justify-between">
                             <CardTitle className="text-base font-bold flex items-center gap-2 text-foreground">
-                              <BookOpen className="w-4 h-4 text-blue-400" />
+                              <BookOpen className="w-4 h-4 text-[#0F6B38] dark:text-emerald-400" />
                               2. Professional Summary
                             </CardTitle>
                             <span className="text-xs font-mono px-2 py-0.5 rounded-md bg-secondary/50 dark:bg-zinc-800 text-muted-foreground dark:text-zinc-300 border border-border/50 dark:border-zinc-700">
@@ -1603,10 +1603,10 @@ const Profile = () => {
                             placeholder="e.g. Product-focused Software Engineer with 3+ years of experience in distributed systems and React architecture. Led the development of high-scale APIs supporting 100k+ daily requests, optimizing performance by 35%."
                             value={resumeData.summary}
                             onChange={(e) => setResumeData({ ...resumeData, summary: e.target.value })}
-                            className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 min-h-[95px] text-sm leading-relaxed focus:border-blue-500 transition-colors"
+                            className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 min-h-[95px] text-sm leading-relaxed focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors"
                           />
                           <p className="text-xs text-muted-foreground dark:text-zinc-300 flex items-center gap-1.5">
-                            <span className="text-blue-500 dark:text-blue-400 font-semibold">Tip:</span> Include years of experience, primary technologies, and one notable accomplishment.
+                            <span className="text-[#0F6B38] dark:text-emerald-400 font-semibold">Tip:</span> Include years of experience, primary technologies, and one notable accomplishment.
                           </p>
                         </CardContent>
                       </Card>
@@ -1615,7 +1615,7 @@ const Profile = () => {
                       <Card className="bg-card/50 backdrop-blur-xl border border-border/50 dark:border-zinc-800">
                         <CardHeader className="pb-4">
                           <CardTitle className="text-base font-bold flex items-center gap-2 text-foreground">
-                            <Code className="w-4 h-4 text-blue-400" />
+                            <Code className="w-4 h-4 text-[#0F6B38] dark:text-emerald-400" />
                             3. Core Skills & Technologies
                           </CardTitle>
                           <CardDescription className="text-xs text-muted-foreground dark:text-zinc-300">
@@ -1627,7 +1627,7 @@ const Profile = () => {
                             placeholder="e.g. JavaScript, TypeScript, React, Node.js, Python, PostgreSQL, Docker, AWS, System Design"
                             value={resumeData.skills}
                             onChange={(e) => setResumeData({ ...resumeData, skills: e.target.value })}
-                            className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 h-10 text-sm focus:border-blue-500 transition-colors"
+                            className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 h-10 text-sm focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors"
                           />
 
                           {/* Quick Suggested Tags */}
@@ -1648,8 +1648,8 @@ const Profile = () => {
                                     onClick={() => isAdded ? handleRemoveSkillTag(skill) : handleAddSkillTag(skill)}
                                     className={`text-xs px-2.5 py-1 rounded-lg border transition-all ${
                                       isAdded
-                                        ? 'bg-blue-600/20 dark:bg-blue-500/25 text-blue-600 dark:text-blue-300 border-blue-500/50 font-semibold shadow-2xs'
-                                        : 'bg-gray/40 dark:bg-zinc-800/80 hover:bg-gray/70 dark:hover:bg-zinc-700 text-foreground/80 dark:text-zinc-200 border-border/70 dark:border-zinc-700 hover:border-blue-500/50 hover:text-foreground font-medium shadow-2xs'
+                                        ? 'bg-emerald-500/15 dark:bg-emerald-500/25 text-[#0F6B38] dark:text-emerald-300 border-emerald-500/50 font-semibold shadow-2xs'
+                                        : 'bg-gray/40 dark:bg-zinc-800/80 hover:bg-gray/70 dark:hover:bg-zinc-700 text-foreground/80 dark:text-zinc-200 border-border/70 dark:border-zinc-700 hover:border-emerald-500/50 hover:text-foreground font-medium shadow-2xs'
                                     }`}
                                   >
                                     {isAdded ? '✓ ' : '+ '}{skill}
@@ -1667,7 +1667,7 @@ const Profile = () => {
                           <div className="flex items-center justify-between">
                             <div>
                               <CardTitle className="text-base font-bold flex items-center gap-2 text-foreground">
-                                <Briefcase className="w-4 h-4 text-blue-400" />
+                                <Briefcase className="w-4 h-4 text-[#0F6B38] dark:text-emerald-400" />
                                 4. Work & Internship Experience
                               </CardTitle>
                               <CardDescription className="text-xs text-muted-foreground dark:text-zinc-300">
@@ -1707,7 +1707,7 @@ const Profile = () => {
                               >
                                 <div className="flex items-center justify-between">
                                   <span className="text-xs font-bold text-foreground flex items-center gap-2">
-                                    <span className="w-5 h-5 rounded-md bg-blue-500/10 text-blue-400 flex items-center justify-center text-[10px] font-bold">
+                                    <span className="w-5 h-5 rounded-md bg-emerald-500/10 text-[#0F6B38] dark:text-emerald-400 flex items-center justify-center text-[10px] font-bold">
                                       {index + 1}
                                     </span>
                                     {exp.role || exp.company ? `${exp.role || 'Role'} at ${exp.company || 'Company'}` : `Experience Entry #${index + 1}`}
@@ -1730,7 +1730,7 @@ const Profile = () => {
                                       placeholder="e.g. Software Engineer"
                                       value={exp.role}
                                       onChange={(e) => handleUpdateExperience(exp.id, 'role', e.target.value)}
-                                      className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-blue-500 transition-colors h-9 text-xs"
+                                      className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors h-9 text-xs"
                                     />
                                   </div>
                                   <div className="space-y-1">
@@ -1739,7 +1739,7 @@ const Profile = () => {
                                       placeholder="e.g. Google / Microsoft"
                                       value={exp.company}
                                       onChange={(e) => handleUpdateExperience(exp.id, 'company', e.target.value)}
-                                      className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-blue-500 transition-colors h-9 text-xs"
+                                      className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors h-9 text-xs"
                                     />
                                   </div>
                                   <div className="space-y-1">
@@ -1748,7 +1748,7 @@ const Profile = () => {
                                       placeholder="e.g. Jun 2023 - Present"
                                       value={exp.duration}
                                       onChange={(e) => handleUpdateExperience(exp.id, 'duration', e.target.value)}
-                                      className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-blue-500 transition-colors h-9 text-xs"
+                                      className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors h-9 text-xs"
                                     />
                                   </div>
                                 </div>
@@ -1759,7 +1759,7 @@ const Profile = () => {
                                     placeholder="• Designed and deployed scalable REST/GraphQL APIs serving 50k+ daily users&#10;• Reduced latency by 40% through Redis caching and query indexing&#10;• Collaborated with product designers to ship 4 major feature sets"
                                     value={exp.description}
                                     onChange={(e) => handleUpdateExperience(exp.id, 'description', e.target.value)}
-                                    className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-blue-500 transition-colors min-h-[75px] text-xs leading-relaxed"
+                                    className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors min-h-[75px] text-xs leading-relaxed"
                                   />
                                 </div>
                               </div>
@@ -1774,7 +1774,7 @@ const Profile = () => {
                           <div className="flex items-center justify-between">
                             <div>
                               <CardTitle className="text-base font-bold flex items-center gap-2 text-foreground">
-                                <GraduationCap className="w-4 h-4 text-blue-400" />
+                                <GraduationCap className="w-4 h-4 text-[#0F6B38] dark:text-emerald-400" />
                                 5. Education
                               </CardTitle>
                               <CardDescription className="text-xs text-muted-foreground dark:text-zinc-300">
@@ -1814,7 +1814,7 @@ const Profile = () => {
                               >
                                 <div className="flex items-center justify-between">
                                   <span className="text-xs font-bold text-foreground flex items-center gap-2">
-                                    <span className="w-5 h-5 rounded-md bg-blue-500/10 text-blue-400 flex items-center justify-center text-[10px] font-bold">
+                                    <span className="w-5 h-5 rounded-md bg-emerald-500/10 text-[#0F6B38] dark:text-emerald-400 flex items-center justify-center text-[10px] font-bold">
                                       {index + 1}
                                     </span>
                                     {edu.degree || edu.school ? `${edu.degree || 'Degree'} - ${edu.school || 'School'}` : `Education Entry #${index + 1}`}
@@ -1837,7 +1837,7 @@ const Profile = () => {
                                       placeholder="e.g. B.Tech in Computer Science"
                                       value={edu.degree}
                                       onChange={(e) => handleUpdateEducation(edu.id, 'degree', e.target.value)}
-                                      className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-blue-500 transition-colors h-9 text-xs"
+                                      className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors h-9 text-xs"
                                     />
                                   </div>
                                   <div className="space-y-1">
@@ -1846,7 +1846,7 @@ const Profile = () => {
                                       placeholder="e.g. Stanford University"
                                       value={edu.school}
                                       onChange={(e) => handleUpdateEducation(edu.id, 'school', e.target.value)}
-                                      className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-blue-500 transition-colors h-9 text-xs"
+                                      className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors h-9 text-xs"
                                     />
                                   </div>
                                   <div className="space-y-1">
@@ -1855,7 +1855,7 @@ const Profile = () => {
                                       placeholder="e.g. 2020 - 2024"
                                       value={edu.year}
                                       onChange={(e) => handleUpdateEducation(edu.id, 'year', e.target.value)}
-                                      className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-blue-500 transition-colors h-9 text-xs"
+                                      className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors h-9 text-xs"
                                     />
                                   </div>
                                 </div>
@@ -1866,7 +1866,7 @@ const Profile = () => {
                                     placeholder="e.g. GPA: 3.9/4.0 • Data Structures, Algorithms, Operating Systems, Computer Networks"
                                     value={edu.coursework || ''}
                                     onChange={(e) => handleUpdateEducation(edu.id, 'coursework', e.target.value)}
-                                    className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-blue-500 transition-colors h-9 text-xs"
+                                    className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors h-9 text-xs"
                                   />
                                 </div>
                               </div>
@@ -1881,7 +1881,7 @@ const Profile = () => {
                           <div className="flex items-center justify-between">
                             <div>
                               <CardTitle className="text-base font-bold flex items-center gap-2 text-foreground">
-                                <Layers className="w-4 h-4 text-blue-400" />
+                                <Layers className="w-4 h-4 text-[#0F6B38] dark:text-emerald-400" />
                                 6. Featured Projects
                               </CardTitle>
                               <CardDescription className="text-xs text-muted-foreground dark:text-zinc-300">
@@ -1921,7 +1921,7 @@ const Profile = () => {
                               >
                                 <div className="flex items-center justify-between">
                                   <span className="text-xs font-bold text-foreground flex items-center gap-2">
-                                    <span className="w-5 h-5 rounded-md bg-blue-500/10 text-blue-400 flex items-center justify-center text-[10px] font-bold">
+                                    <span className="w-5 h-5 rounded-md bg-emerald-500/10 text-[#0F6B38] dark:text-emerald-400 flex items-center justify-center text-[10px] font-bold">
                                       {index + 1}
                                     </span>
                                     {proj.name || `Project #${index + 1}`}
@@ -1944,7 +1944,7 @@ const Profile = () => {
                                       placeholder="e.g. AI Code Assistant"
                                       value={proj.name}
                                       onChange={(e) => handleUpdateProject(proj.id, 'name', e.target.value)}
-                                      className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-blue-500 transition-colors h-9 text-xs"
+                                      className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors h-9 text-xs"
                                     />
                                   </div>
                                   <div className="space-y-1">
@@ -1953,7 +1953,7 @@ const Profile = () => {
                                       placeholder="e.g. https://github.com/username/project"
                                       value={proj.link}
                                       onChange={(e) => handleUpdateProject(proj.id, 'link', e.target.value)}
-                                      className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-blue-500 transition-colors h-9 text-xs"
+                                      className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors h-9 text-xs"
                                     />
                                   </div>
                                 </div>
@@ -1964,7 +1964,7 @@ const Profile = () => {
                                     placeholder="e.g. Built with React, Next.js, Node.js, and Supabase. Implemented real-time synchronization, reducing state latency by 50% and supporting 1,000+ active users."
                                     value={proj.description}
                                     onChange={(e) => handleUpdateProject(proj.id, 'description', e.target.value)}
-                                    className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-blue-500 transition-colors min-h-[65px] text-xs leading-relaxed"
+                                    className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors min-h-[65px] text-xs leading-relaxed"
                                   />
                                 </div>
                               </div>
@@ -1993,7 +1993,7 @@ const Profile = () => {
                               <Input
                                 value={formData.full_name}
                                 onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
-                                className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-blue-500 transition-colors h-11"
+                                className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors h-11"
                               />
                             </div>
                             <div className="space-y-2">
@@ -2002,10 +2002,10 @@ const Profile = () => {
                             </div>
                             <div className="space-y-2">
                               <Label className="text-xs font-semibold text-foreground/90 dark:text-zinc-200">GitHub Integration</Label>
-                              <div className="p-3.5 rounded-xl border border-blue-500/20 bg-blue-500/5 dark:bg-zinc-900/50 space-y-3">
+                              <div className="p-3.5 rounded-xl border border-emerald-500/20 bg-emerald-500/5 dark:bg-zinc-900/50 space-y-3">
                                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                                   <div className="flex items-center gap-2.5">
-                                    <div className="w-8 h-8 rounded-lg bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400">
+                                    <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-[#0F6B38] dark:text-emerald-400">
                                       <Github className="w-4 h-4" />
                                     </div>
                                     <div>
@@ -2090,7 +2090,7 @@ const Profile = () => {
                                           toast.error(err.message || 'OAuth error');
                                         }
                                       }}
-                                      className="text-xs font-bold text-blue-400 hover:text-blue-300 flex items-center gap-1.5 cursor-pointer transition-colors bg-blue-500/10 px-3 py-1.5 rounded-lg border border-blue-500/20 hover:bg-blue-500/20"
+                                      className="text-xs font-bold text-[#0F6B38] dark:text-emerald-400 hover:text-[#0B572D] dark:hover:text-emerald-300 flex items-center gap-1.5 cursor-pointer transition-colors bg-emerald-500/10 px-3 py-1.5 rounded-lg border border-emerald-500/20 hover:bg-emerald-500/20"
                                     >
                                       <Github className="w-3.5 h-3.5" /> Connect via OAuth
                                     </button>)}
@@ -2130,7 +2130,7 @@ const Profile = () => {
                                         toast.success(`Saved GitHub handle @${clean}!`);
                                       }
                                     }}
-                                    className="h-9 px-3 text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white shrink-0"
+                                    className="h-9 px-3 text-xs font-bold bg-[#0F6B38] hover:bg-[#0B572D] text-white shrink-0 rounded-xl shadow-sm shadow-[#0F6B38]/20 transition-all cursor-pointer"
                                   >
                                     Save & Sync
                                   </Button>
@@ -2142,7 +2142,7 @@ const Profile = () => {
                               <Input
                                 value={formData.leetcode_id}
                                 onChange={(e) => setFormData({ ...formData, leetcode_id: e.target.value })}
-                                className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-blue-500 transition-colors h-11"
+                                className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors h-11"
                               />
                             </div>
                             <div className="space-y-2">
@@ -2150,7 +2150,7 @@ const Profile = () => {
                               <Input
                                 value={formData.codeforces_id}
                                 onChange={(e) => setFormData({ ...formData, codeforces_id: e.target.value })}
-                                className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-blue-500 transition-colors h-11"
+                                className="bg-background/80 dark:bg-zinc-900/60 border-input dark:border-zinc-700/70 text-foreground placeholder:text-muted-foreground/60 dark:placeholder:text-zinc-400 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/20 transition-colors h-11"
                               />
                             </div>
                           </div>
@@ -2175,7 +2175,7 @@ const Profile = () => {
                               <Button
                                 onClick={handleSave}
                                 disabled={saving}
-                                className="bg-blue-600 hover:bg-blue-500 text-white flex-1 sm:flex-none"
+                                className="bg-[#0F6B38] hover:bg-[#0B572D] text-white flex-1 sm:flex-none shadow-sm shadow-[#0F6B38]/20 transition-all cursor-pointer font-semibold rounded-xl"
                               >
                                 {saving ? "Saving..." : "Save Changes"}
                               </Button>
@@ -2189,7 +2189,7 @@ const Profile = () => {
                         <CardHeader className="border-b border-border/50 dark:border-zinc-800 dark:bg-zinc-900/30 pb-4">
                           <div className="flex items-center justify-between">
                             <div className="flex items-center gap-3">
-                              <div className="w-10 h-10 rounded-2xl bg-blue-500/10 border border-blue-500/30 flex items-center justify-center text-blue-400 font-bold">
+                              <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-[#0F6B38] dark:text-emerald-400 font-bold">
                                 <Github className="w-5 h-5" />
                               </div>
                               <div>
@@ -2201,7 +2201,7 @@ const Profile = () => {
                                 </CardDescription>
                               </div>
                             </div>
-                            <Badge variant="outline" className="border-blue-500/30 dark:text-blue-300 bg-white-500/20 text-blue-800 text-xs px-3 py-1 font-bold">
+                            <Badge variant="outline" className="border-emerald-500/30 dark:text-emerald-300 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 text-xs px-3 py-1 font-bold">
                               {userRepos.length} Repositories
                             </Badge>
                           </div>
@@ -2220,14 +2220,14 @@ const Profile = () => {
                                 return (
                                   <div
                                     key={repo.name}
-                                    className="p-4 rounded-2xl border border-border/50 bg-[#f5f1e9] hover:bg-white/20 dark:border-zinc-800 dark:bg-zinc-900/50 hover:border-blue-500/40 transition-all flex flex-col justify-between group"
+                                    className="p-4 rounded-2xl border border-border/50 bg-[#f5f1e9] hover:bg-white/20 dark:border-zinc-800 dark:bg-zinc-900/50 hover:border-emerald-500/40 transition-all flex flex-col justify-between group"
                                   >
                                     <div>
                                       <div className="flex items-start justify-between gap-2 mb-2">
                                         <h4 className="text-xs font-bold text-foreground transition-colors tracking-wide truncate">
                                           {repo.name}
                                         </h4>
-                                        <Badge variant="outline" className="text-[9px] font-mono border-blue-500/20 dark:text-blue-300 text-blue-900 px-1.5 py-0">
+                                        <Badge variant="outline" className="text-[9px] font-mono border-emerald-500/20 dark:text-emerald-300 text-emerald-800 dark:text-emerald-300 px-1.5 py-0">
                                           {repo.language || 'Code'}
                                         </Badge>
                                       </div>
@@ -2243,7 +2243,7 @@ const Profile = () => {
                                         href={repoUrl}
                                         target="_blank"
                                         rel="noopener noreferrer"
-                                        className="text-blue-800 dark:text-blue-300 dark:hover:text-blue-600 hover:text-blue-600 font-bold flex items-center gap-1"
+                                        className="text-[#0F6B38] dark:text-emerald-400 dark:hover:text-emerald-300 hover:text-[#0B572D] font-bold flex items-center gap-1"
                                       >
                                         View on GitHub <ChevronRight className="w-3 h-3" />
                                       </a>

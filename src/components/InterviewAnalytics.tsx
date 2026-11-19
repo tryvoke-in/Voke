@@ -186,8 +186,8 @@ const InterviewAnalytics = ({ userId }: InterviewAnalyticsProps) => {
             {/* Stats Cards */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                 {[
-                    { title: "Total Interviews", value: stats.totalInterviews, icon: Calendar, color: "text-blue-500" },
-                    { title: "Average Score", value: `${stats.avgScore}%`, icon: Target, color: "text-green-500" },
+                    { title: "Total Interviews", value: stats.totalInterviews, icon: Calendar, color: "text-[#0F6B38] dark:text-emerald-400" },
+                    { title: "Average Score", value: `${stats.avgScore}%`, icon: Target, color: "text-emerald-600 dark:text-emerald-400" },
                     { title: "Best Score", value: `${stats.bestScore}%`, icon: Award, color: "text-yellow-500" },
                     { title: "Improvement", value: `${stats.improvementRate > 0 ? '+' : ''}${stats.improvementRate}%`, icon: TrendingUp, color: stats.improvementRate >= 0 ? "text-emerald-500" : "text-red-500" }
                 ].map((stat, index) => (
