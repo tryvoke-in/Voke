@@ -192,11 +192,11 @@ ANALYSIS REQUIREMENTS:
     let aiContent = "";
     let success = false;
 
-    // STEP 1: Primary - Try google/gemini-2.5-flash via Lovable AI Gateway
+    // STEP 1: Primary - Try google/gemini-3.8-flash via Lovable AI Gateway
     const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
     if (LOVABLE_API_KEY) {
       try {
-        console.log("Executing Step 1: Lovable Gateway model google/gemini-2.5-flash for Video & Body Language Analysis...");
+        console.log("Executing Step 1: Lovable Gateway model google/gemini-3.8-flash for Video & Body Language Analysis...");
         const userMsgContent: any[] = [];
         if (videoInlineData) {
           userMsgContent.push({
@@ -230,17 +230,17 @@ ANALYSIS REQUIREMENTS:
           aiContent = lData.choices?.[0]?.message?.content || "";
           if (aiContent) {
             success = true;
-            console.log("✓ Success with google/gemini-2.5-flash via Lovable Gateway");
+            console.log("✓ Success with google/gemini-3.8-flash via Lovable Gateway");
           }
         } else {
-          console.warn("Lovable Gateway google/gemini-2.5-flash returned status:", lovableRes.status);
+          console.warn("Lovable Gateway google/gemini-3.8-flash returned status:", lovableRes.status);
         }
       } catch (lErr) {
-        console.warn("Lovable Gateway google/gemini-2.5-flash execution note:", lErr);
+        console.warn("Lovable Gateway google/gemini-3.8-flash execution note:", lErr);
       }
     }
 
-    // STEP 2: Secondary - Direct Google Gemini REST API (gemini-2.0-flash)
+    // STEP 2: Secondary - Direct Google Gemini REST API (gemini-3.5-flash)
     if (!success) {
       console.log("Executing Step 2: Direct Google Gemini REST API Video & Body Language Analysis...");
       const geminiRes = await callGeminiPipeline({

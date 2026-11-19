@@ -183,7 +183,7 @@ export const TOP_COMPANIES: CompanyItem[] = [
   {
     id: 'apple',
     name: 'Apple',
-    logo: 'https://upload.wikimedia.org/wikipedia/commons/3/31/Apple_logo_white.svg',
+    logo: 'https://upload.wikimedia.org/wikipedia/commons/f/fa/Apple_logo_black.svg',
     tier: 'FAANG',
     domain: 'apple.com',
     hq: 'Cupertino, CA',

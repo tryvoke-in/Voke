@@ -35,10 +35,12 @@ export async function callGeminiPipeline(options: GeminiPipelineOptions, isStrea
   const keys = getGeminiApiKeys();
   const rawModels = [
     ...(options.modelName ? [options.modelName] : []),
+    'gemini-flash-lite-latest',
     'gemini-3.5-flash-lite',
     'gemini-3.1-flash-lite',
     'gemini-3.5-flash',
-    'gemini-3.8-flash'
+    'gemini-3.8-flash',
+    'gemini-flash-latest'
   ];
   // Filter out deprecated models like 2.5-flash, 1.5-flash, 2.0-flash
   const modelsToTry = [...new Set(rawModels)].filter(
@@ -56,7 +58,10 @@ export async function callGeminiPipeline(options: GeminiPipelineOptions, isStrea
         const payload: any = {
           contents: options.geminiContents,
           systemInstruction: { parts: [{ text: options.systemPrompt }] },
-          generationConfig: { temperature: options.temperature ?? 0.6 },
+          generationConfig: {
+            temperature: options.temperature ?? 0.6,
+            thinkingConfig: { thinkingBudget: 0 }
+          },
         };
 
         if (options.responseSchema) {
@@ -67,11 +72,16 @@ export async function callGeminiPipeline(options: GeminiPipelineOptions, isStrea
         const endpoint = isStream ? 'streamGenerateContent?alt=sse' : 'generateContent';
         const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + currentModel + ':' + endpoint + (isStream ? '&key=' : '?key=') + apiKey;
 
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 5000);
+
         const response = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
+          signal: controller.signal
         });
+        clearTimeout(timeoutId);
 
         if (response.ok) {
           if (isStream) {
@@ -84,8 +94,10 @@ export async function callGeminiPipeline(options: GeminiPipelineOptions, isStrea
           }
           const data = await response.json();
           let aiContent = "";
-          if (data.candidates && data.candidates[0]) {
-            aiContent = data.candidates[0].content?.parts?.[0]?.text || "";
+          if (data.candidates && data.candidates[0]?.content?.parts) {
+            const parts = data.candidates[0].content.parts;
+            const textPart = parts.find((p: any) => !p.thought && p.text) || parts[parts.length - 1];
+            aiContent = textPart?.text || "";
           }
           return {
             ok: true,
@@ -101,20 +113,16 @@ export async function callGeminiPipeline(options: GeminiPipelineOptions, isStrea
         const errorText = await response.text();
         allErrors.push('[' + currentModel + ' Key ' + currentKeyIndex + '] ' + response.status + ': ' + errorText.substring(0, 200));
 
+        // 404 indicates the model identifier does not exist or is deprecated — switch model immediately
         if (response.status === 404) {
-          // Model does not exist or deprecated, skip to next model immediately (don't burn other keys)
-          break;
-        } else if (response.status === 429 || response.status === 403) {
-          // Key quota / permission issue, try next key
-          currentKeyIndex++;
-          continue;
-        } else {
-          // 5xx (e.g. 503 high demand spike), switch to next model immediately
           break;
         }
+
+        // For other status codes (429 rate limit, 503 high demand, 500 server error), fail over to next API key
+        currentKeyIndex++;
       } catch (err: any) {
         allErrors.push('[' + currentModel + ' Key ' + currentKeyIndex + '] Exception: ' + err.message);
-        break; // Network fail, try next model
+        currentKeyIndex++;
       }
     }
   }

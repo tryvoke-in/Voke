@@ -64,13 +64,21 @@ export class StandardVoiceBrain implements IVoiceBrain {
         // ================= ENGINE 1: SECURE SUPABASE EDGE FUNCTION =================
         try {
             console.log(`[StandardBrain] Calling secure interview-chat Edge Function (Turn ${turnCount + 1})...`);
-            const { data: edgeData, error: edgeErr } = await supabase.functions.invoke('interview-chat', {
+            
+            const edgePromise = supabase.functions.invoke('interview-chat', {
                 body: { 
                     messages: fullMessages,
                     interviewType: 'pro_interview',
                     systemPrompt: finalSysPrompt
                 }
             });
+
+            // 4-second timeout race so interview never hangs
+            const timeoutPromise = new Promise<{ data: null; error: { message: string } }>((resolve) =>
+                setTimeout(() => resolve({ data: null, error: { message: "Edge Function timeout after 4s" } }), 4000)
+            );
+
+            const { data: edgeData, error: edgeErr } = await Promise.race([edgePromise, timeoutPromise]);
 
             const responseText = edgeData?.question || edgeData?.content || edgeData?.response;
             const detectedLabel = edgeData?.apiLabel || edgeData?.providerInfo?.apiLabel;
@@ -82,11 +90,19 @@ export class StandardVoiceBrain implements IVoiceBrain {
                 apiLabel = detectedLabel;
             }
 
-            if (!edgeErr && responseText && typeof responseText === 'string' && responseText.trim().length > 0) {
+            const isErrorLeak = typeof responseText === 'string' && (
+                responseText.includes('DEBUG ERROR') || 
+                responseText.includes('Pipeline failed') || 
+                responseText.includes('"error":') ||
+                responseText.includes('UNAVAILABLE') ||
+                responseText.includes('503:')
+            );
+
+            if (!edgeErr && responseText && typeof responseText === 'string' && responseText.trim().length > 0 && !isErrorLeak) {
                 aiText = responseText.trim();
                 console.log('✓ Edge Function generated question:', aiText, 'API:', detectedLabel || '(edge function)');
-            } else if (edgeErr) {
-                console.warn('[StandardBrain] Edge Function error, falling back:', edgeErr);
+            } else {
+                console.warn('[StandardBrain] Edge Function returned error or timed out, falling back to local engines...', edgeErr || 'empty');
             }
         } catch (edgeEx) {
             console.warn('[StandardBrain] Edge Function exception, falling back:', edgeEx);
@@ -95,7 +111,7 @@ export class StandardVoiceBrain implements IVoiceBrain {
         // ================= ENGINE 2: DIRECT GEMINI DEV FALLBACK =================
         const proInterviewGeminiKey = import.meta.env.VITE_PRO_INTERVIEW_GEMINI_KEY || import.meta.env.VITE_GEMINI_API_KEY;
         if (!aiText && proInterviewGeminiKey && proInterviewGeminiKey.startsWith('AQ.')) {
-            const geminiModels = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest'];
+            const geminiModels = ['gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash'];
             for (const model of geminiModels) {
                 try {
                     console.log(`[StandardBrain] Local fallback with Dedicated Gemini (${model}, Turn ${turnCount + 1})...`);
@@ -105,15 +121,20 @@ export class StandardVoiceBrain implements IVoiceBrain {
 2. ONE DIRECT QUESTION: Ask exactly ONE sharp, focused technical question.
 3. THEORETICAL FOCUS: Ask theoretical, conceptual, and architectural questions. DO NOT ask candidate to write code or solve coding puzzles unless [START_CODING] is explicitly requested.`;
 
+                    const controller = new AbortController();
+                    const timeoutId = setTimeout(() => controller.abort(), 4000);
+
                     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${proInterviewGeminiKey}`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
                             contents: contents.slice(-8),
                             systemInstruction: { parts: [{ text: finalSysPrompt + customDirective }] },
-                            generationConfig: { temperature: 0.65, maxOutputTokens: 800 }
-                        })
+                            generationConfig: { temperature: 0.65, maxOutputTokens: 800, thinkingConfig: { thinkingBudget: 0 } }
+                        }),
+                        signal: controller.signal
                     });
+                    clearTimeout(timeoutId);
 
                     if (res.ok) {
                         const json = await res.json();

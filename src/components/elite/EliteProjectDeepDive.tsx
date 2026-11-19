@@ -13,7 +13,7 @@ import {
   Building, ShieldCheck, User, Award, Clock,
   Volume2, Zap, Radio, MessageSquare, FileText, Subtitles,
   GitBranch, FolderCode, Check, Github, Search, Loader2,
-  TrendingUp, Layers, AlertTriangle, ChevronUp
+  TrendingUp, Layers, AlertTriangle, ChevronUp, ArrowLeft
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -1259,8 +1259,18 @@ At the end of Phase 5, when the verdict is clear, close naturally — as a human
           )}
         </div>
 
-        {/* Right: End Interview */}
+        {/* Right: End Interview & Exit */}
         <div className="flex items-center gap-3">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onExit}
+            className="text-xs text-zinc-400 hover:text-white hover:bg-white/10 h-9 px-3 rounded-xl flex items-center gap-1.5 font-medium cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Exit</span>
+          </Button>
+
           <Button
             variant="destructive"
             size="sm"

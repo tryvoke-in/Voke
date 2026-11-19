@@ -86,10 +86,10 @@ const VoiceAssistant: React.FC = () => {
   const [interviewMode, setInterviewMode] = useState<'voice' | 'coding'>('voice');
 
   // Interview Target Context State
-  const [targetRole, setTargetRole] = useState<string>("Full Stack Developer");
-  const [customRole, setCustomRole] = useState<string>("");
+  const [targetRole, setTargetRole] = useState<string>(() => searchParams.get("role") || "Full Stack Developer");
+  const [customRole, setCustomRole] = useState<string>(() => searchParams.get("topic") || searchParams.get("customRole") || "");
   const [selectedDomain, setSelectedDomain] = useState<string>("Full Stack & Web Development");
-  const [interviewType, setInterviewType] = useState<string>("Comprehensive Technical & Behavioral Mock");
+  const [interviewType, setInterviewType] = useState<string>(() => searchParams.get("type") || "Comprehensive Technical & Behavioral Mock");
   const [targetCompany, setTargetCompany] = useState<string>("Google");
   const [customCompany, setCustomCompany] = useState<string>("");
   const [experienceLevel, setExperienceLevel] = useState<string>("Mid-Level (2-5 yrs)");

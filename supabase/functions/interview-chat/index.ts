@@ -124,8 +124,8 @@ serve(async (req) => {
           }
           socket.send("[DONE]");
         } else {
-          console.error("[interview-chat] Pipeline failed:", geminiRes.errorText);
-          socket.send(`data: {"candidates": [{"content": {"parts": [{"text": "Could you tell me about a technical challenge you have solved recently, and how you approached it?"}]}}]}\\n\\n`);
+          console.error("WebSocket streamGeminiPipeline error:", geminiRes.errorText);
+          socket.send(`data: {"candidates": [{"content": {"parts": [{"text": "Could you tell me about a significant technical challenge you've solved recently and the trade-offs you considered?"}]}}]}\n\n`);
           socket.send("[DONE]");
         }
       } catch (err: any) {
@@ -169,9 +169,50 @@ serve(async (req) => {
       });
     }
 
-    // Emergency Fallback if AI fails completely
-    console.error("[interview-chat] HTTP Pipeline failed:", geminiRes.errorText);
-    const fallbackText = "Could you tell me about a technical challenge you have solved recently, and how you approached it?";
+    // Fallback: Groq API if Gemini fails
+    const GROQ_API_KEY = Deno.env.get("GROQ_API_KEY");
+    if (GROQ_API_KEY) {
+      try {
+        const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${GROQ_API_KEY}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model: "llama-3.3-70b-versatile",
+            messages: [
+              { role: "system", content: fullSystemPrompt },
+              ...(body.messages || []).slice(-8).map((m: any) => ({
+                role: m.role === 'model' || m.role === 'assistant' ? 'assistant' : 'user',
+                content: m.content || m.parts?.[0]?.text || ''
+              }))
+            ],
+            temperature: 0.7,
+            max_tokens: 350,
+          }),
+        });
+        if (groqRes.ok) {
+          const groqData = await groqRes.json();
+          const groqText = groqData.choices?.[0]?.message?.content?.trim();
+          if (groqText) {
+            return new Response(JSON.stringify({
+              question: groqText,
+              content: groqText,
+              apiLabel: "groq (llama-3.3-70b)"
+            }), {
+              headers: { ...corsHeaders, "Content-Type": "application/json" }
+            });
+          }
+        }
+      } catch (groqErr) {
+        console.warn("Groq fallback exception in interview-chat:", groqErr);
+      }
+    }
+
+    // Emergency Fallback if AI fails completely (clean prompt, no raw JSON leaks)
+    console.error("Emergency Fallback triggered in interview-chat:", geminiRes.errorText);
+    const fallbackText = "Could you tell me about a significant technical challenge you've solved recently and the trade-offs you considered?";
     return new Response(JSON.stringify({
       question: fallbackText,
       content: fallbackText

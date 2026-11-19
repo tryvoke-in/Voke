@@ -90,23 +90,17 @@ export const useInterviewCredits = (type: PrepType = 'elite') => {
       try {
         const { data: sub, error: subError } = await supabase
           .from('user_subscriptions')
-          .select('is_premium, credits_voice, credits_video, has_given_feedback')
+          .select('is_premium')
           .eq('user_id', user.id)
           .maybeSingle();
 
         if (!subError && sub) {
           isPremium = sub.is_premium ?? false;
-          hasGivenFeedback = sub.has_given_feedback ?? false;
-          creditsVoice = sub.credits_voice ?? 1;
-          creditsVideo = sub.credits_video ?? 1;
-        } else {
-          // Graceful fallback to user_metadata if migration columns are not yet created
-          const metadata = user.user_metadata || {};
-          isPremium = !!metadata.is_premium;
-          hasGivenFeedback = !!metadata.has_given_feedback;
-          creditsVoice = metadata.credits_voice !== undefined ? Number(metadata.credits_voice) : 1;
-          creditsVideo = metadata.credits_video !== undefined ? Number(metadata.credits_video) : 1;
         }
+        const metadata = user.user_metadata || {};
+        hasGivenFeedback = !!metadata.has_given_feedback;
+        creditsVoice = metadata.credits_voice !== undefined ? Number(metadata.credits_voice) : 1;
+        creditsVideo = metadata.credits_video !== undefined ? Number(metadata.credits_video) : 1;
       } catch {
         const metadata = user.user_metadata || {};
         isPremium = !!metadata.is_premium;

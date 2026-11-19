@@ -12,7 +12,7 @@ import {
   Mic, MicOff, Video, VideoOff, PhoneOff, CheckCircle2, XCircle,
   Building, HelpCircle, ShieldCheck, ChevronRight, User, Award, Clock,
   Volume2, Maximize2, Zap, Radio, MessageSquare, FileText, Subtitles,
-  GitBranch, FolderCode, Check, Github
+  GitBranch, FolderCode, Check, Github, ArrowLeft
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -944,6 +944,16 @@ EXACT 8-QUESTION ALLOCATION (FOLLOW THIS PATTERN STRICTLY):
               <span>{formatTime(duration)}</span>
             </div>
           )}
+
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onExit}
+            className="text-xs text-zinc-400 hover:text-white hover:bg-white/10 h-9 px-3 rounded-xl flex items-center gap-1.5 font-medium cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Exit</span>
+          </Button>
 
           <Button
             variant="destructive"

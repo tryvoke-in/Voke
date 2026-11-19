@@ -1350,17 +1350,15 @@ ${isJobMode ? jobInterviewCategoryFlow : (isRound1 ? round1CategoryFlow : '')}
             </div>
           )}
 
-          {jobInterviewContext && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={onExit}
-              className="text-xs text-zinc-400 hover:text-white hover:bg-white/10 h-8 px-2.5 rounded-lg flex items-center gap-1.5 font-medium cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Exit</span>
-            </Button>
-          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={onExit}
+            className="text-xs text-zinc-400 hover:text-white hover:bg-white/10 h-8 px-2.5 rounded-lg flex items-center gap-1.5 font-medium cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Exit</span>
+          </Button>
 
           <Button
             variant="outline"

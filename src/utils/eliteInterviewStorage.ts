@@ -404,24 +404,24 @@ export const computeFinalRecommendation = (
 
   // Evaluate Decision Bands
   let decision: FinalHiringDecision = 'Reject';
-  let decisionBadgeColor = 'bg-rose-500/10 border-rose-500/30 text-rose-400';
+  let decisionBadgeColor = 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400';
   let decisionDescription = 'Performance below hiring threshold. Needs further technical and problem-solving preparation.';
 
   if (normalizedOverallScore >= 85) {
     decision = 'Strong Hire';
-    decisionBadgeColor = 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400';
+    decisionBadgeColor = 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400';
     decisionDescription = 'Outstanding technical aptitude, problem solving, system intuition, and communication.';
   } else if (normalizedOverallScore >= 75) {
     decision = 'Hire';
-    decisionBadgeColor = 'bg-blue-500/10 border-blue-500/30 text-blue-400';
+    decisionBadgeColor = 'bg-blue-500/10 border-blue-500/30 text-blue-600 dark:text-blue-400';
     decisionDescription = 'Solid technical capability meeting company benchmarks. Recommended for internship placement.';
   } else if (normalizedOverallScore >= 65) {
     decision = 'Hold / Review';
-    decisionBadgeColor = 'bg-amber-500/10 border-amber-500/30 text-amber-400';
+    decisionBadgeColor = 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400';
     decisionDescription = 'Borderline performance with strong potential. Committee review or follow-up challenge recommended.';
   } else {
     decision = 'Reject';
-    decisionBadgeColor = 'bg-rose-500/10 border-rose-500/30 text-rose-400';
+    decisionBadgeColor = 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400';
     decisionDescription = 'Did not meet the core engineering and problem-solving benchmarks for this role.';
   }
 
@@ -433,7 +433,7 @@ export const computeFinalRecommendation = (
     isHardRejected = true;
     hardRejectionReason = hardRejectionFlag.reason;
     decision = 'Reject';
-    decisionBadgeColor = 'bg-rose-500/10 border-rose-500/30 text-rose-400';
+    decisionBadgeColor = 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400';
     decisionDescription = `Hard Rejection Triggered: ${hardRejectionFlag.reason}`;
   }
 

@@ -372,39 +372,39 @@ const ElitePrep: React.FC = () => {
   const finalVerdict = calculateFinalRecommendation();
 
   return (
-    <div className="min-h-screen bg-[#080B11] text-white flex flex-col font-sans overflow-hidden relative">
+    <div className="min-h-screen bg-slate-50 dark:bg-[#080B11] text-slate-900 dark:text-white flex flex-col font-sans overflow-hidden relative transition-colors duration-200">
       {/* EARLY ACCESS & FEATURES UNDER DEVELOPMENT POPUP MODAL */}
       {showBetaNotice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="relative w-full max-w-md bg-[#0d0e17] border border-white/10 rounded-2xl p-6 shadow-2xl text-center space-y-4 overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 dark:bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="relative w-full max-w-md bg-white dark:bg-[#0d0e17] border border-slate-200 dark:border-white/10 rounded-2xl p-6 shadow-2xl text-center space-y-4 overflow-hidden">
             {/* Ambient Background Glow */}
             <div className="absolute -top-12 -left-12 w-32 h-32 bg-amber-500/10 rounded-full blur-2xl pointer-events-none" />
             <div className="absolute -bottom-12 -right-12 w-32 h-32 bg-emerald-500/10 rounded-full blur-2xl pointer-events-none" />
 
             {/* Icon Header */}
-            <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center mx-auto shadow-lg shadow-amber-500/10">
-              <AlertTriangle className="w-6 h-6 text-amber-400" />
+            <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-500 dark:text-amber-400 flex items-center justify-center mx-auto shadow-lg shadow-amber-500/10">
+              <AlertTriangle className="w-6 h-6 text-amber-500 dark:text-amber-400" />
             </div>
 
             {/* Title & Description */}
             <div className="space-y-1.5">
-              <h3 className="text-base font-extrabold text-white tracking-tight">
+              <h3 className="text-base font-extrabold text-slate-900 dark:text-white tracking-tight">
                 Features Still Under Development
               </h3>
-              <p className="text-xs text-zinc-400 leading-relaxed max-w-xs mx-auto">
+              <p className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed max-w-xs mx-auto">
                 Elite Prep is currently under active development. Dynamic question paths, repository analysis, and company benchmarks are continuously being calibrated.
               </p>
             </div>
 
             {/* Feature Chips */}
             <div className="grid grid-cols-2 gap-2 text-left pt-1">
-              <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 flex items-center gap-2">
-                <Activity className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span className="text-[11px] font-medium text-zinc-300">Live Interview Engine</span>
+              <div className="p-2.5 rounded-xl bg-slate-100/70 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/5 flex items-center gap-2">
+                <Activity className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400 shrink-0" />
+                <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">Live Interview Engine</span>
               </div>
-              <div className="p-2.5 rounded-xl bg-white/[0.03] border border-white/5 flex items-center gap-2">
-                <Wrench className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span className="text-[11px] font-medium text-zinc-300">Active Calibration</span>
+              <div className="p-2.5 rounded-xl bg-slate-100/70 dark:bg-white/[0.03] border border-slate-200/80 dark:border-white/5 flex items-center gap-2">
+                <Wrench className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400 shrink-0" />
+                <span className="text-[11px] font-medium text-slate-700 dark:text-zinc-300">Active Calibration</span>
               </div>
             </div>
 
@@ -424,48 +424,48 @@ const ElitePrep: React.FC = () => {
 
       {/* FINAL RECOMMENDATION ENGINE MODAL */}
       {showFinalVerdictModal && finalVerdict && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-xl animate-in fade-in duration-500">
-          <div className="relative w-full max-w-lg bg-[#0a0a0a] border border-white/10 rounded-3xl p-8 shadow-2xl text-center overflow-hidden">
-            <div className="absolute -top-32 -left-32 w-64 h-64 bg-sky-600/20 rounded-full blur-3xl pointer-events-none" />
-            <div className="absolute -bottom-32 -right-32 w-64 h-64 bg-amber-600/20 rounded-full blur-3xl pointer-events-none" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 dark:bg-black/90 backdrop-blur-xl animate-in fade-in duration-500">
+          <div className="relative w-full max-w-lg bg-white dark:bg-[#0a0a0a] border border-slate-200 dark:border-white/10 rounded-3xl p-8 shadow-2xl text-center overflow-hidden">
+            <div className="absolute -top-32 -left-32 w-64 h-64 bg-sky-600/10 dark:bg-sky-600/20 rounded-full blur-3xl pointer-events-none" />
+            <div className="absolute -bottom-32 -right-32 w-64 h-64 bg-amber-600/10 dark:bg-amber-600/20 rounded-full blur-3xl pointer-events-none" />
             
             <div className="relative z-10 space-y-6">
-              <div className="mx-auto w-20 h-20 rounded-full bg-zinc-900 border border-white/10 flex items-center justify-center shadow-2xl">
+              <div className="mx-auto w-20 h-20 rounded-full bg-slate-100 dark:bg-zinc-900 border border-slate-200 dark:border-white/10 flex items-center justify-center shadow-xl">
                 <Crown className={`w-10 h-10 ${finalVerdict.color}`} />
               </div>
               
               <div className="space-y-2">
-                <h2 className="text-3xl font-black text-white tracking-tight uppercase">Final Recommendation</h2>
-                <p className="text-sm text-zinc-400">Based on your performance across all 4 interview rounds.</p>
+                <h2 className="text-3xl font-black text-slate-900 dark:text-white tracking-tight uppercase">Final Recommendation</h2>
+                <p className="text-sm text-slate-600 dark:text-zinc-400">Based on your performance across all 4 interview rounds.</p>
               </div>
 
-              <div className={`p-6 rounded-2xl border border-white/5 ${finalVerdict.bg} backdrop-blur-sm space-y-2`}>
+              <div className={`p-6 rounded-2xl border border-slate-200/60 dark:border-white/5 ${finalVerdict.bg} backdrop-blur-sm space-y-2`}>
                 <div className={`text-5xl font-black ${finalVerdict.color}`}>{finalVerdict.score}%</div>
-                <div className="text-sm font-bold text-white uppercase tracking-widest">{finalVerdict.decision}</div>
+                <div className="text-sm font-bold text-slate-800 dark:text-white uppercase tracking-widest">{finalVerdict.decision}</div>
               </div>
 
               <div className="grid grid-cols-2 gap-3 text-left">
-                <div className="p-3 bg-zinc-900/50 rounded-xl border border-white/5 flex justify-between items-center">
-                  <span className="text-xs text-zinc-400">R1: Resume</span>
-                  <span className="text-xs font-bold text-white">{progress?.rounds[0]?.score || 0}%</span>
+                <div className="p-3 bg-slate-100/70 dark:bg-zinc-900/50 rounded-xl border border-slate-200/80 dark:border-white/5 flex justify-between items-center">
+                  <span className="text-xs text-slate-600 dark:text-zinc-400">R1: Resume</span>
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">{progress?.rounds[0]?.score || 0}%</span>
                 </div>
-                <div className="p-3 bg-zinc-900/50 rounded-xl border border-white/5 flex justify-between items-center">
-                  <span className="text-xs text-zinc-400">R2: Project</span>
-                  <span className="text-xs font-bold text-white">{progress?.rounds[1]?.score || 0}%</span>
+                <div className="p-3 bg-slate-100/70 dark:bg-zinc-900/50 rounded-xl border border-slate-200/80 dark:border-white/5 flex justify-between items-center">
+                  <span className="text-xs text-slate-600 dark:text-zinc-400">R2: Project</span>
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">{progress?.rounds[1]?.score || 0}%</span>
                 </div>
-                <div className="p-3 bg-zinc-900/50 rounded-xl border border-white/5 flex justify-between items-center">
-                  <span className="text-xs text-zinc-400">R3: Coding</span>
-                  <span className="text-xs font-bold text-white">{progress?.rounds[2]?.score || 0}%</span>
+                <div className="p-3 bg-slate-100/70 dark:bg-zinc-900/50 rounded-xl border border-slate-200/80 dark:border-white/5 flex justify-between items-center">
+                  <span className="text-xs text-slate-600 dark:text-zinc-400">R3: Coding</span>
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">{progress?.rounds[2]?.score || 0}%</span>
                 </div>
-                <div className="p-3 bg-zinc-900/50 rounded-xl border border-white/5 flex justify-between items-center">
-                  <span className="text-xs text-zinc-400">R4: HR</span>
-                  <span className="text-xs font-bold text-white">{progress?.rounds[3]?.score || 0}%</span>
+                <div className="p-3 bg-slate-100/70 dark:bg-zinc-900/50 rounded-xl border border-slate-200/80 dark:border-white/5 flex justify-between items-center">
+                  <span className="text-xs text-slate-600 dark:text-zinc-400">R4: HR</span>
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">{progress?.rounds[3]?.score || 0}%</span>
                 </div>
               </div>
 
               <button
                 onClick={() => setShowFinalVerdictModal(false)}
-                className="w-full py-3.5 rounded-xl bg-white text-black font-extrabold text-sm tracking-wide shadow-xl shadow-white/10 hover:bg-zinc-200 transition-all active:scale-[0.98]"
+                className="w-full py-3.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-black font-extrabold text-sm tracking-wide shadow-xl shadow-slate-900/10 dark:shadow-white/10 hover:bg-slate-800 dark:hover:bg-zinc-200 transition-all active:scale-[0.98]"
               >
                 Return to Dashboard
               </button>

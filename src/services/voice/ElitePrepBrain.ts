@@ -53,13 +53,21 @@ export class ElitePrepBrain implements IVoiceBrain {
         if (!isCodingRound) {
             try {
                 console.log(`[ElitePrepBrain] Calling secure interview-chat Edge Function (Turn ${turnCount + 1})...`);
-                const { data: edgeData, error: edgeErr } = await supabase.functions.invoke('interview-chat', {
+                
+                const edgePromise = supabase.functions.invoke('interview-chat', {
                     body: {
                         messages: fullMessages,
                         interviewType: isHRRound ? 'behavioral' : 'pro_interview',
                         systemPrompt: sysPrompt + `\n\nCRITICAL ROUND ${this.roundNumber} MANDATE: This round is strictly verbal, theoretical, and conceptual. NEVER ask candidate to write code, implement algorithms, or solve coding puzzles.`
                     }
                 });
+
+                // 4-second timeout race so interview never hangs
+                const timeoutPromise = new Promise<{ data: null; error: { message: string } }>((resolve) =>
+                    setTimeout(() => resolve({ data: null, error: { message: "Edge Function timeout after 4s" } }), 4000)
+                );
+
+                const { data: edgeData, error: edgeErr } = await Promise.race([edgePromise, timeoutPromise]);
 
                 const responseText = edgeData?.question || edgeData?.content || edgeData?.response;
                 const detectedLabel = edgeData?.apiLabel || edgeData?.providerInfo?.apiLabel;
@@ -71,11 +79,19 @@ export class ElitePrepBrain implements IVoiceBrain {
                     apiLabel = detectedLabel;
                 }
 
-                if (!edgeErr && responseText && typeof responseText === 'string' && responseText.trim().length > 0) {
+                const isErrorLeak = typeof responseText === 'string' && (
+                    responseText.includes('DEBUG ERROR') || 
+                    responseText.includes('Pipeline failed') || 
+                    responseText.includes('"error":') ||
+                    responseText.includes('UNAVAILABLE') ||
+                    responseText.includes('503:')
+                );
+
+                if (!edgeErr && responseText && typeof responseText === 'string' && responseText.trim().length > 0 && !isErrorLeak) {
                     aiText = responseText.trim();
                     console.log('✓ Edge Function generated question:', aiText, 'API:', detectedLabel || '(edge function)');
-                } else if (edgeErr) {
-                    console.warn('[ElitePrepBrain] Edge Function error, falling back:', edgeErr);
+                } else {
+                    console.warn('[ElitePrepBrain] Edge Function returned error or timed out, falling back to local engines...', edgeErr || 'empty');
                 }
             } catch (edgeEx) {
                 console.warn('[ElitePrepBrain] Edge Function exception, falling back:', edgeEx);
@@ -85,7 +101,7 @@ export class ElitePrepBrain implements IVoiceBrain {
         // ================= ENGINE 2: DIRECT GEMINI DEV FALLBACK =================
         const proInterviewGeminiKey = import.meta.env.VITE_PRO_INTERVIEW_GEMINI_KEY || import.meta.env.VITE_GEMINI_API_KEY;
         if (!aiText && proInterviewGeminiKey && proInterviewGeminiKey.startsWith('AQ.')) {
-            const geminiModels = ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest'];
+            const geminiModels = ['gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash'];
             for (const model of geminiModels) {
                 try {
                     console.log(`[ElitePrepBrain] Local fallback with Dedicated Gemini (${model}, Turn ${turnCount + 1})...`);
@@ -103,15 +119,20 @@ export class ElitePrepBrain implements IVoiceBrain {
 3. THEORETICAL & RESUME FOCUS: This is Round ${this.roundNumber}. Ask theoretical, architectural, and conceptual questions. NEVER ask candidate to write code or solve coding problems.`;
                     }
 
+                    const controller = new AbortController();
+                    const timeoutId = setTimeout(() => controller.abort(), 4000);
+
                     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${proInterviewGeminiKey}`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
                             contents: contents.slice(-8),
                             systemInstruction: { parts: [{ text: sysPrompt + customDirective }] },
-                            generationConfig: { temperature: 0.65, maxOutputTokens: 800 }
-                        })
+                            generationConfig: { temperature: 0.65, maxOutputTokens: 800, thinkingConfig: { thinkingBudget: 0 } }
+                        }),
+                        signal: controller.signal
                     });
+                    clearTimeout(timeoutId);
 
                     if (res.ok) {
                         const json = await res.json();
