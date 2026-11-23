@@ -206,8 +206,8 @@ const ResumeBuilder = () => {
     if (!token) throw new Error("You must be logged in to use AI features.");
 
     const models = [
-      body.model || "gemini-3.5-flash-lite",
-      "gemini-3.1-flash-lite",
+      body.model || "gemini-3.8-flash",
+      "gemini-3.5-flash-lite",
       "gemini-3.5-flash"
     ];
 

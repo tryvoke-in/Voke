@@ -125,10 +125,10 @@ Deno.serve(async (req: Request) => {
     let aiContent = "";
     let success = false;
 
-    // STEP 3: Gemini 3.1 Flash Lite via Gemini Pipeline
-    console.log("Executing Step 3: Gemini 3.1 Flash Lite Final Report Evaluation...");
+    // STEP 3: Gemini 3.8 Flash via Gemini Pipeline
+    console.log("Executing Step 3: Gemini 3.8 Flash Final Report Evaluation...");
     const geminiRes = await callGeminiPipeline({
-      modelName: "gemini-3.1-flash-lite",
+      modelName: "gemini-3.8-flash",
       geminiContents,
       systemPrompt,
       responseSchema,

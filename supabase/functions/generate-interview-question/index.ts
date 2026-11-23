@@ -24,7 +24,7 @@ serve(async (req) => {
           is_finished: false,
           provider_info: {
             provider: "Default System Welcome",
-            model: "gemini-3.1-flash-lite",
+            model: "gemini-3.8-flash",
             keyLabel: "System Opening",
             isFallbackKey: false
           }
@@ -41,7 +41,7 @@ serve(async (req) => {
           is_finished: true,
           provider_info: {
             provider: "Default System Complete",
-            model: "gemini-3.1-flash-lite",
+            model: "gemini-3.8-flash",
             keyLabel: "System Closing",
             isFallbackKey: false
           }
@@ -121,10 +121,10 @@ serve(async (req) => {
     let providerInfo: any = null;
     let success = false;
 
-    // STEP 1: Gemini 3.1 Flash Lite via Gemini Pipeline
-    console.log("Executing Step 1: Gemini 3.1 Flash Lite via Gemini Pipeline...");
+    // STEP 1: Gemini 3.8 Flash via Gemini Pipeline
+    console.log("Executing Step 1: Gemini 3.8 Flash via Gemini Pipeline...");
     const geminiRes = await callGeminiPipeline({
-      modelName: "gemini-3.1-flash-lite",
+      modelName: "gemini-3.8-flash",
       geminiContents,
       systemPrompt,
       responseSchema,

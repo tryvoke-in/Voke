@@ -148,9 +148,9 @@ Provide comprehensive feedback in JSON only:
         ]
       };
 
-      console.log("Calling Gemini 3.1 Flash Lite for overall feedback via Gemini Pipeline...");
+      console.log("Calling Gemini 3.8 Flash for overall feedback via Gemini Pipeline...");
       const geminiRes = await callGeminiPipeline({
-        modelName: "gemini-3.1-flash-lite",
+        modelName: "gemini-3.8-flash",
         geminiContents,
         systemPrompt: "You are an expert overall interview evaluator. Return JSON only.",
         responseSchema,

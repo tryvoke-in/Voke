@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useAnimationControls } from "framer-motion";
 import InterviewAnalytics from "@/components/InterviewAnalytics";
 import AICoachChat from "@/components/AICoachChat";
 import ResumeAnalyzer from "@/components/ResumeAnalyzer";
@@ -79,6 +79,455 @@ const formatInterviewType = (type: string) => {
     .join(' ');
 };
 
+interface BasketballResumeUploaderProps {
+  resumeFile: File | null;
+  setResumeFile: (file: File | null) => void;
+  handleResumeUpload: () => Promise<void> | void;
+  saving: boolean;
+  profile: any;
+}
+
+const BasketballResumeUploader = ({
+  resumeFile,
+  setResumeFile,
+  handleResumeUpload,
+  saving,
+  profile,
+}: BasketballResumeUploaderProps) => {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const controls = useAnimationControls();
+  const [isShooting, setIsShooting] = useState(false);
+  const [netSwish, setNetSwish] = useState(false);
+  const [rimBounce, setRimBounce] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+
+  // Smooth shot from release coordinates (startX, startY) directly into the rim
+  const shootFrom = async (startX = 0, startY = 0) => {
+    if (isShooting || saving || !resumeFile) return;
+    setIsShooting(true);
+
+    const midX = Math.round((startX + 200) / 2);
+    const midY = Math.min(startY - 65, -125);
+
+    controls.start({
+      x: [startX, midX, 200, 200],
+      y: [startY, midY, -60, -5],
+      rotate: [-18, -10, 12, 0],
+      scale: [1, 1.02, 0.85, 0.6],
+      opacity: [1, 1, 1, 0],
+      transition: {
+        duration: 0.75,
+        ease: [0.22, 1, 0.36, 1],
+        times: [0, 0.45, 0.82, 1],
+      },
+    });
+
+    // Swish moment at t=600ms
+    setTimeout(async () => {
+      setNetSwish(true);
+      setRimBounce(true);
+      setIsUploading(true);
+      setUploadProgress(15);
+
+      setTimeout(() => {
+        setNetSwish(false);
+        setRimBounce(false);
+      }, 450);
+
+      const t1 = setTimeout(() => setUploadProgress(35), 180);
+      const t2 = setTimeout(() => setUploadProgress(65), 450);
+      const t3 = setTimeout(() => setUploadProgress(88), 750);
+
+      try {
+        await handleResumeUpload();
+        clearTimeout(t1);
+        clearTimeout(t2);
+        clearTimeout(t3);
+        setUploadProgress(100);
+        setTimeout(() => {
+          setIsUploading(false);
+          setUploadProgress(0);
+          setIsShooting(false);
+          controls.set({ x: 0, y: 0, rotate: -18, scale: 1, opacity: 1 });
+        }, 500);
+      } catch {
+        clearTimeout(t1);
+        clearTimeout(t2);
+        clearTimeout(t3);
+        setIsUploading(false);
+        setUploadProgress(0);
+        setIsShooting(false);
+        controls.set({ x: 0, y: 0, rotate: -18, scale: 1, opacity: 1 });
+      }
+    }, 600);
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setResumeFile(file);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragOver(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      setResumeFile(file);
+    }
+  };
+
+  // Trajectory dots along the shooting path
+  const dots = [
+    { cx: 70, cy: 160 },
+    { cx: 100, cy: 120 },
+    { cx: 135, cy: 85 },
+    { cx: 170, cy: 55 },
+    { cx: 210, cy: 40 },
+    { cx: 240, cy: 50 },
+    { cx: 250, cy: 68 },
+  ];
+
+  return (
+    <Card className="bg-card/50 backdrop-blur-xl border border-border/50 shadow-sm overflow-hidden">
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <CardTitle className="text-base font-bold flex items-center gap-2">
+              <Upload className="w-4 h-4 text-[#0F6B38] dark:text-emerald-400" />
+              Upload files
+            </CardTitle>
+            <CardDescription className="text-xs text-muted-foreground dark:text-zinc-400">
+              Drag and drop, or take the shot.
+            </CardDescription>
+          </div>
+          <Badge
+            variant="secondary"
+            className="bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700 text-xs px-3 py-1 font-semibold rounded-full"
+          >
+            Uploaded {profile?.resume_url || resumeFile ? "1" : "0"}
+          </Badge>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {/* Basketball Upload Canvas matching reference design */}
+        <div
+          className={`relative rounded-2xl border transition-all p-4 sm:p-6 overflow-hidden flex flex-col items-center justify-between select-none ${isDragOver
+            ? "border-[#0F6B38] ring-4 ring-[#0F6B38]/15 bg-emerald-50/20 dark:bg-emerald-950/20"
+            : "border-zinc-200/80 dark:border-zinc-800/80 bg-[#F4F6FA] dark:bg-zinc-900/40 shadow-xs"
+            } ${!resumeFile ? "cursor-pointer" : ""}`}
+          style={{ minHeight: "360px" }}
+          onClick={() => {
+            if (!resumeFile && !isShooting && !saving) {
+              fileInputRef.current?.click();
+            }
+          }}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setIsDragOver(true);
+          }}
+          onDragLeave={() => setIsDragOver(false)}
+          onDrop={handleDrop}
+        >
+          {/* File Input (Completely hidden to avoid browser tooltip overlay) */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            className="hidden"
+            title=""
+            accept=".pdf,.doc,.docx"
+            onChange={handleFileChange}
+          />
+
+          {/* Inner Dashed Box — Big, spacious dropzone enclosing the upload header, basketball hoop & file card */}
+          <div className="w-full max-w-[580px] sm:max-w-[640px] bg-white dark:bg-zinc-800/95 rounded-2xl border-2 border-dashed border-zinc-300/90 dark:border-zinc-700 flex flex-col items-center pt-6 pb-4 px-4 sm:px-6 relative shadow-xs">
+            {/* Top Heading inside dashed box */}
+            <div className="flex flex-col items-center pointer-events-none text-center mb-1">
+              {/* Upload Symbol */}
+              <motion.div
+                animate={{ y: [0, -3, 0] }}
+                transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
+                className="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 flex items-center justify-center text-[#0F6B38] dark:text-emerald-400 mb-1.5 shadow-2xs"
+              >
+                <Upload className="w-5 h-5 stroke-[2.2]" />
+              </motion.div>
+
+              {/* Title / File Name */}
+              <h3
+                className="text-sm font-bold text-zinc-800 dark:text-zinc-100 max-w-[320px] sm:max-w-[420px] truncate text-center px-2"
+                title={resumeFile ? resumeFile.name : "Drop files here"}
+              >
+                {resumeFile ? resumeFile.name : "Drop files here"}
+              </h3>
+
+              {/* Subtitle */}
+              <p className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 mt-0.5">
+                {resumeFile ? "Drag or click to upload" : "or take the shot"}
+              </p>
+            </div>
+
+            {/* Basketball Stage: Hoop, Trajectory & File Card */}
+            <div className="relative w-full max-w-[500px] h-[180px] mx-auto select-none">
+              {/* SVG Hoop and Ball Arc */}
+              <svg viewBox="0 0 500 180" className="w-full h-full pointer-events-none overflow-visible">
+              {/* Ball trail dots */}
+              {dots.map((dot, i) => (
+                <circle
+                  key={i}
+                  cx={dot.cx}
+                  cy={dot.cy}
+                  r="4"
+                  fill="#f97316"
+                  opacity="0.65"
+                />
+              ))}
+
+              {/* Clean White Backboard */}
+              <rect
+                x="195"
+                y="0"
+                width="110"
+                height="72"
+                rx="6"
+                className="fill-white dark:fill-zinc-900 stroke-zinc-300 dark:stroke-zinc-600"
+                strokeWidth="2.5"
+              />
+
+              {/* Backboard Inner Target Box */}
+              <rect
+                x="220"
+                y="16"
+                width="60"
+                height="38"
+                rx="4"
+                fill="none"
+                stroke="#f97316"
+                strokeWidth="2.5"
+              />
+
+              {/* Rim Bracket Connector */}
+              <rect x="243" y="62" width="14" height="8" fill="#f97316" rx="1" />
+
+              {/* Net Group */}
+              <motion.g
+                animate={
+                  netSwish
+                    ? {
+                      scaleY: [1, 1.35, 0.85, 1.1, 1],
+                      scaleX: [1, 0.92, 1.08, 0.96, 1],
+                    }
+                    : {}
+                }
+                transition={{ duration: 0.55 }}
+                style={{ transformOrigin: "250px 70px" }}
+              >
+                {/* Woven diamond net vertical strands */}
+                <path d="M210,72 L218,100 L215,130" fill="none" stroke="#94a3b8" strokeWidth="1.6" strokeLinecap="round" />
+                <path d="M222,72 L228,100 L226,130" fill="none" stroke="#94a3b8" strokeWidth="1.6" strokeLinecap="round" />
+                <path d="M236,72 L240,100 L239,130" fill="none" stroke="#94a3b8" strokeWidth="1.6" strokeLinecap="round" />
+                <path d="M250,72 L250,100 L250,130" fill="none" stroke="#94a3b8" strokeWidth="1.8" strokeLinecap="round" />
+                <path d="M264,72 L260,100 L261,130" fill="none" stroke="#94a3b8" strokeWidth="1.6" strokeLinecap="round" />
+                <path d="M278,72 L272,100 L274,130" fill="none" stroke="#94a3b8" strokeWidth="1.6" strokeLinecap="round" />
+                <path d="M290,72 L282,100 L285,130" fill="none" stroke="#94a3b8" strokeWidth="1.6" strokeLinecap="round" />
+
+                {/* Horizontal net loops */}
+                <path d="M212,88 Q250,96 288,88" fill="none" stroke="#94a3b8" strokeWidth="1.4" opacity="0.8" />
+                <path d="M218,104 Q250,112 282,104" fill="none" stroke="#94a3b8" strokeWidth="1.4" opacity="0.8" />
+                <path d="M224,118 Q250,124 276,118" fill="none" stroke="#94a3b8" strokeWidth="1.5" opacity="0.9" />
+                <path d="M230,130 Q250,135 270,130" fill="none" stroke="#94a3b8" strokeWidth="1.6" opacity="0.9" />
+              </motion.g>
+
+              {/* Bold Orange Rim Front Ring */}
+              <motion.ellipse
+                cx="250"
+                cy="70"
+                rx="48"
+                ry="12"
+                fill="none"
+                stroke="#f97316"
+                strokeWidth="4"
+                animate={rimBounce ? { y: [0, 6, -3, 1, 0] } : {}}
+                transition={{ duration: 0.4 }}
+              />
+
+              {/* Looping basketball animation — no file selected */}
+              {!resumeFile && (
+                <motion.g
+                  animate={{
+                    x: [70, 95, 126, 164, 206, 238, 250, 250, 250, 70],
+                    y: [160, 120, 85, 55, 35, 45, 68, 95, 125, 160],
+                    opacity: [0, 1, 1, 1, 1, 1, 1, 1, 0, 0],
+                    scale: [0.9, 1, 1.05, 1.05, 1, 0.95, 0.88, 0.8, 0.72, 0.9],
+                  }}
+                  transition={{
+                    duration: 2.4,
+                    repeat: Infinity,
+                    ease: "linear",
+                    times: [0, 0.12, 0.25, 0.4, 0.54, 0.66, 0.76, 0.85, 0.93, 1],
+                  }}
+                  style={{ willChange: "transform, opacity" }}
+                >
+                  <circle cx="0" cy="0" r="14" fill="#f97316" />
+                  <line x1="-14" y1="0" x2="14" y2="0" stroke="#c2410c" strokeWidth="1.6" />
+                  <path d="M0,-14 Q8,0 0,14" fill="none" stroke="#c2410c" strokeWidth="1.6" />
+                  <path d="M0,-14 Q-8,0 0,14" fill="none" stroke="#c2410c" strokeWidth="1.6" />
+                  <ellipse cx="-4" cy="-5" rx="4" ry="2" fill="white" opacity="0.3" transform="rotate(-20 -4 -5)" />
+                </motion.g>
+              )}
+            </svg>
+
+            {/* Draggable file card — when file is selected */}
+            {resumeFile && (
+              <motion.div
+                animate={controls}
+                initial={{ x: 0, y: 0, rotate: -18, scale: 1, opacity: 1 }}
+                drag={!isShooting && !isUploading}
+                dragSnapToOrigin={true}
+                dragTransition={{ bounceStiffness: 400, bounceDamping: 25 }}
+                whileDrag={{ scale: 1.1, rotate: -25, cursor: "grabbing" }}
+                whileHover={!isShooting ? { scale: 1.06, rotate: -14 } : {}}
+                onDragEnd={(_, info) => {
+                  if (info.offset.y < -35 || info.velocity.y < -80 || info.offset.x > 40) {
+                    shootFrom(info.offset.x, info.offset.y);
+                  }
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!isShooting && !isUploading) {
+                    shootFrom(0, 0);
+                  }
+                }}
+                style={{ willChange: "transform, opacity" }}
+                className="absolute left-8 bottom-5 z-30 cursor-grab select-none group"
+              >
+                {/* Always-visible badge: Drag or click to upload */}
+                <div className="absolute -top-8 left-1/2 -translate-x-1/2 whitespace-nowrap bg-zinc-900/90 dark:bg-zinc-100/90 text-white dark:text-zinc-900 text-[10px] font-bold px-3 py-1 rounded-full shadow-md pointer-events-none flex items-center border border-white/20">
+                  <span>Drag or click to upload</span>
+                </div>
+
+                {/* File Document Card */}
+                <div className="relative w-[76px] h-[90px] bg-white dark:bg-zinc-800 rounded-xl shadow-lg border border-zinc-200 dark:border-zinc-700 p-2 flex flex-col justify-between transition-transform">
+                  {/* Remove / Cancel button */}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setResumeFile(null);
+                    }}
+                    className="absolute -top-2 -right-2 w-5 h-5 bg-zinc-800 text-white hover:bg-red-500 rounded-full flex items-center justify-center text-[10px] shadow-sm z-40 transition-colors cursor-pointer"
+                    title="Remove file"
+                  >
+                    ✕
+                  </button>
+
+                  {/* Folded corner */}
+                  <div className="absolute top-0 right-0 w-3.5 h-3.5 bg-zinc-100 dark:bg-zinc-700 rounded-bl-md border-b border-l border-zinc-200 dark:border-zinc-600" />
+
+                  {/* Skeleton lines */}
+                  <div className="space-y-1.5 pt-1">
+                    <div className="h-1.5 w-9 bg-zinc-300 dark:bg-zinc-600 rounded-full" />
+                    <div className="h-1.5 w-12 bg-zinc-200 dark:bg-zinc-700 rounded-full" />
+                    <div className="h-1.5 w-8 bg-zinc-200 dark:bg-zinc-700 rounded-full" />
+                  </div>
+
+                  {/* Bottom Red PDF Tag */}
+                  <div className="flex items-center justify-between mt-auto">
+                    <span className="bg-red-500 text-white font-extrabold text-[8px] px-1.5 py-0.5 rounded shadow-xs">
+                      PDF
+                    </span>
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  </div>
+
+                  {/* Hand cursor icon */}
+                  <div className="absolute -bottom-3 -right-2 transform rotate-6 pointer-events-none text-zinc-900 dark:text-zinc-100">
+                    <svg className="w-6 h-6 drop-shadow-md" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M9 11.24V7.5a2.5 2.5 0 0 1 5 0v3.74c1.21-.81 2-2.18 2-3.74a4.5 4.5 0 0 0-9 0c0 1.56.79 2.93 2 3.74zm9.84 4.63l-4.54-2.26a1.5 1.5 0 0 0-1.42.06l-1.88.94V7.5a1.5 1.5 0 0 0-3 0v9.75l-2.45-1.23a1.5 1.5 0 0 0-2.07.67l-.38.76a1.5 1.5 0 0 0 .36 1.83l6.47 5.54c.56.48 1.28.74 2.02.74h4.11c1.47 0 2.72-1.06 2.96-2.51l.82-4.92a2.5 2.5 0 0 0-1-2.29z" />
+                    </svg>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+            </div>
+
+            {/* Format note inside dashed box */}
+            <p className="text-center text-muted-foreground dark:text-zinc-400 text-[10px] pt-1">
+              PDF, DOC, DOCX — Max 5MB
+            </p>
+          </div>
+        </div>
+
+        {/* Uploading loading bar — progresses when user shoots the file */}
+        {isUploading && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="w-full max-w-sm mx-auto p-3.5 bg-card border border-border/60 rounded-2xl shadow-sm space-y-2 mt-2"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold">
+              <span className="flex items-center gap-2 text-foreground">
+                <Loader2 className="w-4 h-4 animate-spin text-[#0F6B38] dark:text-emerald-400" />
+                {uploadProgress >= 100 ? "Upload complete!" : "Uploading resume..."}
+              </span>
+              <span className="text-[#0F6B38] dark:text-emerald-400 font-bold">{uploadProgress}%</span>
+            </div>
+            <div className="w-full h-2.5 bg-secondary/40 dark:bg-zinc-800 rounded-full overflow-hidden p-0.5 border border-border/40">
+              <div
+                className="h-full bg-gradient-to-r from-[#0F6B38] via-emerald-500 to-emerald-400 rounded-full transition-all duration-300 ease-out"
+                style={{ width: `${uploadProgress}%` }}
+              />
+            </div>
+          </motion.div>
+        )}
+
+        {/* Browse Files link when no file is chosen yet */}
+        {!resumeFile && !isUploading && (
+          <div className="flex items-center justify-between text-[11px] text-muted-foreground dark:text-zinc-500 px-1">
+            <span>Supports PDF, DOC, DOCX (Max 5MB)</span>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="text-xs font-semibold text-[#0F6B38] dark:text-emerald-400 hover:underline cursor-pointer"
+            >
+              Browse files
+            </button>
+          </div>
+        )}
+
+        {/* Existing Resume Verified Status */}
+        {profile?.resume_url && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-emerald-500/10 dark:bg-emerald-500/10 border border-emerald-600/30 dark:border-emerald-500/20 rounded-xl">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-emerald-500/20 rounded-lg">
+                <Shield className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                  Resume Document Verified & Active
+                </div>
+                <div className="text-[11px] text-emerald-700/80 dark:text-emerald-400/80">
+                  Linked to your AI interview assistant & profile
+                </div>
+              </div>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-xs border-emerald-600/30 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 h-8 gap-1.5 shrink-0"
+              onClick={() => window.open(profile.resume_url, "_blank")}
+            >
+              <ExternalLink className="w-3 h-3" />
+              View Uploaded Resume
+            </Button>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+};
+
 const Profile = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -104,13 +553,13 @@ const Profile = () => {
     // Check for OAuth redirect errors or success in the URL hash or query
     const hashStr = window.location.hash;
     const searchStr = window.location.search;
-    
+
     const hashParams = new URLSearchParams(hashStr.replace('#', '?'));
     const queryParams = new URLSearchParams(searchStr);
-    
+
     const errorDesc = hashParams.get("error_description") || queryParams.get("error_description");
     const providerToken = hashParams.get("provider_token");
-    
+
     if (errorDesc) {
       setTimeout(() => {
         toast.error(`GitHub Connection Failed: ${errorDesc.replace(/\\+/g, ' ')}`, {
@@ -121,7 +570,7 @@ const Profile = () => {
     } else if (providerToken) {
       // Manual rescue of provider_token in case GoTrue drops it due to clock skew
       localStorage.setItem('voke_github_oauth_token', providerToken);
-      
+
       const rescueGitHubAccount = async () => {
         try {
           toast.loading("Finalizing GitHub connection...");
@@ -134,12 +583,12 @@ const Profile = () => {
               const fullUrl = `https://github.com/${ghUser.login}`;
               localStorage.setItem('voke_github_username', ghUser.login);
               setFormData(prev => ({ ...prev, github_url: fullUrl }));
-              
+
               const { data: { user } } = await supabase.auth.getUser();
               if (user) {
                 await supabase.from('profiles').update({ github_url: fullUrl }).eq('id', user.id);
               }
-              
+
               // Force fetch repos
               const repos = await fetchUserGithubRepos(ghUser.login);
               if (repos && repos.length > 0) {
@@ -155,12 +604,12 @@ const Profile = () => {
         }
       };
       rescueGitHubAccount();
-      
+
       // Clean URL
       window.history.replaceState(null, '', window.location.pathname);
     }
   }, []);
-  
+
   const logDiag = (msg: string) => {
     setDiagLog(prev => [...prev, `${new Date().toLocaleTimeString()}: ${msg}`]);
   };
@@ -372,7 +821,7 @@ const Profile = () => {
       try {
         const existing = localStorage.getItem('voke_resume_data');
         if (existing) existingMerged = JSON.parse(existing);
-      } catch (e) {}
+      } catch (e) { }
 
       const updatedResume = {
         ...existingMerged,
@@ -463,7 +912,7 @@ const Profile = () => {
           navigate("/auth");
           return;
         }
-        
+
         const userId = session.user.id;
         logDiag(`Session verified for user ID: ${userId}`);
 
@@ -626,8 +1075,8 @@ const Profile = () => {
       const peer = (peerRes.data || []).filter((p: any) => p.status === 'completed');
 
       const totalInterviews = text.length + video.length + peer.length;
-      
-      const completedSessions = 
+
+      const completedSessions =
         text.filter(s => s.status === 'completed' || s.completed_at || (s.overall_score !== null && s.overall_score > 0)).length +
         video.filter(s => s.status === 'completed' || s.analyzed_at || (s.overall_score !== null && s.overall_score > 0)).length +
         peer.length;
@@ -726,7 +1175,7 @@ const Profile = () => {
 
       // Sanitize handles (remove URL parts if present)
       const sanitizedData = { ...formData };
-      
+
       const sanitizeHandle = (handle: string, domain: string) => {
         if (!handle) return "";
         let clean = handle.trim();
@@ -1088,12 +1537,11 @@ const Profile = () => {
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {/* GitHub Card */}
-                        <button 
-                          className={`w-full h-11 px-3 py-2 rounded-xl border flex items-center justify-between transition-all group ${
-                            formData.github_url || profile?.github_url
-                              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 hover:border-emerald-500/50 shadow-xs'
-                              : 'border-border/60 bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted/70'
-                          }`} 
+                        <button
+                          className={`w-full h-11 px-3 py-2 rounded-xl border flex items-center justify-between transition-all group ${formData.github_url || profile?.github_url
+                            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 hover:border-emerald-500/50 shadow-xs'
+                            : 'border-border/60 bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted/70'
+                            }`}
                           onClick={() => window.open(formData.github_url || profile?.github_url || 'https://github.com', '_blank')}
                         >
                           <div className="flex items-center gap-2 min-w-0">
@@ -1103,16 +1551,15 @@ const Profile = () => {
                         </button>
 
                         {/* LeetCode Card */}
-                        <button 
-                          className={`w-full h-11 px-3 py-2 rounded-xl border flex items-center justify-between transition-all group ${
-                            profile?.leetcode_id
-                              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 hover:border-emerald-500/50 shadow-xs'
-                              : 'border-border/60 bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted/70'
-                          }`}
+                        <button
+                          className={`w-full h-11 px-3 py-2 rounded-xl border flex items-center justify-between transition-all group ${profile?.leetcode_id
+                            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/15 hover:border-emerald-500/50 shadow-xs'
+                            : 'border-border/60 bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted/70'
+                            }`}
                           onClick={() => {
                             if (profile?.leetcode_id) {
-                              const url = profile.leetcode_id.includes('http') 
-                                ? profile.leetcode_id 
+                              const url = profile.leetcode_id.includes('http')
+                                ? profile.leetcode_id
                                 : `https://leetcode.com/u/${profile.leetcode_id}/`;
                               window.open(url, '_blank');
                             } else {
@@ -1226,7 +1673,7 @@ const Profile = () => {
                   {/* ANALYTICS TAB */}
                   <TabsContent value="analytics" className="space-y-6 outline-none">
                     <InterviewAnalytics userId={profile?.id || ""} />
-                    
+
                     {/* Recent Activity Card */}
                     <Card className="bg-card/50 backdrop-blur-xl border border-border/50 rounded-2xl shadow-sm">
                       <CardHeader className="pb-4">
@@ -1247,10 +1694,10 @@ const Profile = () => {
                           recentActivity.map((activity) => {
                             const isCompleted = activity.status === 'completed';
                             const title = formatInterviewType(activity.interview_type || activity.type || 'Mock');
-                            
+
                             return (
-                              <div 
-                                key={activity.id} 
+                              <div
+                                key={activity.id}
                                 className="flex items-center justify-between p-4 rounded-xl bg-secondary/10 hover:bg-secondary/20 transition-colors border border-border/40"
                               >
                                 <div className="flex items-center gap-4">
@@ -1265,13 +1712,13 @@ const Profile = () => {
                                   </div>
                                 </div>
                                 <div className="flex items-center gap-3">
-                                  <Badge 
+                                  <Badge
                                     className={`text-[10px] px-2 py-0.5 font-bold uppercase tracking-wider ${isCompleted ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/30' : 'bg-amber-500/10 text-amber-600 border border-amber-500/30'}`}
                                     variant="outline"
                                   >
                                     {activity.status === 'recording' ? 'in_progress' : activity.status}
                                   </Badge>
-                                  
+
                                   {isCompleted && (
                                     <Button
                                       size="sm"
@@ -1320,7 +1767,7 @@ const Profile = () => {
                                       <CardTitle className="text-lg font-bold text-foreground">
                                         Resume & Career Profile
                                       </CardTitle>
-                                      
+
                                     </div>
                                   </div>
                                 </div>
@@ -1358,7 +1805,7 @@ const Profile = () => {
 
                               {/* Progress bar and section chips */}
                               <div className="mt-4 space-y-2.5">
-                                
+
                                 <Progress value={percentage} className="h-2" />
 
                                 <div className="flex flex-wrap gap-1.5 pt-1">
@@ -1386,105 +1833,14 @@ const Profile = () => {
                         );
                       })()}
 
-                      {/* RESUME DOCUMENT UPLOAD & VERIFICATION */}
-                      <Card className="bg-card/50 backdrop-blur-xl border border-border/50 shadow-sm">
-                        <CardHeader className="pb-4">
-                          <div className="flex items-center justify-between">
-                            <CardTitle className="text-base font-bold flex items-center gap-2">
-                              <Upload className="w-4 h-4 text-[#0F6B38] dark:text-emerald-400" />
-                              Resume Document Upload & Verification
-                            </CardTitle>
-                            {profile?.resume_url && (
-                              <Badge variant="outline" className="border-emerald-600/30 dark:border-emerald-500/30 bg-emerald-500/15 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-xs px-2.5 py-0.5 font-bold flex items-center gap-1.5 shadow-xs">
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400 animate-pulse" />
-                                Resume Verified
-                              </Badge>
-                            )}
-                          </div>
-                          <CardDescription className="text-xs text-muted-foreground dark:text-zinc-300">
-                            Upload your latest resume (PDF, DOC, DOCX) to keep your profile updated and enable AI personalized interviews.
-                          </CardDescription>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                          <div className="border-2 border-dashed border-border/60 dark:border-zinc-800 hover:border-emerald-500/50 rounded-2xl p-6 transition-all bg-secondary/5 hover:bg-secondary/15 dark:bg-zinc-900/40 text-center relative group">
-                            <input
-                              type="file"
-                              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-20"
-                              accept=".pdf,.doc,.docx"
-                              onChange={(e) => setResumeFile(e.target.files?.[0] || null)}
-                            />
-                            <div className="mx-auto w-12 h-12 bg-secondary/30 dark:bg-zinc-800 border border-border/50 dark:border-zinc-700 rounded-full flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
-                              {resumeFile ? (
-                                <FileText className="w-6 h-6 text-[#0F6B38] dark:text-emerald-400" />
-                              ) : (
-                                <Upload className="w-6 h-6 text-muted-foreground dark:text-zinc-300" />
-                              )}
-                            </div>
-                            <h3 className="text-sm font-semibold text-foreground mb-1">
-                              {resumeFile ? resumeFile.name : "Drop your resume file here or click to browse"}
-                            </h3>
-                            <p className="text-muted-foreground dark:text-zinc-300 text-xs max-w-sm mx-auto">
-                              Supports PDF, DOC, DOCX (Max file size: 5MB)
-                            </p>
-                            {resumeFile && (
-                              <div className="mt-4 flex items-center justify-center gap-3 relative z-30">
-                                <Button
-                                  size="sm"
-                                  className="bg-[#0F6B38] hover:bg-[#0B572D] text-white shadow-sm shadow-[#0F6B38]/20 h-8 px-3.5 text-xs font-semibold cursor-pointer transition-all"
-                                  onClick={handleResumeUpload}
-                                  disabled={saving}
-                                >
-                                  {saving ? (
-                                    <>
-                                      <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
-                                      Uploading...
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Upload className="w-3.5 h-3.5 mr-1.5" />
-                                      Confirm Upload
-                                    </>
-                                  )}
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setResumeFile(null);
-                                  }}
-                                  className="text-xs text-muted-foreground hover:text-foreground h-8"
-                                >
-                                  Cancel
-                                </Button>
-                              </div>
-                            )}
-                          </div>
-
-                          {profile?.resume_url && (
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-emerald-500/10 dark:bg-emerald-500/10 border border-emerald-600/30 dark:border-emerald-500/20 rounded-xl">
-                              <div className="flex items-center gap-3">
-                                <div className="p-2 bg-emerald-500/20 rounded-lg">
-                                  <Shield className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                                </div>
-                                <div>
-                                  <div className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">Resume Document Verified & Active</div>
-                                  <div className="text-[11px] text-emerald-700/80 dark:text-emerald-400/80">Linked to your AI interview assistant & profile</div>
-                                </div>
-                              </div>
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="text-xs border-emerald-600/30 dark:border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 h-8 gap-1.5 shrink-0"
-                                onClick={() => window.open(profile.resume_url, '_blank')}
-                              >
-                                <ExternalLink className="w-3 h-3" />
-                                View Uploaded Resume
-                              </Button>
-                            </div>
-                          )}
-                        </CardContent>
-                      </Card>
+                      {/* RESUME DOCUMENT UPLOAD & VERIFICATION — Basketball Shooting Style 🏀 */}
+                      <BasketballResumeUploader
+                        resumeFile={resumeFile}
+                        setResumeFile={setResumeFile}
+                        handleResumeUpload={handleResumeUpload}
+                        saving={saving}
+                        profile={profile}
+                      />
 
                       {/* 1. PERSONAL & CONTACT DETAILS */}
                       <Card className="bg-card/50 backdrop-blur-xl border border-border/50 dark:border-zinc-800">
@@ -1646,11 +2002,10 @@ const Profile = () => {
                                     key={skill}
                                     type="button"
                                     onClick={() => isAdded ? handleRemoveSkillTag(skill) : handleAddSkillTag(skill)}
-                                    className={`text-xs px-2.5 py-1 rounded-lg border transition-all ${
-                                      isAdded
-                                        ? 'bg-emerald-500/15 dark:bg-emerald-500/25 text-[#0F6B38] dark:text-emerald-300 border-emerald-500/50 font-semibold shadow-2xs'
-                                        : 'bg-gray/40 dark:bg-zinc-800/80 hover:bg-gray/70 dark:hover:bg-zinc-700 text-foreground/80 dark:text-zinc-200 border-border/70 dark:border-zinc-700 hover:border-emerald-500/50 hover:text-foreground font-medium shadow-2xs'
-                                    }`}
+                                    className={`text-xs px-2.5 py-1 rounded-lg border transition-all ${isAdded
+                                      ? 'bg-emerald-500/15 dark:bg-emerald-500/25 text-[#0F6B38] dark:text-emerald-300 border-emerald-500/50 font-semibold shadow-2xs'
+                                      : 'bg-gray/40 dark:bg-zinc-800/80 hover:bg-gray/70 dark:hover:bg-zinc-700 text-foreground/80 dark:text-zinc-200 border-border/70 dark:border-zinc-700 hover:border-emerald-500/50 hover:text-foreground font-medium shadow-2xs'
+                                      }`}
                                   >
                                     {isAdded ? '✓ ' : '+ '}{skill}
                                   </button>
@@ -1973,7 +2328,7 @@ const Profile = () => {
                         </CardContent>
                       </Card>
 
-                    
+
 
                     </motion.div>
                   </TabsContent>
@@ -2034,10 +2389,10 @@ const Profile = () => {
                                             localStorage.removeItem('voke_github_username');
                                             setFormData(prev => ({ ...prev, github_url: '' }));
                                             setUserRepos([]);
-                                            
+
                                             const { data: { user } } = await supabase.auth.getUser();
                                             setAuthUser(user);
-                                            
+
                                             toast.dismiss();
                                             toast.success("GitHub account disconnected!");
                                           } catch (err: any) {
@@ -2064,18 +2419,18 @@ const Profile = () => {
                                                 queryParams: { prompt: 'select_account' }
                                               }
                                             });
-                                            
+
                                             if (error) {
                                               toast.error(`Linking failed: ${error.message}`);
                                               return;
                                             }
-                                            
+
                                             if (data?.url) {
                                               window.location.href = data.url;
                                               return;
                                             }
                                           }
-                                          
+
                                           // Only reachable if there is NO session
                                           const { error } = await supabase.auth.signInWithOAuth({
                                             provider: 'github',

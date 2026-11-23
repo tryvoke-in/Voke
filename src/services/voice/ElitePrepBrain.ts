@@ -101,7 +101,7 @@ export class ElitePrepBrain implements IVoiceBrain {
         // ================= ENGINE 2: DIRECT GEMINI DEV FALLBACK =================
         const proInterviewGeminiKey = import.meta.env.VITE_PRO_INTERVIEW_GEMINI_KEY || import.meta.env.VITE_GEMINI_API_KEY;
         if (!aiText && proInterviewGeminiKey && proInterviewGeminiKey.startsWith('AQ.')) {
-            const geminiModels = ['gemini-flash-lite-latest', 'gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash'];
+            const geminiModels = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest'];
             for (const model of geminiModels) {
                 try {
                     console.log(`[ElitePrepBrain] Local fallback with Dedicated Gemini (${model}, Turn ${turnCount + 1})...`);

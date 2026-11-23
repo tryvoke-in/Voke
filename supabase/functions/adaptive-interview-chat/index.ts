@@ -12,7 +12,7 @@ serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
-
+  
   try {
     const { messages, userId, skillGaps, userContext } = await req.json();
 
@@ -102,9 +102,9 @@ RESPONSE STRUCTURE (Strict Markdown):
       parts: [{ text: msg.content }]
     }));
 
-    // STEP 1: Try Direct Gemini REST API (gemini-3.1-flash-lite) with Primary -> Secondary Failover
+    // STEP 1: Try Direct Gemini REST API (gemini-3.8-flash) with Primary -> Secondary Failover
     const geminiRes = await callGeminiPipeline({
-      modelName: "gemini-3.5-flash-lite",
+      modelName: "gemini-3.8-flash",
       geminiContents,
       systemPrompt,
       temperature: 0.7,
@@ -126,7 +126,7 @@ RESPONSE STRUCTURE (Strict Markdown):
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
-              model: "google/gemini-3.5-flash-lite",
+              model: "google/gemini-3.8-flash",
               messages: [
                 { role: "system", content: systemPrompt },
                 ...messages,
