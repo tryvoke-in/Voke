@@ -25,6 +25,7 @@ import {
   sanitizeAndRenameCollege, DEFAULT_CLEAN_COLLEGE
 } from "@/services/collegeService";
 import { ScheduleInterviewModal } from "@/components/college/ScheduleInterviewModal";
+import { NonVerbalScorecard } from "@/components/vision/NonVerbalScorecard";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -1504,6 +1505,30 @@ const CollegeAdminDashboard = () => {
                   {selectedCandidateForReport.candidate.feedback}
                 </p>
               </div>
+
+              {/* Proctoring & Anti-Cheat Integrity Report */}
+              {typeof selectedCandidateForReport.candidate.antiCheatViolations === "number" && (
+                <div className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${
+                  selectedCandidateForReport.candidate.antiCheatViolations === 0
+                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+                    : "bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300"
+                }`}>
+                  <span className="font-semibold flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4" />
+                    Proctoring &amp; Tab-Focus Integrity
+                  </span>
+                  <span className="font-mono font-bold">
+                    {selectedCandidateForReport.candidate.antiCheatViolations === 0
+                      ? "Clean (0 Tab-Switch Violations)"
+                      : `${selectedCandidateForReport.candidate.antiCheatViolations} Violation${selectedCandidateForReport.candidate.antiCheatViolations > 1 ? "s" : ""} Flagged`}
+                  </span>
+                </div>
+              )}
+
+              {/* Full AI Vision & Non-Verbal Telemetry Scorecard */}
+              {selectedCandidateForReport.candidate.visionReport && (
+                <NonVerbalScorecard report={selectedCandidateForReport.candidate.visionReport} />
+              )}
 
               {/* Question Breakdown */}
               {selectedCandidateForReport.candidate.answers && selectedCandidateForReport.candidate.answers.length > 0 && (

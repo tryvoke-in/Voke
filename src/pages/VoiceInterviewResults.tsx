@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { LogOut, ArrowLeft, TrendingUp, MessageSquare, Award, Mic, CheckCircle2, XCircle, AlertCircle, RefreshCw, Video, Eye, User, Smile, Volume2, Shirt } from "lucide-react";
+import { LogOut, ArrowLeft, TrendingUp, MessageSquare, Award, Mic, CheckCircle2, XCircle, AlertCircle, RefreshCw, Video, Eye, User, Smile, Volume2, Shirt, Shield } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import SixQAnalysis from "@/components/SixQAnalysis";
@@ -346,21 +346,26 @@ const VoiceInterviewResults = () => {
                   </span>
                 </div>
 
-                {/* Explicit Pass / Fail Status Badge */}
+                {/* Score / Status Badge (Never expose Selected/Rejected or Pass/Fail for college/ambassador drives) */}
                 {(() => {
                   const score = session.overall_score || 0;
-                  const verdict = session.analysis_result?.finalVerdict;
-                  const isPassed = verdict === 'PASSED' || (verdict !== 'FAILED' && score >= 70);
+                  const isCollegeOrAmbassador =
+                    session.interview_type === 'college_assessment' ||
+                    (session.role || '').toLowerCase().includes('ambassador');
 
-                  return isPassed ? (
-                    <div className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-emerald-500/15 text-emerald-400 font-bold text-sm border border-emerald-500/30 shadow-lg shadow-emerald-500/10 tracking-wide uppercase">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                      INTERVIEW VERDICT: PASSED
-                    </div>
-                  ) : (
-                    <div className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-rose-500/15 text-rose-400 font-bold text-sm border border-rose-500/30 shadow-lg shadow-rose-500/10 tracking-wide uppercase">
-                      <XCircle className="w-4 h-4 text-rose-400" />
-                      INTERVIEW VERDICT: FAILED
+                  if (isCollegeOrAmbassador) {
+                    return (
+                      <div className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-sky-500/15 text-sky-400 font-bold text-sm border border-sky-500/30 shadow-lg shadow-sky-500/10 tracking-wide uppercase">
+                        <CheckCircle2 className="w-4 h-4 text-sky-400" />
+                        ASSESSMENT SUBMITTED • SCORE: {score}/100
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-sky-500/15 text-sky-400 font-bold text-sm border border-sky-500/30 shadow-lg shadow-sky-500/10 tracking-wide uppercase">
+                      <CheckCircle2 className="w-4 h-4 text-sky-400" />
+                      EVALUATION SCORE: {score}/100
                     </div>
                   );
                 })()}
@@ -517,8 +522,25 @@ const VoiceInterviewResults = () => {
 
                   {/* Real-Time Computer Vision & Non-Verbal Telemetry Scorecard */}
                   {hasVisionData && (
-                    <div className="pt-2">
+                    <div className="pt-2 space-y-3">
                       <NonVerbalScorecard report={visionTelemetry} />
+                      {typeof session?.analysis_result?.antiCheatViolations === 'number' && (
+                        <div className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${
+                          session.analysis_result.antiCheatViolations === 0
+                            ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-400'
+                            : 'bg-rose-500/10 border-rose-500/25 text-rose-400'
+                        }`}>
+                          <span className="font-semibold flex items-center gap-2">
+                            <Shield className="w-4 h-4" />
+                            Proctoring &amp; Tab-Focus Integrity
+                          </span>
+                          <span className="font-mono font-bold">
+                            {session.analysis_result.antiCheatViolations === 0
+                              ? 'Clean (0 Violations)'
+                              : `${session.analysis_result.antiCheatViolations} Violation${session.analysis_result.antiCheatViolations > 1 ? 's' : ''} Recorded`}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   )}
 

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { VisionTelemetry, VisionAlert } from '@/types/vision';
 import { Badge } from '@/components/ui/badge';
 import { Eye, ShieldAlert, Sparkles, UserCheck, AlertTriangle, Sun, Moon } from 'lucide-react';
@@ -15,7 +15,23 @@ export const VisionTelemetryHUD: React.FC<VisionTelemetryHUDProps> = ({
   alerts,
   variant = 'minimal'
 }) => {
-  if (!telemetry) return null;
+  const [showHud, setShowHud] = useState<boolean>(() => {
+    return typeof window !== 'undefined' && localStorage.getItem('voke_dev_show_vision_hud') === 'true';
+  });
+
+  useEffect(() => {
+    const syncVisibility = () => {
+      setShowHud(localStorage.getItem('voke_dev_show_vision_hud') === 'true');
+    };
+    window.addEventListener('voke-dev-vision-hud-change', syncVisibility);
+    window.addEventListener('storage', syncVisibility);
+    return () => {
+      window.removeEventListener('voke-dev-vision-hud-change', syncVisibility);
+      window.removeEventListener('storage', syncVisibility);
+    };
+  }, []);
+
+  if (!showHud || !telemetry) return null;
 
   const isCameraFocus = telemetry.currentGaze === 'camera';
   const isSecondMonitor = telemetry.currentGaze === 'second_monitor';

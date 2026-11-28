@@ -486,13 +486,15 @@ export default function CollegeAssessmentSession() {
         score: calculatedScore,
         durationMinutes: Math.max(1, Math.round((Date.now() - sessionStartTime) / 60000)),
         feedback: passed
-          ? `Passed institutional placement benchmark (${calculatedScore}% >= ${benchmark}%). Candidate demonstrated strong technical fundamentals.`
-          : `Candidate achieved ${calculatedScore}%, below institutional cutoff of ${benchmark}%. Practice key concepts and algorithms.`,
+          ? `Candidate achieved ${calculatedScore}%, demonstrating strong technical fundamentals across responses.`
+          : `Candidate achieved ${calculatedScore}%. Further structured practice on key concepts and algorithms is recommended.`,
         answers: finalAnswers,
         detailedScores: {
           confidence: visionReport ? visionReport.overallNonVerbalScore : undefined,
           communication: calculatedScore,
-        }
+        },
+        visionReport: visionReport || undefined,
+        antiCheatViolations
       });
     }
   };
@@ -940,47 +942,32 @@ export default function CollegeAssessmentSession() {
           </div>
         ) : null}
         {isCompleted && !isEvaluatingFinal ? (
-          /* Institutional Selection Verdict & Scorecard Screen */
+          /* Neutral Candidate Score & Evaluation Report Screen (Selection verdict reserved for Admin Portal) */
           <motion.div
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             className="max-w-3xl mx-auto space-y-6 py-6"
           >
-            <div className={`p-8 rounded-3xl text-center space-y-4 shadow-2xl border ${
-              isPassed 
-                ? "bg-gradient-to-b from-emerald-950/40 via-[#0a1610] to-[#070e0a] border-emerald-500/40 shadow-emerald-900/20" 
-                : "bg-gradient-to-b from-rose-950/40 via-[#180d10] to-[#0e0708] border-rose-500/40 shadow-rose-900/20"
-            }`}>
+            <div className="p-8 rounded-3xl text-center space-y-4 shadow-2xl border bg-gradient-to-b from-blue-950/40 via-[#0a1018] to-[#070a0f] border-blue-500/40 shadow-blue-900/20">
               <div className="flex justify-center">
-                {isPassed ? (
-                  <div className="w-20 h-20 rounded-3xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shadow-xl shadow-emerald-500/20">
-                    <Trophy className="w-10 h-10" />
-                  </div>
-                ) : (
-                  <div className="w-20 h-20 rounded-3xl bg-rose-500/20 border border-rose-500/40 flex items-center justify-center text-rose-400 shadow-xl shadow-rose-500/20">
-                    <AlertCircle className="w-10 h-10" />
-                  </div>
-                )}
+                <div className="w-20 h-20 rounded-3xl bg-blue-500/20 border border-blue-500/40 flex items-center justify-center text-blue-400 shadow-xl shadow-blue-500/20">
+                  <CheckCircle2 className="w-10 h-10" />
+                </div>
               </div>
 
               <div className="space-y-1">
-                <Badge className={`text-xs px-3 py-1 font-bold uppercase tracking-widest ${
-                  isPassed 
-                    ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40" 
-                    : "bg-rose-500/20 text-rose-300 border-rose-500/40"
-                }`}>
-                  {isPassed ? "🎉 SELECTION CRITERIA MET" : "CRITERIA NOT MET"}
+                <Badge className="text-xs px-3 py-1 font-bold uppercase tracking-widest bg-blue-500/20 text-blue-300 border-blue-500/40">
+                  Assessment Submitted
                 </Badge>
                 
                 <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight pt-1">
-                  {isPassed ? "Congratulations! You Are SELECTED!" : "Criteria Not Met"}
+                  Interview Completed — Score: {finalScore}%
                 </h2>
 
                 <p className="text-xs sm:text-sm text-gray-300 max-w-lg mx-auto leading-relaxed">
-                  {isPassed 
-                    ? `You scored an average of ${finalScore}%, exceeding the ${drive?.passingScore || 75}% benchmark set by ${drive?.collegeName || "the Placement Cell"}. Your profile and AI scorecard have been recorded for campus shortlist.`
-                    : `You scored ${finalScore}%, which is below the ${drive?.passingScore || 75}% passing benchmark for this drive. Review your question-by-question feedback below.`
-                  }
+                  You achieved an overall score of <span className="font-bold text-white">{finalScore}%</span> on this assessment for{" "}
+                  <span className="font-semibold text-white">{drive?.collegeName || "the Placement Cell"}</span>.
+                  Your full evaluation &amp; non-verbal scorecard has been recorded below.
                 </p>
               </div>
 
@@ -988,22 +975,22 @@ export default function CollegeAssessmentSession() {
               <div className="grid grid-cols-3 gap-3 max-w-md mx-auto pt-2">
                 <div className="p-3.5 rounded-2xl bg-muted/40 dark:bg-muted/30 border border-border/50 space-y-0.5">
                   <div className="text-[10px] text-gray-400 uppercase font-semibold">Your Score</div>
-                  <div className={`text-2xl font-extrabold font-mono ${isPassed ? "text-emerald-400" : "text-rose-400"}`}>
+                  <div className="text-2xl font-extrabold font-mono text-blue-400">
                     {finalScore}%
                   </div>
                 </div>
 
                 <div className="p-3.5 rounded-2xl bg-muted/40 dark:bg-muted/30 border border-border/50 space-y-0.5">
-                  <div className="text-[10px] text-gray-400 uppercase font-semibold">Benchmark</div>
+                  <div className="text-[10px] text-gray-400 uppercase font-semibold">Questions</div>
                   <div className="text-2xl font-extrabold font-mono text-foreground">
-                    {drive?.passingScore || 75}%
+                    {turnAnswers.length}
                   </div>
                 </div>
 
                 <div className="p-3.5 rounded-2xl bg-muted/40 dark:bg-muted/30 border border-border/50 space-y-0.5">
-                  <div className="text-[10px] text-gray-400 uppercase font-semibold">Verdict</div>
-                  <div className={`text-xs font-bold uppercase mt-2 ${isPassed ? "text-emerald-400" : "text-rose-400"}`}>
-                    {isPassed ? "SELECTED" : "NOT SELECTED"}
+                  <div className="text-[10px] text-gray-400 uppercase font-semibold">Status</div>
+                  <div className="text-xs font-bold uppercase mt-2 text-emerald-400">
+                    Recorded
                   </div>
                 </div>
               </div>

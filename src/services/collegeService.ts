@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import type { FinalVisionReport } from "@/types/vision";
 
 export interface College {
   id: string;
@@ -93,6 +94,8 @@ export interface ScheduledDriveCandidate {
     confidence?: number;
   };
   answers?: CandidateQuestionAnswer[];
+  visionReport?: FinalVisionReport;
+  antiCheatViolations?: number;
 }
 
 export interface CollegeScheduledDrive {
@@ -2187,6 +2190,8 @@ export const collegeService = {
       confidence?: number;
     };
     answers?: CandidateQuestionAnswer[];
+    visionReport?: FinalVisionReport;
+    antiCheatViolations?: number;
   }): { candidate: ScheduledDriveCandidate; drive: CollegeScheduledDrive; isPassed: boolean } | null {
     const cleanEmail = result.studentEmail.toLowerCase().trim();
     let targetDrive = this.getDriveById(result.driveId);
@@ -2212,7 +2217,9 @@ export const collegeService = {
       durationMinutes: result.durationMinutes || 25,
       feedback: result.feedback || (isPassed ? "Exceeded institutional passing criteria with strong technical depth." : "Below benchmark score threshold. Needs further practice."),
       detailedScores: result.detailedScores,
-      answers: result.answers
+      answers: result.answers,
+      visionReport: result.visionReport,
+      antiCheatViolations: result.antiCheatViolations
     };
 
     try {

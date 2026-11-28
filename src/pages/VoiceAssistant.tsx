@@ -693,10 +693,10 @@ CRITICAL INTERVIEW GUIDELINES:
       let evaluation: any = {
         score: calculatedScore,
         feedback: isSevereFailure
-          ? "The candidate failed to demonstrate fundamental technical knowledge for this role, repeatedly responding with 'I don't know' or providing non-substantive responses. Candidate did not qualify for the placement shortlist."
+          ? "The candidate struggled to demonstrate fundamental knowledge for this role, repeatedly responding with 'I don't know' or providing non-substantive responses."
           : calculatedScore < 60
-          ? "The candidate attempted the interview but struggled with core technical concepts and depth. Further structured preparation is required."
-          : "Candidate demonstrated foundational technical competencies and engaged with the interview prompts. Communication was consistent throughout the assessment.",
+          ? "The candidate attempted the interview but showed gaps in core concepts and depth. Further structured preparation is recommended."
+          : "Candidate demonstrated solid foundational competencies and engaged consistently with the interview prompts.",
         strengths: isSevereFailure
           ? ["Attempted the scheduled session"]
           : substantiveCount > 0
@@ -769,8 +769,10 @@ CRITICAL INTERVIEW GUIDELINES:
               ...evaluation,
               ...remoteEval,
               score: finalScoreVal,
+              visionTelemetry: visionReport || remoteEval.visionTelemetry || evaluation.visionTelemetry,
+              body_language_score: visionReport?.overallNonVerbalScore ?? remoteEval.body_language_score ?? evaluation.body_language_score,
               feedback: (isSevereFailure && (!remoteEval.feedback || remoteEval.feedback.length < 20))
-                ? "The candidate failed to demonstrate fundamental technical knowledge for this role, repeatedly responding with 'I don't know'. Candidate did not meet the placement selection threshold."
+                ? "The candidate struggled to demonstrate fundamental knowledge for this role, repeatedly responding with 'I don't know' or non-substantive responses."
                 : remoteEval.feedback || evaluation.feedback
             };
           }
@@ -872,7 +874,14 @@ CRITICAL INTERVIEW GUIDELINES:
             isPassed,
             selectionVerdict,
             durationMinutes: Math.ceil(duration / 60) || 1,
-            feedback: evaluation.feedback || (isPassed ? "Candidate exceeded institutional passing criteria with strong technical depth." : "Below benchmark score threshold."),
+            feedback: evaluation.feedback || (isPassed ? "Candidate exceeded institutional passing criteria with strong depth." : "Below benchmark score threshold."),
+            detailedScores: {
+              communication: evaluation.metrics?.communication,
+              problemSolving: evaluation.metrics?.problem_solving,
+              confidence: visionReport?.overallNonVerbalScore
+            },
+            visionReport: visionReport || undefined,
+            antiCheatViolations
           });
 
           try {
@@ -888,11 +897,8 @@ CRITICAL INTERVIEW GUIDELINES:
             }
           } catch (e) { }
 
-          if (isPassed) {
-            toast.success(`🎉 CONGRATULATIONS! Score: ${finalScore}% >= ${benchmark}%. You are SELECTED for the campus shortlist!`, { duration: 7000 });
-          } else {
-            toast.error(`Assessment Result: ${finalScore}% (Benchmark: ${benchmark}%). Status: NOT SELECTED. Evaluation report synchronized to college placement cell.`, { duration: 7000 });
-          }
+          // Show candidate only their score — never disclose selection verdict (SELECTED / NOT SELECTED)
+          toast.success(`Assessment Submitted! Recorded Score: ${finalScore}%. Your evaluation scorecard is ready.`, { duration: 6000 });
         } catch (colSyncErr) {
           console.error("College sync error:", colSyncErr);
         }

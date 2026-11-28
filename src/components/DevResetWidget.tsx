@@ -20,7 +20,8 @@ import {
   Zap,
   RefreshCw,
   X,
-  Cpu
+  Cpu,
+  Eye
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { supabase } from "@/integrations/supabase/client";
@@ -47,6 +48,9 @@ export const DevResetWidget = () => {
   const [isUnlockedAll, setIsUnlockedAll] = useState<boolean>(() => isDevUnlockAllActive());
   const [isProctoringDisabled, setIsProctoringDisabled] = useState<boolean>(
     () => typeof window !== 'undefined' && localStorage.getItem('voke_dev_proctoring_disabled') === 'true'
+  );
+  const [showVisionHud, setShowVisionHud] = useState<boolean>(
+    () => typeof window !== 'undefined' && localStorage.getItem('voke_dev_show_vision_hud') === 'true'
   );
   const [isProcessing, setIsProcessing] = useState(false);
   const location = useLocation();
@@ -476,6 +480,37 @@ export const DevResetWidget = () => {
                 </div>
 
                 <div className="space-y-1.5 pt-1">
+                  <div className="p-2.5 rounded-xl bg-muted/50 dark:bg-zinc-900/70 border border-border/60 dark:border-zinc-800/60 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5">
+                        <Eye className={`w-3.5 h-3.5 ${showVisionHud ? 'text-emerald-500' : 'text-muted-foreground'}`} />
+                        <span className="text-xs font-bold text-foreground dark:text-zinc-200">Live Vision Camera HUD</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !showVisionHud;
+                          setShowVisionHud(next);
+                          if (next) localStorage.setItem('voke_dev_show_vision_hud', 'true');
+                          else localStorage.removeItem('voke_dev_show_vision_hud');
+                          window.dispatchEvent(new Event('voke-dev-vision-hud-change'));
+                        }}
+                        className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full border transition-all cursor-pointer ${
+                          showVisionHud
+                            ? 'bg-emerald-500 text-white border-emerald-400 shadow-md shadow-emerald-500/20'
+                            : 'bg-muted dark:bg-zinc-800 text-muted-foreground dark:text-zinc-300 border-border dark:border-zinc-700 hover:bg-muted/80'
+                        }`}
+                      >
+                        {showVisionHud ? 'VISIBLE' : 'HIDDEN'}
+                      </button>
+                    </div>
+                    <p className="text-[10px] text-muted-foreground dark:text-zinc-400 leading-snug">
+                      {showVisionHud
+                        ? 'Admin Debug: Gaze, posture & composure popups visible on camera.'
+                        : 'Normal User Mode: Vision AI runs silently; camera popups hidden.'}
+                    </p>
+                  </div>
+
                   <Button
                     onClick={() => {
                       window.dispatchEvent(new CustomEvent('dev:force-open-editor'));
