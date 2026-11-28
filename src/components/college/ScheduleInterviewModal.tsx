@@ -10,7 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { 
   Calendar, Clock, Sparkles, Users, Award, Briefcase, Bot, Video, Code, Layers, 
   CheckCircle2, Plus, Trash2, BookOpen, ShieldCheck, FileText, UploadCloud, Check, HelpCircle, 
-  ChevronDown, ChevronUp, FileSpreadsheet, Download, Code2, Filter, Mail, RefreshCw, Search
+  ChevronDown, ChevronUp, FileSpreadsheet, Download, Code2, Filter, Mail, RefreshCw, Search, Pencil
 } from "lucide-react";
 import { College, CollegeStudent, CollegeCustomQuestion, CollegeScheduledDrive, collegeService } from "@/services/collegeService";
 import { toast } from "sonner";
@@ -233,7 +233,8 @@ export const ScheduleInterviewModal = ({
   const [theoreticalQuota, setTheoreticalQuota] = useState(8);
   const [codingQuota, setCodingQuota] = useState(1);
 
-  // New Question Form State
+  // New / Edit Question Form State
+  const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
   const [newQuestionText, setNewQuestionText] = useState("");
   const [newQuestionType, setNewQuestionType] = useState<"theoretical" | "coding">("theoretical");
   const [newQuestionDifficulty, setNewQuestionDifficulty] = useState<"Easy" | "Medium" | "Hard">("Medium");
@@ -251,12 +252,14 @@ export const ScheduleInterviewModal = ({
     if (!isOpen) return;
 
     if (existingDrive) {
+      const isExistingAmbassador =
+        existingDrive.interviewType === "campus_ambassador" ||
+        existingDrive.targetRole?.toLowerCase().includes("ambassador");
+
       setTitle(existingDrive.title);
       if (existingDrive.targetRole) setTargetRole(existingDrive.targetRole);
       if (existingDrive.interviewType) setInterviewType(existingDrive.interviewType);
-      if (existingDrive.interviewType === "campus_ambassador" || existingDrive.targetRole?.toLowerCase().includes("ambassador")) {
-        setDriveTrack("ambassador");
-      }
+      setDriveTrack(isExistingAmbassador ? "ambassador" : "technical");
       if (existingDrive.scheduledDate) setScheduledDate(existingDrive.scheduledDate.split("T")[0]);
       if (existingDrive.deadlineDate) setDeadlineDate(existingDrive.deadlineDate.split("T")[0]);
       if (existingDrive.durationMinutes) setDurationMinutes(existingDrive.durationMinutes);
@@ -265,12 +268,18 @@ export const ScheduleInterviewModal = ({
       if (typeof existingDrive.theoreticalQuestionCount === "number") setTheoreticalQuota(existingDrive.theoreticalQuestionCount);
       if (typeof existingDrive.codingQuestionCount === "number") setCodingQuota(existingDrive.codingQuestionCount);
       
+      const basePool = isExistingAmbassador ? AMBASSADOR_PRESET_QUESTIONS : ALL_PRESET_QUESTIONS;
       if (existingDrive.customQuestions && existingDrive.customQuestions.length > 0) {
-        setAvailableQuestions(prev => {
-          const newQs = existingDrive.customQuestions.filter(dq => !prev.some(pq => pq.id === dq.id));
-          return [...newQs, ...prev];
+        const extraQs = existingDrive.customQuestions.filter(dq => !basePool.some(pq => pq.id === dq.id));
+        const mergedPool = basePool.map(pq => {
+          const updated = existingDrive.customQuestions?.find(dq => dq.id === pq.id);
+          return updated || pq;
         });
+        setAvailableQuestions([...extraQs, ...mergedPool]);
         setSelectedQuestionIds(existingDrive.customQuestions.map(q => q.id));
+      } else {
+        setAvailableQuestions(basePool);
+        setSelectedQuestionIds(basePool.map(q => q.id));
       }
       
       if (existingDrive.targetAudience) {
@@ -450,10 +459,35 @@ export const ScheduleInterviewModal = ({
       return;
     }
 
+    const effectiveType = driveTrack === "ambassador" ? "theoretical" : newQuestionType;
+
+    if (editingQuestionId) {
+      setAvailableQuestions(prev =>
+        prev.map(q =>
+          q.id === editingQuestionId
+            ? {
+                ...q,
+                question: newQuestionText.trim(),
+                type: effectiveType,
+                difficulty: newQuestionDifficulty,
+                expectedAnswerOrKeyPoints: newQuestionExpected.trim()
+              }
+            : q
+        )
+      );
+      setSelectedQuestionIds(prev => (prev.includes(editingQuestionId) ? prev : [editingQuestionId, ...prev]));
+      setEditingQuestionId(null);
+      setNewQuestionText("");
+      setNewQuestionExpected("");
+      setIsAddingCustomQuestion(false);
+      toast.success("Question updated!");
+      return;
+    }
+
     const newQ: CollegeCustomQuestion = {
       id: `cq-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       question: newQuestionText.trim(),
-      type: newQuestionType,
+      type: effectiveType,
       difficulty: newQuestionDifficulty,
       expectedAnswerOrKeyPoints: newQuestionExpected.trim()
     };
@@ -463,7 +497,31 @@ export const ScheduleInterviewModal = ({
     setNewQuestionText("");
     setNewQuestionExpected("");
     setIsAddingCustomQuestion(false);
-    toast.success(`Custom ${newQuestionType === "coding" ? "Coding" : "Theoretical"} Question Added & Selected!`);
+    toast.success(`Custom ${effectiveType === "coding" ? "Coding" : "Question"} Added & Selected!`);
+  };
+
+  const handleStartEditQuestion = (q: CollegeCustomQuestion, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditingQuestionId(q.id);
+    setNewQuestionText(q.question);
+    setNewQuestionType(driveTrack === "ambassador" ? "theoretical" : (q.type === "coding" ? "coding" : "theoretical"));
+    setNewQuestionDifficulty((q.difficulty as "Easy" | "Medium" | "Hard") || "Medium");
+    setNewQuestionExpected(q.expectedAnswerOrKeyPoints || "");
+    setIsBulkMode(false);
+    setIsAddingCustomQuestion(true);
+  };
+
+  const handleDeleteQuestion = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setAvailableQuestions(prev => prev.filter(q => q.id !== id));
+    setSelectedQuestionIds(prev => prev.filter(qId => qId !== id));
+    if (editingQuestionId === id) {
+      setEditingQuestionId(null);
+      setIsAddingCustomQuestion(false);
+      setNewQuestionText("");
+      setNewQuestionExpected("");
+    }
+    toast.success("Question removed from list.");
   };
 
   const handleParseBulkQuestions = () => {
@@ -506,7 +564,7 @@ export const ScheduleInterviewModal = ({
     }
 
     const newQuestions: CollegeCustomQuestion[] = lines.map((q, idx) => {
-      const isCoding = q.toLowerCase().includes("code") || q.toLowerCase().includes("algorithm") || q.toLowerCase().includes("implement") || q.toLowerCase().includes("function");
+      const isCoding = driveTrack !== "ambassador" && (q.toLowerCase().includes("code") || q.toLowerCase().includes("algorithm") || q.toLowerCase().includes("implement") || q.toLowerCase().includes("function"));
       return {
         id: `cq-${Date.now()}-${idx}`,
         question: q,
@@ -875,7 +933,16 @@ export const ScheduleInterviewModal = ({
                   size="sm"
                   variant="outline"
                   onClick={() => {
-                    setIsAddingCustomQuestion(!isAddingCustomQuestion);
+                    if (isAddingCustomQuestion && editingQuestionId) {
+                      setEditingQuestionId(null);
+                      setNewQuestionText("");
+                      setNewQuestionExpected("");
+                    } else {
+                      setEditingQuestionId(null);
+                      setNewQuestionText("");
+                      setNewQuestionExpected("");
+                      setIsAddingCustomQuestion(!isAddingCustomQuestion);
+                    }
                     setIsBulkMode(false);
                   }}
                   className={`text-xs h-7 px-2.5 border-border bg-card text-foreground hover:bg-muted ${isAddingCustomQuestion ? "border-blue-500 bg-blue-50/50 dark:bg-blue-950/30 text-blue-600 dark:text-blue-300" : ""}`}
@@ -982,10 +1049,16 @@ export const ScheduleInterviewModal = ({
                   <div className="p-4 bg-muted/40 dark:bg-muted/20 rounded-xl border border-blue-500/40 space-y-3 animate-in fade-in duration-200">
                     <div className="flex items-center justify-between">
                       <Label className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                        <Plus className="w-3.5 h-3.5 text-blue-500" />
-                        Add Custom Question
+                        {editingQuestionId ? (
+                          <Pencil className="w-3.5 h-3.5 text-blue-500" />
+                        ) : (
+                          <Plus className="w-3.5 h-3.5 text-blue-500" />
+                        )}
+                        {editingQuestionId ? "Edit Question" : "Add Custom Question"}
                       </Label>
-                      <span className="text-[11px] text-muted-foreground">Select question type & rubric</span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {editingQuestionId ? "Modify prompt, difficulty & rubric" : "Select question type & rubric"}
+                      </span>
                     </div>
 
                     <div className="space-y-2">
@@ -1053,7 +1126,12 @@ export const ScheduleInterviewModal = ({
                           type="button"
                           size="sm"
                           variant="ghost"
-                          onClick={() => setIsAddingCustomQuestion(false)}
+                          onClick={() => {
+                            setIsAddingCustomQuestion(false);
+                            setEditingQuestionId(null);
+                            setNewQuestionText("");
+                            setNewQuestionExpected("");
+                          }}
                           className="text-xs h-8 text-muted-foreground"
                         >
                           Cancel
@@ -1064,7 +1142,7 @@ export const ScheduleInterviewModal = ({
                           onClick={handleAddCustomQuestion}
                           className="bg-blue-600 hover:bg-blue-500 text-white text-xs h-8 px-4 shrink-0 shadow-xs font-semibold"
                         >
-                          Save & Select Question
+                          {editingQuestionId ? "Update Question" : "Save & Select Question"}
                         </Button>
                       </div>
                     </div>
@@ -1092,11 +1170,13 @@ export const ScheduleInterviewModal = ({
                               : "bg-muted/20 border-border/70 hover:bg-muted/40 text-muted-foreground"
                           }`}
                         >
-                          <Checkbox
-                            checked={isSelected}
-                            onCheckedChange={() => toggleQuestionSelection(q.id)}
-                            className="mt-0.5 data-[state=checked]:bg-blue-600 data-[state=checked]:border-blue-600"
-                          />
+                          <div onClick={e => e.stopPropagation()} className="mt-0.5 shrink-0">
+                            <Checkbox
+                              checked={isSelected}
+                              onCheckedChange={() => toggleQuestionSelection(q.id)}
+                              className="data-[state=checked]:bg-blue-600 data-[state=checked]:border-blue-600"
+                            />
+                          </div>
                           <div className="flex-1 min-w-0 space-y-1">
                             <div className="flex items-center gap-2 flex-wrap">
                               {/* Type Badge */}
@@ -1106,7 +1186,7 @@ export const ScheduleInterviewModal = ({
                                   : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
                               }`}>
                                 {isCoding ? <Code2 className="w-2.5 h-2.5 mr-0.5" /> : <BookOpen className="w-2.5 h-2.5 mr-0.5" />}
-                                {isCoding ? "Coding" : "Theoretical"}
+                                {isCoding ? "Coding" : (driveTrack === "ambassador" ? "Conversational" : "Theoretical")}
                               </Badge>
 
                               {/* Difficulty Badge */}
@@ -1130,6 +1210,30 @@ export const ScheduleInterviewModal = ({
                                 <span className="font-semibold text-muted-foreground">Rubric:</span> {q.expectedAnswerOrKeyPoints}
                               </p>
                             )}
+                          </div>
+
+                          {/* Edit / Remove Question Controls */}
+                          <div className="flex items-center gap-1 shrink-0" onClick={e => e.stopPropagation()}>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              onClick={(e) => handleStartEditQuestion(q, e)}
+                              className="h-7 w-7 text-muted-foreground hover:text-blue-500 hover:bg-blue-500/10"
+                              title="Edit Question"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              onClick={(e) => handleDeleteQuestion(q.id, e)}
+                              className="h-7 w-7 text-muted-foreground hover:text-red-500 hover:bg-red-500/10"
+                              title="Delete Question"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
                           </div>
                         </div>
                       );
