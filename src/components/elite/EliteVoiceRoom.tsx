@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useGroqVoice } from '@/hooks/useGroqVoice';
 import { useAntiCheat } from '@/hooks/useAntiCheat';
+import { useInterviewVision } from '@/hooks/useInterviewVision';
+import { VisionTelemetryHUD } from '@/components/vision/VisionTelemetryHUD';
 import { AudioVisualizer } from '@/components/AudioVisualizer';
 import { LiveStatus } from '@/types/voice';
 import { CompanyItem, RoleItem, InterviewRoundDef, InterviewTypeItem, DifficultyItem } from '@/data/eliteInterviewData';
@@ -80,6 +82,21 @@ export const EliteVoiceRoom: React.FC<EliteVoiceRoomProps> = ({
   // Video & Audio state
   const videoRef = useRef<HTMLVideoElement>(null);
   const [isVideoEnabled, setIsVideoEnabled] = useState(true);
+
+  // Vision & Non-Verbal Telemetry Engine
+  const {
+    telemetry: visionTelemetry,
+    alerts: visionAlerts,
+    getFinalVisionReport
+  } = useInterviewVision({
+    videoRef,
+    isActive: isVideoEnabled && status === LiveStatus.CONNECTED,
+    config: {
+      enableReadingDetection: true,
+      enablePostureAlerts: true,
+      targetFPS: 7
+    }
+  });
   const [isMicEnabled, setIsMicEnabled] = useState(true);
   const [showTranscription, setShowTranscription] = useState(true);
   const [stream, setStream] = useState<MediaStream | null>(null);
@@ -853,6 +870,7 @@ ${isJobMode ? jobInterviewCategoryFlow : (isRound1 ? round1CategoryFlow : '')}
     // SILENCE TTS & DISCONNECT VOICE IMMEDIATELY
     window.speechSynthesis.cancel();
     disconnect();
+    const visionReport = getFinalVisionReport();
     stopCamera();
     setIsEnding(true);
 
@@ -912,7 +930,8 @@ ${isJobMode ? jobInterviewCategoryFlow : (isRound1 ? round1CategoryFlow : '')}
         supabase.functions.invoke('evaluate-interview', {
           body: {
             messages,
-            interview_type: `Elite Interview - ${company.name} - ${role.title} (${round.title})`
+            interview_type: `Elite Interview - ${company.name} - ${role.title} (${round.title})`,
+            visionTelemetry: visionReport
           }
         }).then(r => r.data),
 
@@ -982,7 +1001,8 @@ ${isJobMode ? jobInterviewCategoryFlow : (isRound1 ? round1CategoryFlow : '')}
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (user) {
-        const computedBodyLangScore = videoAnalysisData?.body_language_score || 
+        const computedBodyLangScore = visionReport?.overallNonVerbalScore ||
+          videoAnalysisData?.body_language_score || 
           videoAnalysisData?.scores?.body_language || 
           Math.min(92, Math.max(60, Math.round(evaluation.details.communicationScore * 0.95)));
 
@@ -1001,11 +1021,14 @@ ${isJobMode ? jobInterviewCategoryFlow : (isRound1 ? round1CategoryFlow : '')}
             feedback_summary: evaluation.reason,
             whats_good: evaluation.details.strengths,
             whats_wrong: evaluation.details.improvements,
+            body_language_score: computedBodyLangScore,
+            vision_report: visionReport,
             analysis_result: {
               ...(evalReportData || evaluation),
               transcript: logs,
               video_url: uploadedVideoUrl,
               body_language_score: computedBodyLangScore,
+              visionTelemetry: visionReport,
               video_analysis_details: videoAnalysisData?.video_analysis_details || null,
               six_q_score: evalReportData?.six_q_score || videoAnalysisData?.six_q_score || null,
               personality_cluster: evalReportData?.personality_cluster || videoAnalysisData?.personality_cluster || null
@@ -1410,6 +1433,10 @@ ${isJobMode ? jobInterviewCategoryFlow : (isRound1 ? round1CategoryFlow : '')}
                 playsInline
                 className={`w-full h-full object-cover transform scale-x-[-1] transition-opacity duration-300 ${isVideoEnabled ? 'opacity-100' : 'opacity-0'}`}
               />
+
+              {isVideoEnabled && (
+                <VisionTelemetryHUD telemetry={visionTelemetry} alerts={visionAlerts} variant="minimal" />
+              )}
 
               {!isVideoEnabled && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center bg-zinc-900 text-zinc-500 text-xs font-semibold">

@@ -86,7 +86,8 @@ const CollegeAuth = () => {
       const res = await collegeService.authenticateCollegeAdminAsync(email, password);
       if (res.success && res.college) {
         toast.success(`Welcome back, ${res.college.name} Placement Cell!`);
-        navigate(`/college/dashboard?college=${res.college.id}`);
+        const redirectTo = searchParams.get("redirect");
+        navigate(redirectTo ? decodeURIComponent(redirectTo) : `/college/dashboard?college=${res.college.id}`);
       } else {
         toast.error(res.error || "Authentication failed. Please verify your credentials.");
       }

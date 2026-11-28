@@ -34,6 +34,9 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { StandardVoiceBrain } from '@/services/voice/StandardVoiceBrain';
+import { useInterviewVision } from '@/hooks/useInterviewVision';
+import { VisionTelemetryHUD } from '@/components/vision/VisionTelemetryHUD';
+import { useAntiCheat } from '@/hooks/useAntiCheat';
 
 const PRESET_ROLES = [
   "Full Stack Developer",
@@ -96,6 +99,16 @@ const VoiceAssistant: React.FC = () => {
   const [candidateProfileName, setCandidateProfileName] = useState<string>("Candidate");
   const [githubProjectsText, setGithubProjectsText] = useState<string>("");
 
+  const isAmbassadorRole = 
+    (collegeDrive?.targetRole || "").toLowerCase().includes("ambassador") ||
+    (collegeDrive?.title || "").toLowerCase().includes("ambassador") ||
+    (collegeDrive?.interviewType as string) === "campus_ambassador" ||
+    targetRole.toLowerCase().includes("ambassador") ||
+    customRole.toLowerCase().includes("ambassador") ||
+    interviewType.toLowerCase().includes("ambassador") ||
+    searchParams.get("type")?.toLowerCase().includes("ambassador") ||
+    searchParams.get("role")?.toLowerCase().includes("ambassador");
+
   // Video & Camera state
   const videoRef = useRef<HTMLVideoElement>(null);
   const miniVideoRef = useRef<HTMLVideoElement>(null);
@@ -107,6 +120,35 @@ const VoiceAssistant: React.FC = () => {
   const [hasCameraPermission, setHasCameraPermission] = useState<boolean>(false);
   const [isRecordingVideo, setIsRecordingVideo] = useState<boolean>(false);
   const [isTranscriptOpen, setIsTranscriptOpen] = useState<boolean>(true);
+
+  // Vision & Non-Verbal Telemetry Engine
+  const activeVisionVideoRef = interviewMode === 'coding' ? miniVideoRef : videoRef;
+  const {
+    telemetry: visionTelemetry,
+    alerts: visionAlerts,
+    getFinalVisionReport
+  } = useInterviewVision({
+    videoRef: activeVisionVideoRef,
+    isActive: isCameraOn && status === LiveStatus.CONNECTED,
+    config: {
+      enableReadingDetection: true,
+      enablePostureAlerts: true,
+      targetFPS: 7
+    }
+  });
+
+  // Browser Proctoring & Anti-Cheat Engine (Tab switch, window blur, DevTools, copy-paste)
+  const { violationCount: antiCheatViolations, AntiCheatOverlay } = useAntiCheat({
+    isActive: status === LiveStatus.CONNECTED,
+    onTerminate: () => {
+      console.warn('[VoiceAssistant] Interview terminated by AntiCheat (3 strikes exceeded)');
+      disconnect();
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+      toast.error('Interview terminated due to repeated tab switching or window blur violations.');
+    }
+  });
 
   // Coding State
   const [codeLanguage, setCodeLanguage] = useState<SupportedLanguage>("python");
@@ -244,6 +286,10 @@ const VoiceAssistant: React.FC = () => {
   // Dev Tool override
   useEffect(() => {
     const handleForceOpenEditor = () => {
+      if (isAmbassadorRole) {
+        toast.info("Campus Ambassador interviews are non-technical (No coding required).");
+        return;
+      }
       console.log("Dev Tool: Forcing Code Editor Open");
       setInterviewMode('coding');
       setProblemStatement("DEV OVERRIDE: Write a function to reverse a string. (This is a dev tool override, no real prompt was given by AI)");
@@ -251,7 +297,7 @@ const VoiceAssistant: React.FC = () => {
     };
     window.addEventListener('dev:force-open-editor', handleForceOpenEditor);
     return () => window.removeEventListener('dev:force-open-editor', handleForceOpenEditor);
-  }, []);
+  }, [isAmbassadorRole]);
 
   // Monitor logs for transition tokens and feedback
   useEffect(() => {
@@ -259,11 +305,13 @@ const VoiceAssistant: React.FC = () => {
       const lastMsg = logs[logs.length - 1];
       if (lastMsg.role === 'assistant') {
 
-        // Handle START_CODING or explicit coding tags to transition to coding mode
+        // Handle START_CODING or explicit coding tags to transition to coding mode (suppressed for Ambassador)
         const isCodingTrigger = 
-          lastMsg.text.includes('[START_CODING]') ||
-          lastMsg.text.includes('[Coding Challenge') ||
-          lastMsg.text.includes('[Coding Question');
+          !isAmbassadorRole && (
+            lastMsg.text.includes('[START_CODING]') ||
+            lastMsg.text.includes('[Coding Challenge') ||
+            lastMsg.text.includes('[Coding Question')
+          );
 
         if (isCodingTrigger) {
           if (interviewMode !== 'coding') {
@@ -366,23 +414,26 @@ const VoiceAssistant: React.FC = () => {
 
       if (!user) {
         console.error('[VoiceAssistant] No user found, redirecting to auth');
-        navigate('/auth');
+        const intended = window.location.pathname + window.location.search;
+        navigate(`/auth?redirect=${encodeURIComponent(intended)}`);
         return;
       }
 
       setCurrentUser(user);
-      if (user.email) {
+      if (user?.email) {
         setUserEmail(user.email);
       }
 
-      const profileCtx = await loadUserProfileContext();
-      if (profileCtx) {
-        setCandidateProfileName(profileCtx.fullName || user.email?.split("@")[0] || 'Candidate');
-        if (profileCtx.context) {
-          setGithubProjectsText(profileCtx.context);
-        }
-        if (profileCtx.targetRole) {
-          setTargetRole(profileCtx.targetRole);
+      if (user) {
+        const profileCtx = await loadUserProfileContext();
+        if (profileCtx) {
+          setCandidateProfileName(profileCtx.fullName || user.email?.split("@")[0] || 'Candidate');
+          if (profileCtx.context) {
+            setGithubProjectsText(profileCtx.context);
+          }
+          if (profileCtx.targetRole) {
+            setTargetRole(profileCtx.targetRole);
+          }
         }
       }
 
@@ -431,6 +482,35 @@ const VoiceAssistant: React.FC = () => {
     }
 
     if (collegeDrive) {
+      if (isAmbassadorRole) {
+        const greeting = `Welcome ${candidateProfileName}! Thanks for joining today's Campus Ambassador interview for ${collegeDrive.collegeName}. To get started, please introduce yourself, your current year and branch, and tell me what student clubs, societies, or campus networks you are active in.`;
+        
+        const ambassadorPrompt = `You are an expert Campus Growth & Student Ambassador Lead conducting a non-technical community leadership interview for ${candidateProfileName} representing ${collegeDrive.collegeName}.
+EVALUATION PILLARS:
+1. Campus Network & Club Reach (Active student circles, reputation on campus, club leadership).
+2. Persuasion & Handling Objections (Pitching educational/career tools to skeptical students).
+3. Event Organization (Hosting on-campus workshops, securing HOD/placement cell permissions).
+4. Social Media & Outreach (Leveraging college WhatsApp groups, Instagram, Telegram).
+5. Time Commitment & Reliability during exams.
+CRITICAL GUIDELINES:
+- STRICTLY CONCISE: Maximum 1 to 2 short sentences (under 30 words total).
+- Ask ONE direct question per turn.
+- NEVER ask coding questions, algorithmic puzzles, or ask to write code.
+- Purely non-technical behavioral & situational leadership interview.`;
+
+        setUserContext(ambassadorPrompt);
+
+        if (!hasCameraPermission) {
+          await startCamera();
+        }
+
+        connect({
+          systemPrompt: ambassadorPrompt,
+          initialGreeting: greeting
+        });
+        return;
+      }
+
       const activeUserEmail = userEmail || currentUser?.email || (collegeDrive?.targetEmails && collegeDrive.targetEmails[0]) || "student@voke.in";
       const sampledCustom = collegeService.sampleQuestionsForCandidate(collegeDrive, activeUserEmail);
 
@@ -456,6 +536,35 @@ const VoiceAssistant: React.FC = () => {
         systemPrompt: `Institutional Placement Assessment for ${collegeDrive.collegeName}. Candidate: ${candidateProfileName}. Target Role: ${collegeDrive.targetRole}`,
         initialGreeting: fixedQuestions[0],
         fixedQuestions: fixedQuestions
+      });
+      return;
+    }
+
+    if (isAmbassadorRole) {
+      const greeting = `Welcome ${candidateProfileName}! Thanks for joining today's Campus Ambassador interview for ${activeCompany}. To get started, please introduce yourself, your current year and branch, and tell me what student clubs, societies, or campus networks you are active in.`;
+      
+      const ambassadorPrompt = `You are an expert Campus Growth & Student Ambassador Lead conducting a non-technical community leadership interview for ${candidateProfileName} at ${activeCompany}.
+EVALUATION PILLARS:
+1. Campus Network & Club Reach (Active student circles, reputation on campus, club leadership).
+2. Persuasion & Handling Objections (Pitching educational/career tools to skeptical students).
+3. Event Organization (Hosting on-campus workshops, securing HOD/placement cell permissions).
+4. Social Media & Outreach (Leveraging college WhatsApp groups, Instagram, Telegram).
+5. Time Commitment & Reliability during exams.
+CRITICAL GUIDELINES:
+- STRICTLY CONCISE: Maximum 1 to 2 short sentences (under 30 words total).
+- Ask ONE direct question per turn.
+- NEVER ask coding questions, algorithmic puzzles, or ask to write code.
+- Purely non-technical behavioral & situational leadership interview.`;
+
+      setUserContext(ambassadorPrompt);
+
+      if (!hasCameraPermission) {
+        await startCamera();
+      }
+
+      connect({
+        systemPrompt: ambassadorPrompt,
+        initialGreeting: greeting
       });
       return;
     }
@@ -591,6 +700,22 @@ CRITICAL INTERVIEW GUIDELINES:
 
       setEvaluationStage("Generating 6Q competency matrix & scorecard...");
 
+      // Generate final client-side computer vision telemetry report
+      const visionReport = getFinalVisionReport();
+      if (visionReport) {
+        evaluation.visionTelemetry = visionReport;
+        evaluation.body_language_score = visionReport.overallNonVerbalScore;
+      }
+
+      if (antiCheatViolations > 0) {
+        evaluation.antiCheatViolations = antiCheatViolations;
+        evaluation.score = Math.max(10, evaluation.score - (antiCheatViolations * 12));
+        evaluation.weaknesses = [
+          ...(evaluation.weaknesses || []),
+          `Candidate triggered ${antiCheatViolations} proctoring alert${antiCheatViolations > 1 ? 's' : ''} (tab switching or losing window focus during questions).`
+        ];
+      }
+
       // Safely attempt remote AI evaluation
       try {
         if (userResponses.length > 0 && userSpeechLength > 0) {
@@ -602,7 +727,8 @@ CRITICAL INTERVIEW GUIDELINES:
           const { data: remoteEval, error: evalError } = await supabase.functions.invoke('evaluate-interview', {
             body: {
               messages: formattedMessages,
-              interview_type: `Pro Interview - ${activeRole}`
+              interview_type: `Pro Interview - ${activeRole}`,
+              visionTelemetry: visionReport
             }
           });
 
@@ -651,6 +777,8 @@ CRITICAL INTERVIEW GUIDELINES:
         whats_wrong: evaluation.weaknesses || [],
         six_q_score: evaluation.six_q_score || null,
         personality_cluster: evaluation.personality_cluster || null,
+        body_language_score: visionReport?.overallNonVerbalScore || null,
+        vision_report: visionReport || null,
         analysis_result: evaluation
       };
 
@@ -686,6 +814,8 @@ CRITICAL INTERVIEW GUIDELINES:
               whats_wrong: evaluation.weaknesses || [],
               six_q_score: evaluation.six_q_score || null,
               personality_cluster: evaluation.personality_cluster || null,
+              body_language_score: visionReport?.overallNonVerbalScore || null,
+              vision_report: visionReport || null,
               analysis_result: evaluation
             } as any)
             .select()
@@ -914,13 +1044,18 @@ CRITICAL INTERVIEW GUIDELINES:
               <div className="flex-1 flex flex-col gap-4">
 
                 {/* Subheader / Role Context Banner */}
-                {collegeDrive && (
-                  <div className="flex items-center justify-between flex-wrap gap-2 px-1">
+                <div className="flex items-center justify-between flex-wrap gap-2 px-1">
+                  {collegeDrive && (
                     <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 text-xs px-2.5 py-1">
                       Passing Benchmark: {collegeDrive.passingScore || 75}%
                     </Badge>
-                  </div>
-                )}
+                  )}
+                  {isAmbassadorRole && (
+                    <Badge className="bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30 text-xs px-2.5 py-1">
+                      Campus Ambassador Track (Non-Technical)
+                    </Badge>
+                  )}
+                </div>
 
                 {/* 1-on-1 Video Grid (Interviewer vs Candidate) */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 flex-1 min-h-[340px] items-stretch">
@@ -931,7 +1066,7 @@ CRITICAL INTERVIEW GUIDELINES:
                     {/* Top Status Header Pill */}
                     <div className="absolute top-4 left-4 z-20 flex items-center gap-2 bg-background/90 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-border/80 text-xs font-bold text-foreground shadow-xs">
                       <div className="w-2 h-2 rounded-full bg-[#0F6B38] animate-pulse" />
-                      <span>AI Lead Interviewer</span>
+                      <span>{isAmbassadorRole ? "Campus Ambassador Lead" : "AI Lead Interviewer"}</span>
                     </div>
 
                     {/* Connecting State */}
@@ -1007,13 +1142,16 @@ CRITICAL INTERVIEW GUIDELINES:
 
                     {/* Video Element / Fallback */}
                     {hasCameraPermission && isCameraOn ? (
-                      <video
-                        ref={videoRef}
-                        autoPlay
-                        playsInline
-                        muted
-                        className="w-full h-full object-cover min-h-[320px] rounded-3xl transform -scale-x-100"
-                      />
+                      <>
+                        <video
+                          ref={videoRef}
+                          autoPlay
+                          playsInline
+                          muted
+                          className="w-full h-full object-cover min-h-[320px] rounded-3xl transform -scale-x-100"
+                        />
+                        <VisionTelemetryHUD telemetry={visionTelemetry} alerts={visionAlerts} />
+                      </>
                     ) : (
                       <div className="flex flex-col items-center justify-center gap-3 p-8 text-center min-h-[320px]">
                         <div className="w-16 h-16 rounded-2xl bg-[#D8D3C9] dark:bg-[#D8D3C9]/10 border border-border flex items-center justify-center text-muted-foreground">
@@ -1090,36 +1228,38 @@ CRITICAL INTERVIEW GUIDELINES:
                         <span className="hidden sm:inline">{isCameraOn ? "Camera On" : "Camera Off"}</span>
                       </Button>
 
-                      {/* 3. Code Editor Toggle */}
-                      <Button
-                        onClick={() => {
-                          const nextMode = interviewMode === 'coding' ? 'voice' : 'coding';
-                          setInterviewMode(nextMode);
-                          if (nextMode === 'coding') {
-                            toast.info("💻 Code Editor opened.");
-                            if (!problemStatement || problemStatement.includes("Listen to the interviewer")) {
-                              const assistantLogs = logs.filter(l => l.role === 'assistant');
-                              const lastAssistant = assistantLogs[assistantLogs.length - 1];
-                              if (lastAssistant) {
-                                const clean = lastAssistant.text
-                                  .replace(/\[START_CODING\]/gi, '')
-                                  .replace(/\[Coding Challenge.*?\]:?/gi, '')
-                                  .replace(/\[Coding Question.*?\]:?/gi, '')
-                                  .replace(/\[.*?\]/g, '')
-                                  .trim();
-                                if (clean) setProblemStatement(clean);
+                      {/* 3. Code Editor Toggle (Hidden for non-technical Campus Ambassador) */}
+                      {!isAmbassadorRole && (
+                        <Button
+                          onClick={() => {
+                            const nextMode = interviewMode === 'coding' ? 'voice' : 'coding';
+                            setInterviewMode(nextMode);
+                            if (nextMode === 'coding') {
+                              toast.info("💻 Code Editor opened.");
+                              if (!problemStatement || problemStatement.includes("Listen to the interviewer")) {
+                                const assistantLogs = logs.filter(l => l.role === 'assistant');
+                                const lastAssistant = assistantLogs[assistantLogs.length - 1];
+                                if (lastAssistant) {
+                                  const clean = lastAssistant.text
+                                    .replace(/\[START_CODING\]/gi, '')
+                                    .replace(/\[Coding Challenge.*?\]:?/gi, '')
+                                    .replace(/\[Coding Question.*?\]:?/gi, '')
+                                    .replace(/\[.*?\]/g, '')
+                                    .trim();
+                                  if (clean) setProblemStatement(clean);
+                                }
                               }
                             }
-                          }
-                        }}
-                        variant="outline"
-                        size="sm"
-                        className="h-10 rounded-xl dark:bg-secondary/60 bg-[#E3DFD6] hover:bg-transparent text-foreground border-border font-semibold text-xs gap-1.5 transition-all shadow-xs"
-                        title="Toggle Interactive Code Editor"
-                      >
-                        <Code2 className="w-3.5 h-3.5 text-primary" />
-                        <span>Code Editor</span>
-                      </Button>
+                          }}
+                          variant="outline"
+                          size="sm"
+                          className="h-10 rounded-xl dark:bg-secondary/60 bg-[#E3DFD6] hover:bg-transparent text-foreground border-border font-semibold text-xs gap-1.5 transition-all shadow-xs"
+                          title="Toggle Interactive Code Editor"
+                        >
+                          <Code2 className="w-3.5 h-3.5 text-primary" />
+                          <span>Code Editor</span>
+                        </Button>
+                      )}
 
 
 
@@ -1286,13 +1426,16 @@ CRITICAL INTERVIEW GUIDELINES:
                     {/* Mini Candidate Video Stream */}
                     <div className="relative w-full h-32 bg-black border-b border-border/60 overflow-hidden">
                       {hasCameraPermission && isCameraOn ? (
-                        <video
-                          ref={miniVideoRef}
-                          autoPlay
-                          playsInline
-                          muted
-                          className="w-full h-full object-cover transform -scale-x-100"
-                        />
+                        <>
+                          <video
+                            ref={miniVideoRef}
+                            autoPlay
+                            playsInline
+                            muted
+                            className="w-full h-full object-cover transform -scale-x-100"
+                          />
+                          <VisionTelemetryHUD telemetry={visionTelemetry} alerts={visionAlerts} variant="minimal" />
+                        </>
                       ) : (
                         <div className="w-full h-full flex items-center justify-center text-xs text-muted-foreground">
                           Camera stream paused
@@ -1470,6 +1613,9 @@ CRITICAL INTERVIEW GUIDELINES:
           }
         }}
       />
+
+      {/* Proctoring & Anti-Cheat Enforcement Modal / Terminated Lockout */}
+      <AntiCheatOverlay />
 
     </div>
   );

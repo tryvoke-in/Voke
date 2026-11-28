@@ -101,7 +101,7 @@ export interface CollegeScheduledDrive {
   collegeName: string;
   title: string;
   targetRole: string;
-  interviewType: "technical_ai" | "video_interview" | "dsa_coding" | "system_design" | "behavioral_hr";
+  interviewType: "technical_ai" | "video_interview" | "dsa_coding" | "system_design" | "behavioral_hr" | "campus_ambassador";
   targetAudience: "all" | "branch" | "selected_emails";
   targetBatch?: string;
   targetBranch?: string;
@@ -1723,7 +1723,8 @@ export const collegeService = {
   getCollegeDrives(collegeId: string): CollegeScheduledDrive[] {
     const college = this.getCollegeById(collegeId);
     const targetId = college?.id || collegeId;
-    const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:5173";
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://tryvoke.in";
+    const normalizeUrl = (url?: string) => url ? url.replace(/^https?:\/\/[^/]+/, origin) : url;
 
     try {
       const stored = localStorage.getItem(STORAGE_KEYS.COLLEGE_DRIVES);
@@ -1742,7 +1743,7 @@ export const collegeService = {
             ))
           );
           if (collegeDrives.length > 0) {
-            return collegeDrives;
+            return collegeDrives.map(d => ({ ...d, interviewUrl: normalizeUrl(d.interviewUrl) }));
           }
           // Do NOT fallback to returning other colleges' drives
           return [];
@@ -1809,13 +1810,15 @@ export const collegeService = {
 
     // Generate direct assessment link
     let interviewPath = `/college/assessment/${driveId}?role=${encodeURIComponent(driveData.targetRole)}`;
-    if (driveData.interviewType === "video_interview") {
+    if (driveData.interviewType === "campus_ambassador" || driveData.targetRole?.toLowerCase().includes("ambassador")) {
+      interviewPath = `/college/assessment/${driveId}?type=ambassador&role=${encodeURIComponent(driveData.targetRole || "Campus Ambassador")}&engine=pro`;
+    } else if (driveData.interviewType === "video_interview") {
       interviewPath = `/college/assessment/${driveId}?type=video&role=${encodeURIComponent(driveData.targetRole)}`;
     } else if (driveData.interviewType === "dsa_coding") {
       interviewPath = `/college/assessment/${driveId}?type=dsa&role=${encodeURIComponent(driveData.targetRole)}`;
     }
 
-    const origin = typeof window !== "undefined" ? window.location.origin : "http://localhost:5173";
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://tryvoke.in";
     const fullInterviewUrl = `${origin}${interviewPath}`;
 
     const newDrive: CollegeScheduledDrive = {
@@ -2201,17 +2204,33 @@ export const collegeService = {
         body: JSON.stringify(allDrives)
       }).then(() => { }, () => { });
 
-      // Persist drive with candidate results to Supabase waitlist for multi-device sync
+      // PRIMARY: Persist candidate result directly to Supabase for real cross-device sync
       try {
+        // 1. Upsert the full updated drive (with candidate list) to Supabase waitlist table
         supabase.from('waitlist').upsert({
           email: `${targetDrive.id}@drives.voke.internal`,
           college_name: targetDrive.collegeName,
           phone_number: JSON.stringify(targetDrive),
           status: 'college_drive_record'
         }, { onConflict: 'email' }).then(({ error }) => {
-          if (error) console.warn("Supabase drive result sync error:", error);
-        }).then(() => { }, () => { });
-      } catch (e) { }
+          if (error) console.warn("Supabase drive upsert error:", error);
+        });
+
+        // 2. ALSO write a dedicated per-candidate result row for instant lookup
+        supabase.from('waitlist').upsert({
+          email: `${result.driveId}__${cleanEmail}@candidate.voke.internal`,
+          college_name: targetDrive.collegeName,
+          phone_number: JSON.stringify(candidateData),
+          status: 'college_candidate_result',
+          // Store driveId in name field for query
+          name: result.driveId
+        }, { onConflict: 'email' }).then(({ error }) => {
+          if (error) console.warn("Supabase candidate result sync error:", error);
+          else console.log(`[CollegeService] ✅ Candidate result synced to Supabase: ${cleanEmail}, score: ${result.score}`);
+        });
+      } catch (e) {
+        console.warn("Supabase sync failed:", e);
+      }
 
       // Also update student's record in registered students
       this.recordStudentRegistration({
@@ -2280,6 +2299,35 @@ export const collegeService = {
       console.warn("Supabase drive sync read:", e);
     }
 
+    // 1b. Merge per-candidate results from Supabase (written by student's browser after interview)
+    try {
+      const { data: candidateRows } = await supabase
+        .from('waitlist')
+        .select('*')
+        .eq('status', 'college_candidate_result');
+
+      if (candidateRows && candidateRows.length > 0) {
+        for (const row of candidateRows) {
+          if (row.phone_number && row.name) {
+            try {
+              const candidate = JSON.parse(row.phone_number);
+              const driveId = row.name;
+              if (combinedMap.has(driveId)) {
+                const drive = combinedMap.get(driveId)!;
+                const existing = drive.candidates || [];
+                const filtered = existing.filter((c: any) => c.studentEmail !== candidate.studentEmail);
+                drive.candidates = [candidate, ...filtered];
+                drive.completedCount = drive.candidates.filter((c: any) => c.status === 'Completed').length;
+                combinedMap.set(driveId, drive);
+              }
+            } catch (_) { }
+          }
+        }
+      }
+    } catch (e) {
+      console.warn("Supabase candidate result read:", e);
+    }
+
     // 2. Fetch from /api/college-drives (serverless function)
     try {
       const res = await fetch("/api/college-drives").catch(() => null);
@@ -2307,7 +2355,11 @@ export const collegeService = {
     } catch (e) { }
 
     if (combinedMap.size > 0) {
-      const merged = Array.from(combinedMap.values());
+      const origin = typeof window !== "undefined" ? window.location.origin : "https://tryvoke.in";
+      const merged = Array.from(combinedMap.values()).map(d => ({
+        ...d,
+        interviewUrl: d.interviewUrl ? d.interviewUrl.replace(/^https?:\/\/[^/]+/, origin) : d.interviewUrl
+      }));
       try {
         localStorage.setItem(STORAGE_KEYS.COLLEGE_DRIVES, JSON.stringify(merged));
       } catch (e) { }

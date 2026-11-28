@@ -22,6 +22,11 @@ import {
 import { useVoiceChat } from "@/hooks/useVoiceChat";
 import { executeCode } from "@/utils/codeExecutor";
 import { FeedbackFormDialog } from "@/components/FeedbackFormDialog";
+import { useInterviewVision } from "@/hooks/useInterviewVision";
+import { VisionTelemetryHUD } from "@/components/vision/VisionTelemetryHUD";
+import { NonVerbalScorecard } from "@/components/vision/NonVerbalScorecard";
+import { FinalVisionReport } from "@/types/vision";
+import { useAntiCheat } from "@/hooks/useAntiCheat";
 
 const MANDATORY_INTRO_QUESTION: CollegeCustomQuestion = {
   id: "mandatory-intro-q1",
@@ -57,6 +62,36 @@ export default function CollegeAssessmentSession() {
   const [isCameraOn, setIsCameraOn] = useState<boolean>(true);
   const [hasCameraPermission, setHasCameraPermission] = useState<boolean>(false);
   const [isAiSpeaking, setIsAiSpeaking] = useState<boolean>(false);
+
+  // Vision & Non-Verbal Telemetry Engine
+  const {
+    telemetry: visionTelemetry,
+    alerts: visionAlerts,
+    getFinalVisionReport
+  } = useInterviewVision({
+    videoRef,
+    isActive: isCameraOn && !isCompleted && !loading,
+    config: {
+      enableReadingDetection: true,
+      enablePostureAlerts: true,
+      targetFPS: 7
+    }
+  });
+  const [savedVisionReport, setSavedVisionReport] = useState<FinalVisionReport | null>(null);
+
+  // Browser Proctoring & Anti-Cheat Engine (Tab switch, window blur, DevTools, copy-paste)
+  const { violationCount: antiCheatViolations, AntiCheatOverlay } = useAntiCheat({
+    isActive: !isCompleted && !loading,
+    onTerminate: () => {
+      console.warn('[CollegeAssessment] Assessment terminated by AntiCheat (3 strikes exceeded)');
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+      toast.error('Assessment terminated due to repeated tab switching or window blur violations.');
+      void finishAssessment(turnAnswers);
+    }
+  });
+
   const [isCodeEditorOpen, setIsCodeEditorOpen] = useState<boolean>(false);
   const [codeSnippet, setCodeSnippet] = useState<string>("# Write your solution / implementation here\ndef solve():\n    pass");
   const [codeLanguage, setCodeLanguage] = useState<"python" | "javascript" | "java" | "cpp">("python");
@@ -304,6 +339,11 @@ export default function CollegeAssessmentSession() {
     setIsEvaluatingFinal(true);
     setAiEvalError(null);
 
+    const visionReport = getFinalVisionReport();
+    if (visionReport) {
+      setSavedVisionReport(visionReport);
+    }
+
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
@@ -323,6 +363,7 @@ export default function CollegeAssessmentSession() {
               question: a.question,
               studentAnswer: a.studentAnswer,
             })),
+            visionTelemetry: visionReport,
             driveInfo: {
               targetRole: drive?.targetRole || "Software Engineer",
               collegeName: drive?.collegeName || "Partner College",
@@ -333,13 +374,45 @@ export default function CollegeAssessmentSession() {
         }
       );
 
-      if (!evalError && evalResult?.overallScore !== undefined) {
-        calculatedScore = Math.min(100, Math.max(0, Math.round(evalResult.overallScore)));
+      let finalEvalData = evalResult;
+
+      // Fallback to active evaluate-interview Edge Function if college-interview-evaluator is unavailable
+      if (evalError || !evalResult || evalResult?.overallScore === undefined) {
+        console.warn("college-interview-evaluator returned error/404, calling evaluate-interview pipeline...", evalError);
+        try {
+          const formattedMessages = allAnswers.flatMap(a => [
+            { role: 'assistant', content: a.question },
+            { role: 'user', content: a.studentAnswer || '(No response recorded)' }
+          ]);
+          const { data: altEval, error: altErr } = await supabase.functions.invoke("evaluate-interview", {
+            body: {
+              messages: formattedMessages,
+              interview_type: `College Assessment - ${drive?.targetRole || "Software Engineer"}`,
+              visionTelemetry: visionReport
+            }
+          });
+          if (!altErr && altEval && typeof altEval.score === "number") {
+            finalEvalData = {
+              overallScore: altEval.score,
+              perAnswerScores: allAnswers.map(a => ({
+                questionId: a.questionId,
+                score: altEval.score,
+                aiFeedback: altEval.feedback || "Evaluated by AI placement engine."
+              }))
+            };
+          }
+        } catch (altEx) {
+          console.warn("evaluate-interview fallback also failed:", altEx);
+        }
+      }
+
+      if (finalEvalData && finalEvalData?.overallScore !== undefined) {
+        calculatedScore = Math.min(100, Math.max(0, Math.round(finalEvalData.overallScore)));
 
         // Merge AI per-answer scores back into answers
         const scoreMap = new Map<string, { score: number; aiFeedback: string }>();
-        if (Array.isArray(evalResult.perAnswerScores)) {
-          for (const ps of evalResult.perAnswerScores) {
+        if (Array.isArray(finalEvalData.perAnswerScores)) {
+          for (const ps of finalEvalData.perAnswerScores) {
             scoreMap.set(String(ps.questionId), {
               score: Math.min(100, Math.max(0, Number(ps.score) || calculatedScore)),
               aiFeedback: String(ps.aiFeedback || ""),
@@ -382,8 +455,15 @@ export default function CollegeAssessmentSession() {
     }
 
     setTurnAnswers(finalAnswers);
+
+    if (antiCheatViolations >= 3) {
+      calculatedScore = Math.min(20, calculatedScore);
+    } else if (antiCheatViolations > 0) {
+      calculatedScore = Math.max(10, calculatedScore - (antiCheatViolations * 10));
+    }
+
     setFinalScore(calculatedScore);
-    const passed = calculatedScore >= benchmark;
+    const passed = antiCheatViolations < 3 && calculatedScore >= benchmark;
     setIsPassed(passed);
     setIsCompleted(true);
 
@@ -402,6 +482,10 @@ export default function CollegeAssessmentSession() {
           ? `Passed institutional placement benchmark (${calculatedScore}% >= ${benchmark}%). Candidate demonstrated strong technical fundamentals.`
           : `Candidate achieved ${calculatedScore}%, below institutional cutoff of ${benchmark}%. Practice key concepts and algorithms.`,
         answers: finalAnswers,
+        detailedScores: {
+          confidence: visionReport ? visionReport.overallNonVerbalScore : undefined,
+          communication: calculatedScore,
+        }
       });
     }
   };
@@ -586,6 +670,10 @@ export default function CollegeAssessmentSession() {
                   muted
                   className={`w-full h-full object-cover absolute inset-0 ${!isCameraOn ? "hidden" : ""}`}
                 />
+
+                {isCameraOn && (
+                  <VisionTelemetryHUD telemetry={visionTelemetry} alerts={visionAlerts} variant="minimal" />
+                )}
 
                 {!isCameraOn && (
                   <div className="flex flex-col items-center justify-center text-gray-500 space-y-2">
@@ -880,6 +968,11 @@ export default function CollegeAssessmentSession() {
               </div>
             )}
 
+            {/* Non-Verbal & Executive Presence Scorecard */}
+            {savedVisionReport && (
+              <NonVerbalScorecard report={savedVisionReport} />
+            )}
+
             {/* Answer-by-Answer AI Breakdown */}
             <Card className="bg-[#0f0f1c] border-border text-white shadow-xl">
               <CardHeader className="p-5 pb-3 border-b border-border">
@@ -960,6 +1053,9 @@ export default function CollegeAssessmentSession() {
           setHasCompletedFeedback(true);
         }}
       />
+
+      {/* Proctoring & Anti-Cheat Enforcement Modal / Terminated Lockout */}
+      <AntiCheatOverlay />
     </div>
   );
 }

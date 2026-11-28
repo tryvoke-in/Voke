@@ -17,14 +17,32 @@ export class StandardVoiceBrain implements IVoiceBrain {
 
         const elapsedMinutes = (Date.now() - this.sessionStartTimeMs) / 60000;
         
+        const isAmbassadorOrNonTech = 
+            sysPrompt.toLowerCase().includes("ambassador") ||
+            sysPrompt.toLowerCase().includes("campus growth") ||
+            sysPrompt.toLowerCase().includes("student community") ||
+            sysPrompt.toLowerCase().includes("marketing lead");
+
         let timeDirective = "";
-        if (elapsedMinutes >= 20 && elapsedMinutes < 25) {
-            timeDirective = "\n\n[SYSTEM NOTE: The 20-minute theoretical portion is complete. In your next response, you MUST say '[START_CODING]' and give a standard Data Structures & Algorithms (DSA) coding problem. Provide a clear problem statement, sample input, and sample output.]";
-            this.hasTriggeredCoding = true;
-        } else if (elapsedMinutes >= 25) {
-            timeDirective = "\n\n[SYSTEM NOTE: The interview time limit is up. You MUST end the interview NOW by saying '[VERDICT:PASS]' or '[VERDICT:FAIL]'. Do not ask any more questions.]";
-        } else if (!this.hasTriggeredCoding) {
-            timeDirective = "\n\n[SYSTEM NOTE: Current Phase = THEORETICAL & ARCHITECTURAL DEPTH. You MUST ask purely theoretical, conceptual, and architectural questions about their domain, technical stack, internals, or project architecture. DO NOT ask coding problems, DSA puzzle questions, or ask the candidate to write code. Only verbal theoretical questions are allowed.]";
+        if (isAmbassadorOrNonTech) {
+            if (elapsedMinutes >= 12) {
+                timeDirective = "\n\n[SYSTEM NOTE: The Ambassador interview time limit is up. You MUST end the interview NOW with a polite closing statement and say '[VERDICT:PASS]' or '[VERDICT:FAIL]'. Do not ask any more questions.]";
+            } else if (elapsedMinutes >= 8) {
+                timeDirective = "\n\n[SYSTEM NOTE: Final Phase = EXECUTION & TIME COMMITMENT. Ask about managing ambassador responsibilities alongside exam pressure, organizing an event under tight deadlines, or coordinating with college management.]";
+            } else if (elapsedMinutes >= 4) {
+                timeDirective = "\n\n[SYSTEM NOTE: Phase 2 = PERSUASION & OBJECTION HANDLING. Present a realistic scenario: for example, students saying they don't have time for mock interviews, or asking why they should use this platform over others. Ask how they would persuade them and drive adoption.]";
+            } else {
+                timeDirective = "\n\n[SYSTEM NOTE: Phase 1 = CAMPUS REACH & LEADERSHIP. Evaluate their student club presence, network size, and outreach experience on campus. Purely conversational. NEVER ask coding or technical DSA questions.]";
+            }
+        } else {
+            if (elapsedMinutes >= 20 && elapsedMinutes < 25) {
+                timeDirective = "\n\n[SYSTEM NOTE: The 20-minute theoretical portion is complete. In your next response, you MUST say '[START_CODING]' and give a standard Data Structures & Algorithms (DSA) coding problem. Provide a clear problem statement, sample input, and sample output.]";
+                this.hasTriggeredCoding = true;
+            } else if (elapsedMinutes >= 25) {
+                timeDirective = "\n\n[SYSTEM NOTE: The interview time limit is up. You MUST end the interview NOW by saying '[VERDICT:PASS]' or '[VERDICT:FAIL]'. Do not ask any more questions.]";
+            } else if (!this.hasTriggeredCoding) {
+                timeDirective = "\n\n[SYSTEM NOTE: Current Phase = THEORETICAL & ARCHITECTURAL DEPTH. You MUST ask purely theoretical, conceptual, and architectural questions about their domain, technical stack, internals, or project architecture. DO NOT ask coding problems, DSA puzzle questions, or ask the candidate to write code. Only verbal theoretical questions are allowed.]";
+            }
         }
 
         const finalSysPrompt = sysPrompt + timeDirective;
@@ -116,10 +134,17 @@ export class StandardVoiceBrain implements IVoiceBrain {
                 try {
                     console.log(`[StandardBrain] Local fallback with Dedicated Gemini (${model}, Turn ${turnCount + 1})...`);
 
-                    let customDirective = antiRepetitionRule + `\n\nSTRICT CRISP QUESTION MANDATE:
+                    const customMandate = isAmbassadorOrNonTech
+                        ? `\n\nCAMPUS AMBASSADOR INTERVIEW MANDATE:
+1. STRICT LENGTH: Maximum 1 to 2 short sentences (under 35 words total).
+2. ONE DIRECT QUESTION: Ask exactly ONE sharp, realistic question about campus reach, persuasion, event organization, or student leadership.
+3. STRICTLY NON-TECHNICAL: DO NOT ask coding, algorithms, or technical questions.`
+                        : `\n\nSTRICT CRISP QUESTION MANDATE:
 1. STRICT LENGTH: Maximum 1 to 2 short sentences (under 35 words total).
 2. ONE DIRECT QUESTION: Ask exactly ONE sharp, focused technical question.
 3. THEORETICAL FOCUS: Ask theoretical, conceptual, and architectural questions. DO NOT ask candidate to write code or solve coding puzzles unless [START_CODING] is explicitly requested.`;
+
+                    let customDirective = antiRepetitionRule + customMandate;
 
                     const controller = new AbortController();
                     const timeoutId = setTimeout(() => controller.abort(), 4000);

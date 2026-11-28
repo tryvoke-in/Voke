@@ -84,6 +84,22 @@ const Auth = () => {
       localStorage.setItem("voke_pending_referral", ref);
     }
 
+    const resolvePostAuthRedirect = (consume = true): string | null => {
+      const raw = new URLSearchParams(window.location.search).get("redirect") || localStorage.getItem("voke_auth_redirect");
+      if (consume) {
+        localStorage.removeItem("voke_auth_redirect");
+      }
+      if (raw && raw.startsWith("/") && !raw.startsWith("//")) {
+        return raw;
+      }
+      return null;
+    };
+
+    const incomingRedirect = searchParams.get("redirect");
+    if (incomingRedirect && incomingRedirect.startsWith("/") && !incomingRedirect.startsWith("//")) {
+      localStorage.setItem("voke_auth_redirect", incomingRedirect);
+    }
+
     const isRecovery = window.location.hash.includes("type=recovery") || window.location.search.includes("type=recovery");
 
     if (isRecovery) {
@@ -100,7 +116,10 @@ const Auth = () => {
               fullName: session.user.user_metadata?.full_name || session.user.email.split("@")[0].replace(/[._]/g, " ")
             });
           }
-          if (isAdminEmail(session.user.email)) {
+          const target = resolvePostAuthRedirect(true);
+          if (target) {
+            navigate(target, { replace: true });
+          } else if (isAdminEmail(session.user.email)) {
             navigate("/admin");
           } else {
             navigate("/dashboard");
@@ -125,7 +144,10 @@ const Auth = () => {
             fullName: session.user.user_metadata?.full_name || session.user.email.split("@")[0].replace(/[._]/g, " ")
           });
         }
-        if (isAdminEmail(session.user.email)) {
+        const target = resolvePostAuthRedirect(true);
+        if (target) {
+          navigate(target, { replace: true });
+        } else if (isAdminEmail(session.user.email)) {
           navigate("/admin");
         } else {
           navigate("/dashboard");
@@ -318,13 +340,21 @@ const Auth = () => {
     }
   };
 
+  const getOAuthRedirectUrl = () => {
+    const raw = new URLSearchParams(window.location.search).get("redirect") || localStorage.getItem("voke_auth_redirect");
+    if (raw && raw.startsWith("/") && !raw.startsWith("//")) {
+      return `${window.location.origin}/auth?redirect=${encodeURIComponent(raw)}`;
+    }
+    return `${window.location.origin}/dashboard`;
+  };
+
   const handleGoogleSignIn = async () => {
     try {
       trackEvent("google_signin_click", "/auth");
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
-          redirectTo: `${window.location.origin}/dashboard`,
+          redirectTo: getOAuthRedirectUrl(),
         },
       });
 
@@ -345,7 +375,7 @@ const Auth = () => {
         provider: "github",
         options: {
           scopes: "user:email read:user repo read:org",
-          redirectTo: `${window.location.origin}/dashboard`,
+          redirectTo: getOAuthRedirectUrl(),
         },
       });
 
@@ -488,8 +518,14 @@ const Auth = () => {
         
         // Clear recovery hash/search query from URL
         window.history.replaceState(null, "", window.location.origin + window.location.pathname);
-        
-        navigate("/dashboard");
+
+        const savedRedirect = localStorage.getItem("voke_auth_redirect");
+        localStorage.removeItem("voke_auth_redirect");
+        if (savedRedirect && savedRedirect.startsWith("/") && !savedRedirect.startsWith("//")) {
+          navigate(savedRedirect, { replace: true });
+        } else {
+          navigate("/dashboard");
+        }
       }
     } catch (error: any) {
       toast({

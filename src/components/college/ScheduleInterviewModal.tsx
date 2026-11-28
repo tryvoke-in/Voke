@@ -99,6 +99,44 @@ const ALL_PRESET_QUESTIONS: CollegeCustomQuestion[] = [
   }
 ];
 
+const AMBASSADOR_PRESET_QUESTIONS: CollegeCustomQuestion[] = [
+  {
+    id: "amb-q1",
+    question: "Tell us about your campus reach: which student clubs, societies, or college groups are you actively leading or participating in?",
+    type: "theoretical",
+    difficulty: "Easy",
+    expectedAnswerOrKeyPoints: "Demonstrated campus network size, club leadership positions, influence across branches and batches."
+  },
+  {
+    id: "amb-q2",
+    question: "If college students tell you they are too busy with assignments or exams to prepare for interviews, how will you pitch the platform to convince them?",
+    type: "theoretical",
+    difficulty: "Medium",
+    expectedAnswerOrKeyPoints: "Empathy, highlighting 10-minute micro-prep benefits, immediate AI feedback, and real placement placement edge."
+  },
+  {
+    id: "amb-q3",
+    question: "Walk us through how you would organize a 100+ student offline placement orientation or workshop in your college, including getting HOD permissions.",
+    type: "theoretical",
+    difficulty: "Medium",
+    expectedAnswerOrKeyPoints: "Step-by-step event roadmap: faculty approvals, venue booking, publicity via class representatives, on-ground execution."
+  },
+  {
+    id: "amb-q4",
+    question: "How do you plan to leverage Instagram, LinkedIn, and college WhatsApp groups to drive organic student sign-ups?",
+    type: "theoretical",
+    difficulty: "Easy",
+    expectedAnswerOrKeyPoints: "Viral peer sharing, story highlights, placement prep tip carousels, authentic student testimonials."
+  },
+  {
+    id: "amb-q5",
+    question: "As a Campus Ambassador, how will you balance your academic coursework and semester exams with your weekly ambassador goals?",
+    type: "theoretical",
+    difficulty: "Medium",
+    expectedAnswerOrKeyPoints: "Time management discipline, advance scheduling, calendar blocking, proactive communication with team leads."
+  }
+];
+
 export const ScheduleInterviewModal = ({
   isOpen,
   onClose,
@@ -108,9 +146,46 @@ export const ScheduleInterviewModal = ({
   onDriveCreated,
   existingDrive
 }: ScheduleInterviewModalProps) => {
+  const [driveTrack, setDriveTrack] = useState<"technical" | "ambassador">(() => {
+    if (existingDrive) {
+      if (existingDrive.interviewType === "campus_ambassador" || existingDrive.targetRole?.toLowerCase().includes("ambassador")) {
+        return "ambassador";
+      }
+    }
+    return "technical";
+  });
   const [title, setTitle] = useState("Campus Placement Mock Drive 2025");
-  const targetRole = "Software Development Engineer (SDE-1)";
-  const interviewType: "system_design" | "technical_ai" | "video_interview" | "dsa_coding" | "behavioral_hr" = "technical_ai";
+  const [targetRole, setTargetRole] = useState("Software Development Engineer (SDE-1)");
+  const [interviewType, setInterviewType] = useState<"technical_ai" | "video_interview" | "dsa_coding" | "system_design" | "behavioral_hr" | "campus_ambassador">("technical_ai");
+
+  const handleTrackChange = (track: "technical" | "ambassador") => {
+    setDriveTrack(track);
+    if (track === "ambassador") {
+      setTitle("Campus Ambassador Hiring Drive 2025");
+      setTargetRole("Campus Ambassador");
+      setInterviewType("campus_ambassador");
+      setDurationMinutes(15);
+      setPassingScore(70);
+      setPassingCriteriaDescription("Candidate must achieve >= 70% in campus leadership, persuasion, communication, and event execution.");
+      setInstructions("Evaluate student influence, leadership, communication skills, event management, and campus outreach capability.");
+      setAvailableQuestions(AMBASSADOR_PRESET_QUESTIONS);
+      setSelectedQuestionIds(AMBASSADOR_PRESET_QUESTIONS.map(q => q.id));
+      setTheoreticalQuota(5);
+      setCodingQuota(0);
+    } else {
+      setTitle("Campus Placement Mock Drive 2025");
+      setTargetRole("Software Development Engineer (SDE-1)");
+      setInterviewType("technical_ai");
+      setDurationMinutes(45);
+      setPassingScore(75);
+      setPassingCriteriaDescription("Candidate must achieve >= 75% overall score on the custom question set to qualify for the placement shortlist.");
+      setInstructions("Focus on DSA, DP, Code Quality, and Clear Articulation.");
+      setAvailableQuestions(ALL_PRESET_QUESTIONS);
+      setSelectedQuestionIds(ALL_PRESET_QUESTIONS.map(q => q.id));
+      setTheoreticalQuota(8);
+      setCodingQuota(1);
+    }
+  };
   const [audienceType, setAudienceType] = useState<"all" | "branch" | "selected_emails" | "paste_emails">(
     "selected_emails"
   );
@@ -169,6 +244,11 @@ export const ScheduleInterviewModal = ({
 
     if (existingDrive) {
       setTitle(existingDrive.title);
+      if (existingDrive.targetRole) setTargetRole(existingDrive.targetRole);
+      if (existingDrive.interviewType) setInterviewType(existingDrive.interviewType);
+      if (existingDrive.interviewType === "campus_ambassador" || existingDrive.targetRole?.toLowerCase().includes("ambassador")) {
+        setDriveTrack("ambassador");
+      }
       if (existingDrive.scheduledDate) setScheduledDate(existingDrive.scheduledDate.split("T")[0]);
       if (existingDrive.deadlineDate) setDeadlineDate(existingDrive.deadlineDate.split("T")[0]);
       if (existingDrive.durationMinutes) setDurationMinutes(existingDrive.durationMinutes);
@@ -501,7 +581,7 @@ export const ScheduleInterviewModal = ({
     }
 
     const finalEmails = computedTargetEmails();
-    if (finalEmails.length === 0) {
+    if (finalEmails.length === 0 && driveTrack !== 'ambassador') {
       toast.error("Please select or paste at least one candidate email for this interview drive.");
       return;
     }
@@ -556,18 +636,33 @@ export const ScheduleInterviewModal = ({
           completedCount: 0,
           avgScore: 0
         });
-        toast.success(`Mock Interview Drive scheduled! Dispatched to ${finalEmails.length} candidate(s).`, {
-          description: `Direct Link generated with ${finalQuestions.length} bank questions. Each student gets ${theoreticalQuota} Theoretical + ${codingQuota} Coding randomized questions.`,
-          action: {
-            label: "Copy Link",
-            onClick: () => {
-              if (resultDrive?.interviewUrl) {
-                navigator.clipboard.writeText(resultDrive.interviewUrl);
-                toast.info("Interview link copied to clipboard!");
+        if (driveTrack === 'ambassador') {
+          toast.success(`Campus Ambassador Drive created! Share the link with candidates.`, {
+            description: `Open link-based drive — anyone with the link can join the interview.`,
+            action: {
+              label: "Copy Link",
+              onClick: () => {
+                if (resultDrive?.interviewUrl) {
+                  navigator.clipboard.writeText(resultDrive.interviewUrl);
+                  toast.info("Interview link copied to clipboard!");
+                }
               }
             }
-          }
-        });
+          });
+        } else {
+          toast.success(`Mock Interview Drive scheduled! Dispatched to ${finalEmails.length} candidate(s).`, {
+            description: `Direct Link generated with ${finalQuestions.length} bank questions. Each student gets ${theoreticalQuota} Theoretical + ${codingQuota} Coding randomized questions.`,
+            action: {
+              label: "Copy Link",
+              onClick: () => {
+                if (resultDrive?.interviewUrl) {
+                  navigator.clipboard.writeText(resultDrive.interviewUrl);
+                  toast.info("Interview link copied to clipboard!");
+                }
+              }
+            }
+          });
+        }
       }
 
       onDriveCreated();
@@ -612,19 +707,83 @@ export const ScheduleInterviewModal = ({
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-6">
-          {/* Section 1: Drive Title */}
-          <div className="space-y-2 bg-muted/40 dark:bg-muted/20 p-4 rounded-xl border border-border/70">
-            <Label htmlFor="title" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Drive / Assessment Title
-            </Label>
-            <Input
-              id="title"
-              value={title}
-              onChange={e => setTitle(e.target.value)}
-              placeholder="e.g. Campus Placement Mock Drive 2025"
-              className="bg-card border-border text-foreground placeholder:text-muted-foreground focus:border-blue-500 text-sm h-10"
-              required
-            />
+          {/* Section 0: Drive Track Selection */}
+          <div className="space-y-3 bg-muted/40 dark:bg-muted/20 p-4 rounded-xl border border-border/70">
+            <div className="flex items-center justify-between">
+              <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Interview Track & Engine
+              </Label>
+              <Badge variant="outline" className={`text-[10px] ${driveTrack === 'ambassador' ? 'border-purple-500/40 text-purple-700 dark:text-purple-300 bg-purple-500/10' : 'border-blue-500/40 text-blue-700 dark:text-blue-300 bg-blue-500/10'}`}>
+                {driveTrack === "ambassador" ? "Pro Conversational AI Studio (Zero Coding)" : "College Assessment Engine"}
+              </Badge>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => handleTrackChange("technical")}
+                className={`p-3 rounded-xl border text-left transition-all ${
+                  driveTrack === "technical"
+                    ? "border-blue-500 bg-blue-500/10 dark:bg-blue-500/20 text-foreground"
+                    : "border-border bg-card/50 hover:bg-card text-muted-foreground"
+                }`}
+              >
+                <div className="font-semibold text-xs text-foreground flex items-center gap-1.5">
+                  <Code2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                  Technical Placement Drive
+                </div>
+                <div className="text-[11px] text-muted-foreground mt-1">
+                  SDE-1, CSE, Coding & Theoretical questions via College Assessment Session.
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleTrackChange("ambassador")}
+                className={`p-3 rounded-xl border text-left transition-all ${
+                  driveTrack === "ambassador"
+                    ? "border-purple-500 bg-purple-500/10 dark:bg-purple-500/20 text-foreground"
+                    : "border-border bg-card/50 hover:bg-card text-muted-foreground"
+                }`}
+              >
+                <div className="font-semibold text-xs text-foreground flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
+                  Campus Ambassador Drive
+                </div>
+                <div className="text-[11px] text-muted-foreground mt-1">
+                  Conversational Pro Voice AI without coding. Evaluates leadership, outreach & persuasion.
+                </div>
+              </button>
+            </div>
+          </div>
+
+          {/* Section 1: Drive Title & Target Role */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-muted/40 dark:bg-muted/20 p-4 rounded-xl border border-border/70">
+            <div className="space-y-1.5">
+              <Label htmlFor="title" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Drive / Assessment Title
+              </Label>
+              <Input
+                id="title"
+                value={title}
+                onChange={e => setTitle(e.target.value)}
+                placeholder="e.g. Campus Placement Mock Drive 2025"
+                className="bg-card border-border text-foreground placeholder:text-muted-foreground focus:border-blue-500 text-sm h-10"
+                required
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="targetRole" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Target Role / Designation
+              </Label>
+              <Input
+                id="targetRole"
+                value={targetRole}
+                onChange={e => setTargetRole(e.target.value)}
+                placeholder="e.g. Software Development Engineer (SDE-1) or Campus Ambassador"
+                className="bg-card border-border text-foreground placeholder:text-muted-foreground focus:border-blue-500 text-sm h-10"
+                required
+              />
+            </div>
           </div>
 
           {/* Section 2: Question Selection & Excel Upload Box */}
@@ -1404,11 +1563,16 @@ export const ScheduleInterviewModal = ({
             </Button>
             <Button
               type="submit"
-              disabled={isSubmitting || targetEmailsCount === 0 || selectedQuestionsCount === 0}
+              disabled={isSubmitting || (driveTrack !== 'ambassador' && targetEmailsCount === 0) || selectedQuestionsCount === 0}
               className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-semibold shadow-lg shadow-blue-600/20 px-6 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isSubmitting ? (
-                existingDrive ? "Updating Assessment..." : "Scheduling Assessment..."
+                existingDrive ? "Updating Drive..." : "Scheduling Drive..."
+              ) : driveTrack === 'ambassador' ? (
+                <>
+                  <CheckCircle2 className="w-4 h-4 mr-2" />
+                  {existingDrive ? "Update" : "Create"} Ambassador Drive (Link-Based — Open to All)
+                </>
               ) : targetEmailsCount === 0 ? (
                 "Select at least 1 student"
               ) : (

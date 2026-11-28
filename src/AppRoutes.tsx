@@ -9,12 +9,52 @@ const CollegeAssessmentRoute: React.FC = () => {
   const [searchParams] = useSearchParams();
   const id = driveId || searchParams.get("driveId") || "";
   const role = searchParams.get("role") || "";
-  const query = [
-    id ? `driveId=${id}` : "",
-    role ? `role=${encodeURIComponent(role)}` : ""
-  ].filter(Boolean).join("&");
-  
-  return <Navigate to={`/voice-assistant${query ? `?${query}` : ""}`} replace />;
+  const type = searchParams.get("type") || "";
+  const engine = searchParams.get("engine") || "";
+  const mode = searchParams.get("mode") || "";
+
+  // Check if this drive is explicitly for Campus Ambassador or Pro Voice engine
+  let isAmbassadorOrPro = 
+    role.toLowerCase().includes("ambassador") || 
+    type.toLowerCase().includes("ambassador") ||
+    engine.toLowerCase() === "pro" ||
+    mode.toLowerCase() === "pro";
+
+  // Check stored drive metadata if available in localStorage/cache
+  if (!isAmbassadorOrPro && id) {
+    try {
+      const stored = localStorage.getItem("voke_college_scheduled_drives");
+      if (stored) {
+        const drives = JSON.parse(stored);
+        const matched = drives.find((d: any) => d.id === id);
+        if (
+          matched && (
+            matched.interviewType === "campus_ambassador" ||
+            matched.targetRole?.toLowerCase().includes("ambassador") ||
+            matched.title?.toLowerCase().includes("ambassador")
+          )
+        ) {
+          isAmbassadorOrPro = true;
+        }
+      }
+    } catch {
+      // fallback
+    }
+  }
+
+  if (isAmbassadorOrPro) {
+    const query = [
+      id ? `driveId=${id}` : "",
+      role ? `role=${encodeURIComponent(role)}` : "role=Campus%20Ambassador",
+      "type=ambassador",
+      "engine=pro"
+    ].filter(Boolean).join("&");
+    
+    return <Navigate to={`/voice-assistant?${query}`} replace />;
+  }
+
+  // STANDARD COLLEGE DRIVES STAY 100% ON THE DEDICATED COLLEGE ASSESSMENT MODULE
+  return <CollegeAssessmentSession />;
 };
 
 // Lazy load non-critical marketing & heavy dynamic pages for optimal Core Web Vitals (LCP, INP, CLS)

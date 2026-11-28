@@ -9,6 +9,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import SixQAnalysis from "@/components/SixQAnalysis";
 import { motion } from "framer-motion";
 import { VokeLoader } from "@/components/ui/VokeLoader";
+import { NonVerbalScorecard } from "@/components/vision/NonVerbalScorecard";
 
 const VoiceInterviewResults = () => {
   const { id } = useParams();
@@ -427,7 +428,8 @@ const VoiceInterviewResults = () => {
            
             {(() => {
               const videoUrl = session?.video_url || session?.analysis_result?.video_url;
-              const rawBodyLanguageScore = session?.body_language_score || session?.analysis_result?.body_language_score || session?.analysis_result?.video_analysis_details?.body_language_score;
+              const visionTelemetry = session?.vision_report || session?.analysis_result?.visionTelemetry || session?.analysis_result?.vision_report;
+              const rawBodyLanguageScore = session?.body_language_score || session?.analysis_result?.body_language_score || session?.analysis_result?.video_analysis_details?.body_language_score || visionTelemetry?.overallNonVerbalScore;
               
               // Derive body language score from real AI analysis or session performance
               const derivedFallback = Math.min(92, Math.max(55, Math.round((session?.delivery_score || session?.overall_score || 70) * 0.95)));
@@ -439,6 +441,7 @@ const VoiceInterviewResults = () => {
 
               const isRealAiAnalysis = !!rawVideoDetails;
               const hasRecordedVideo = !!videoUrl;
+              const hasVisionData = !!visionTelemetry;
 
               // Only populate video details if real AI video analysis exists OR video URL exists
               const videoDetails = rawVideoDetails || (hasRecordedVideo ? {
@@ -460,7 +463,7 @@ const VoiceInterviewResults = () => {
 
               return (
                 <>
-                  <div className={`grid ${hasRecordedVideo || isRealAiAnalysis ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-4`}>
+                  <div className={`grid ${hasRecordedVideo || isRealAiAnalysis || hasVisionData ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-4`}>
                     <Card className="bg-card/30 backdrop-blur-xl border-border/50">
                       <CardContent className="p-5">
                         <div className="flex items-center gap-2 mb-3 text-muted-foreground">
@@ -493,7 +496,7 @@ const VoiceInterviewResults = () => {
                       </CardContent>
                     </Card>
 
-                    {(hasRecordedVideo || isRealAiAnalysis) && (
+                    {(hasRecordedVideo || isRealAiAnalysis || hasVisionData) && (
                       <Card className="bg-card/30 backdrop-blur-xl border-border/50">
                         <CardContent className="p-5">
                           <div className="flex items-center gap-2 mb-3 text-muted-foreground">
@@ -512,8 +515,15 @@ const VoiceInterviewResults = () => {
                     )}
                   </div>
 
-                  {/* Body Language & Video Presence Analysis */}
-                  {videoDetails && (
+                  {/* Real-Time Computer Vision & Non-Verbal Telemetry Scorecard */}
+                  {hasVisionData && (
+                    <div className="pt-2">
+                      <NonVerbalScorecard report={visionTelemetry} />
+                    </div>
+                  )}
+
+                  {/* Fallback Legacy Body Language & Video Presence Analysis */}
+                  {!hasVisionData && videoDetails && (
                     <Card className="bg-emerald-500/5 border-emerald-500/20">
                       <CardHeader className="pb-3">
                         <CardTitle className="text-base flex items-center gap-2 text-emerald-400">
