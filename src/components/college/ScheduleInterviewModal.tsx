@@ -144,12 +144,14 @@ const AMBASSADOR_PRESET_QUESTIONS: CollegeCustomQuestion[] = [
   }
 ];
 
+const EMPTY_EMAILS: string[] = [];
+
 export const ScheduleInterviewModal = ({
   isOpen,
   onClose,
   college,
   students,
-  preSelectedStudentEmails = [],
+  preSelectedStudentEmails = EMPTY_EMAILS,
   onDriveCreated,
   existingDrive
 }: ScheduleInterviewModalProps) => {
@@ -247,9 +249,19 @@ export const ScheduleInterviewModal = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const initializedOpenKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      initializedOpenKeyRef.current = null;
+      return;
+    }
+
+    const openKey = `${existingDrive?.id || 'new'}__${preSelectedStudentEmails.join(',')}`;
+    if (initializedOpenKeyRef.current === openKey) {
+      return;
+    }
+    initializedOpenKeyRef.current = openKey;
 
     if (existingDrive) {
       const isExistingAmbassador =
@@ -293,6 +305,9 @@ export const ScheduleInterviewModal = ({
       }
     } else {
       // New Drive: sync pre-selected student(s) or default to roster selection
+      setEditingQuestionId(null);
+      setIsAddingCustomQuestion(false);
+      setIsBulkMode(false);
       if (preSelectedStudentEmails && preSelectedStudentEmails.length > 0) {
         setAudienceType("selected_emails");
         setSelectedEmails(preSelectedStudentEmails);
