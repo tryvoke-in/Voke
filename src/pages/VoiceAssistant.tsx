@@ -169,6 +169,7 @@ const VoiceAssistant: React.FC = () => {
   const [showMandatoryFeedback, setShowMandatoryFeedback] = useState(false);
   const [completedSessionId, setCompletedSessionId] = useState<string | null>(null);
   const [hasCompletedFeedback, setHasCompletedFeedback] = useState(false);
+  const [ambassadorSubmissionComplete, setAmbassadorSubmissionComplete] = useState(false);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -178,12 +179,12 @@ const VoiceAssistant: React.FC = () => {
     scrollToBottom();
   }, [logs]);
 
-  // Camera setup & stream management
+  // Camera setup & stream management (medium resolution for crisp Vision AI & compact video uploads)
   const startCamera = async () => {
     try {
       console.log('[VoiceAssistant] Requesting camera and mic access...');
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+        video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 20, max: 24 }, facingMode: "user" },
         audio: true
       });
       mediaStreamRef.current = stream;
@@ -224,13 +225,25 @@ const VoiceAssistant: React.FC = () => {
   const startVideoRecording = () => {
     if (!mediaStreamRef.current) return;
     try {
-      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
-        ? 'video/webm;codecs=vp9'
-        : MediaRecorder.isTypeSupported('video/webm')
-          ? 'video/webm'
-          : 'video/mp4';
+      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
+        ? 'video/webm;codecs=vp9,opus'
+        : MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')
+          ? 'video/webm;codecs=vp8,opus'
+          : MediaRecorder.isTypeSupported('video/webm')
+            ? 'video/webm'
+            : 'video/mp4';
 
-      const recorder = new MediaRecorder(mediaStreamRef.current, { mimeType });
+      // Compressed medium-quality bitrate (~428 kbps total => ~3 MB/min) to store many candidate interviews cleanly
+      let recorder: MediaRecorder;
+      try {
+        recorder = new MediaRecorder(mediaStreamRef.current, {
+          mimeType,
+          videoBitsPerSecond: 380000,
+          audioBitsPerSecond: 48000
+        });
+      } catch {
+        recorder = new MediaRecorder(mediaStreamRef.current, { mimeType });
+      }
       videoChunksRef.current = [];
 
       recorder.ondataavailable = (e) => {
@@ -242,22 +255,86 @@ const VoiceAssistant: React.FC = () => {
       recorder.start(1000);
       videoRecorderRef.current = recorder;
       setIsRecordingVideo(true);
-      console.log('[VoiceAssistant] Video recording started.');
+      console.log('[VoiceAssistant] Compressed medium-quality video recording started:', mimeType);
     } catch (e) {
       console.error('Failed to start candidate video recorder:', e);
     }
   };
 
-  const stopVideoRecording = (): Blob | null => {
-    if (videoRecorderRef.current && videoRecorderRef.current.state !== 'inactive') {
-      videoRecorderRef.current.stop();
-      setIsRecordingVideo(false);
-      if (videoChunksRef.current.length > 0) {
-        const mimeType = videoRecorderRef.current.mimeType || 'video/webm';
-        return new Blob(videoChunksRef.current, { type: mimeType });
+  const stopVideoRecordingAsync = (): Promise<Blob | null> => {
+    return new Promise((resolve) => {
+      const recorder = videoRecorderRef.current;
+      if (!recorder || recorder.state === 'inactive') {
+        setIsRecordingVideo(false);
+        if (videoChunksRef.current.length > 0) {
+          const mimeType = recorder?.mimeType || 'video/webm';
+          resolve(new Blob(videoChunksRef.current, { type: mimeType }));
+        } else {
+          resolve(null);
+        }
+        return;
       }
+
+      let resolved = false;
+      const finish = () => {
+        if (resolved) return;
+        resolved = true;
+        setIsRecordingVideo(false);
+        if (videoChunksRef.current.length > 0) {
+          const mimeType = recorder.mimeType || 'video/webm';
+          resolve(new Blob(videoChunksRef.current, { type: mimeType }));
+        } else {
+          resolve(null);
+        }
+      };
+
+      recorder.addEventListener('stop', finish, { once: true });
+      try {
+        recorder.requestData();
+      } catch { }
+      try {
+        recorder.stop();
+      } catch {
+        finish();
+      }
+      setTimeout(finish, 1500);
+    });
+  };
+
+  const uploadCandidateVideoToSupabase = async (
+    videoBlob: Blob | null,
+    sessionId: string,
+    userId?: string | null,
+    fallbackFolder?: string
+  ): Promise<string | null> => {
+    if (!videoBlob || videoBlob.size === 0) return null;
+    try {
+      const folder = userId || fallbackFolder || 'candidates';
+      const fileExt = videoBlob.type.includes('mp4') ? 'mp4' : 'webm';
+      const filePath = `${folder}/interview-${sessionId}.${fileExt}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from('video-interviews')
+        .upload(filePath, videoBlob, {
+          contentType: videoBlob.type || 'video/webm',
+          upsert: true
+        });
+
+      if (uploadError) {
+        console.warn('[VoiceAssistant] Video upload error:', uploadError);
+        return null;
+      }
+
+      const { data: urlData } = supabase.storage
+        .from('video-interviews')
+        .getPublicUrl(filePath);
+
+      console.log('[VoiceAssistant] ✅ Compressed interview video stored in Supabase:', urlData?.publicUrl);
+      return urlData?.publicUrl || null;
+    } catch (err) {
+      console.warn('[VoiceAssistant] Video upload exception:', err);
+      return null;
     }
-    return null;
   };
 
   useEffect(() => {
@@ -281,7 +358,7 @@ const VoiceAssistant: React.FC = () => {
     if (status === LiveStatus.CONNECTED) {
       startVideoRecording();
     } else if (status === LiveStatus.DISCONNECTED) {
-      stopVideoRecording();
+      stopVideoRecordingAsync();
     }
   }, [status]);
 
@@ -350,15 +427,18 @@ const VoiceAssistant: React.FC = () => {
           }
         }
 
-        // Handle VERDICT — AI signals interview is complete, auto-end after 3s
-        if (lastMsg.text.includes('[VERDICT:PASS]') || lastMsg.text.includes('[VERDICT:FAIL]')) {
+        // Handle VERDICT / INTERVIEW_COMPLETE — AI signals interview is complete, auto-end smoothly
+        if (
+          lastMsg.text.includes('[INTERVIEW_COMPLETE]') ||
+          lastMsg.text.includes('[VERDICT:PASS]') ||
+          lastMsg.text.includes('[VERDICT:FAIL]')
+        ) {
           if (isEndingRef.current) return;
           isEndingRef.current = true;
-          const verdict = lastMsg.text.includes('[VERDICT:PASS]') ? 'PASS' : 'FAIL';
-          toast.success(`Interview complete! Verdict: ${verdict}. Saving results...`, { duration: 3000 });
+          toast.success("Interview questions complete! Finalizing your submission...", { duration: 4000 });
           setTimeout(() => {
             handleEndInterview();
-          }, 3500);
+          }, 4200);
         }
       }
     }
@@ -505,20 +585,35 @@ const VoiceAssistant: React.FC = () => {
 
     if (collegeDrive) {
       if (isAmbassadorRole) {
-        const greeting = `Welcome ${candidateProfileName}! Thanks for joining today's Campus Ambassador interview for ${collegeDrive.collegeName}. To get started, please introduce yourself, your current year and branch, and tell me what student clubs, societies, or campus networks you are active in.`;
-        
+        const customNonTechQuestions = (collegeDrive.customQuestions || [])
+          .filter((q: any) => q.type !== 'coding' && q.question?.trim())
+          .map((q: any) => q.question.trim());
+
+        const orderedQuestions = customNonTechQuestions.length > 0
+          ? customNonTechQuestions
+          : [
+              "First, what do you know about Tryvoke and what problem does it solve for students?",
+              "How will you promote Tryvoke across your campus to drive real student sign-ups and active interview practice?",
+              "Suppose a student asks you, 'How do I use Tryvoke and why should I try it?' — explain step-by-step how you would guide them.",
+              "If students say they are too busy with exams or assignments, how will you persuade them to take a 10-minute mock interview on Tryvoke?",
+              "How would you organize a 100+ student offline Tryvoke workshop or drive in your college, including faculty/HOD approvals and Instagram/WhatsApp outreach?",
+              "How will you balance your semester exams and classes with your weekly Campus Ambassador goals?"
+            ];
+
+        const greeting = `Welcome ${candidateProfileName}! Thanks for joining today's Campus Ambassador interview for ${collegeDrive.collegeName}. First, introduce yourself briefly and tell me what you know about Tryvoke and what it helps students achieve.`;
+
         const ambassadorPrompt = `You are an expert Campus Growth & Student Ambassador Lead conducting a non-technical community leadership interview for ${candidateProfileName} representing ${collegeDrive.collegeName}.
-EVALUATION PILLARS:
-1. Campus Network & Club Reach (Active student circles, reputation on campus, club leadership).
-2. Persuasion & Handling Objections (Pitching educational/career tools to skeptical students).
-3. Event Organization (Hosting on-campus workshops, securing HOD/placement cell permissions).
-4. Social Media & Outreach (Leveraging college WhatsApp groups, Instagram, Telegram).
-5. Time Commitment & Reliability during exams.
-CRITICAL GUIDELINES:
-- STRICTLY CONCISE: Maximum 1 to 2 short sentences (under 30 words total).
-- Ask ONE direct question per turn.
-- NEVER ask coding questions, algorithmic puzzles, or ask to write code.
-- Purely non-technical behavioral & situational leadership interview.`;
+[TARGET_QUESTIONS:${orderedQuestions.length}]
+
+ORDERED QUESTION PLAN (follow strictly across turns):
+${orderedQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n')}
+
+CRITICAL INTERVIEW RULES:
+1. FIRST CHECK ON TRYVOKE: Check what the candidate knows about Tryvoke. If they do NOT know what Tryvoke is or give a vague answer, briefly explain in ONE crisp sentence ("Tryvoke is an AI-powered mock interview and campus placement readiness platform that gives students realistic voice and video interview practice with instant evaluation.") and IMMEDIATELY ask how they will pitch and promote Tryvoke on their campus.
+2. TEST REAL PROMOTION & USAGE CLARITY: Verify that the candidate explains concrete, realistic ways to promote Tryvoke on campus AND can clearly explain to any student step-by-step how to use Tryvoke. If their answer is too generic, probe once sharply before moving to the next question.
+3. STRICTLY NON-TECHNICAL: NEVER ask coding problems, algorithms, DSA, or technical engineering questions.
+4. STRICTLY CONCISE: Maximum 1 to 2 short sentences (under 35 words total) per turn. Ask ONE question per turn.
+5. AUTOMATIC COMPLETION: Once all questions above have been covered, say a warm closing thank-you and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' at the very end.`;
 
         setUserContext(ambassadorPrompt);
 
@@ -563,20 +658,24 @@ CRITICAL GUIDELINES:
     }
 
     if (isAmbassadorRole) {
-      const greeting = `Welcome ${candidateProfileName}! Thanks for joining today's Campus Ambassador interview for ${activeCompany}. To get started, please introduce yourself, your current year and branch, and tell me what student clubs, societies, or campus networks you are active in.`;
+      const greeting = `Welcome ${candidateProfileName}! Thanks for joining today's Campus Ambassador interview for ${activeCompany}. First, introduce yourself briefly and tell me what you know about Tryvoke and what it helps students achieve.`;
       
       const ambassadorPrompt = `You are an expert Campus Growth & Student Ambassador Lead conducting a non-technical community leadership interview for ${candidateProfileName} at ${activeCompany}.
-EVALUATION PILLARS:
-1. Campus Network & Club Reach (Active student circles, reputation on campus, club leadership).
-2. Persuasion & Handling Objections (Pitching educational/career tools to skeptical students).
-3. Event Organization (Hosting on-campus workshops, securing HOD/placement cell permissions).
-4. Social Media & Outreach (Leveraging college WhatsApp groups, Instagram, Telegram).
-5. Time Commitment & Reliability during exams.
+[TARGET_QUESTIONS:6]
+
+ORDERED QUESTION PLAN:
+1. What do you know about Tryvoke and what problem does it solve for students?
+2. How will you promote Tryvoke across your campus to get real student sign-ups and active interview practice?
+3. Suppose a student asks, 'How do I use Tryvoke and why should I try it?' — explain step-by-step how you would guide them.
+4. If students say they are too busy with assignments or exams, how will you persuade them to take a 10-minute mock interview on Tryvoke?
+5. Walk us through organizing a 100+ student offline Tryvoke workshop, including HOD/faculty permissions and WhatsApp/Instagram outreach.
+6. How will you balance your semester exams with your weekly Tryvoke Campus Ambassador targets?
+
 CRITICAL GUIDELINES:
-- STRICTLY CONCISE: Maximum 1 to 2 short sentences (under 30 words total).
-- Ask ONE direct question per turn.
+- FIRST CHECK ON TRYVOKE: If the candidate doesn't know what Tryvoke is, explain it in ONE crisp sentence ("Tryvoke is an AI-powered mock interview and campus placement readiness platform that gives students realistic voice and video interview practice with instant evaluation.") and immediately ask how they'd promote it on campus.
+- STRICTLY CONCISE: Maximum 1 to 2 short sentences (under 35 words total). Ask ONE direct question per turn.
 - NEVER ask coding questions, algorithmic puzzles, or ask to write code.
-- Purely non-technical behavioral & situational leadership interview.`;
+- Once all 6 questions are covered, say thank you warmly and end with '[INTERVIEW_COMPLETE] [VERDICT:PASS]' or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]'.`;
 
       setUserContext(ambassadorPrompt);
 
@@ -627,9 +726,9 @@ CRITICAL INTERVIEW GUIDELINES:
     }
 
     disconnect();
-    const videoBlob = stopVideoRecording();
     setIsSaving(true);
-    setEvaluationStage("Analyzing speech transcript & technical depth...");
+    setEvaluationStage("Uploading compressed interview video & analyzing responses...");
+    const videoBlob = await stopVideoRecordingAsync();
 
     const activeRole = customRole.trim() || targetRole;
     const activeCompany = customCompany.trim() || targetCompany;
@@ -639,6 +738,15 @@ CRITICAL INTERVIEW GUIDELINES:
     const candidateName = candidateProfileName || user?.user_metadata?.full_name || activeEmail.split("@")[0].replace(/[._]/g, " ");
 
     let sessionId = crypto.randomUUID();
+
+    // Upload medium-quality compressed candidate video to Supabase Storage immediately (runs for every candidate)
+    const uploadedVideoUrl = await uploadCandidateVideoToSupabase(
+      videoBlob,
+      sessionId,
+      user?.id,
+      collegeDrive?.id || driveId || 'candidates'
+    );
+    setEvaluationStage("Analyzing speech transcript & evaluation metrics...");
 
     try {
       const userLogs = logs.filter(log => log.role === 'user');
@@ -803,10 +911,14 @@ CRITICAL INTERVIEW GUIDELINES:
         personality_cluster: evaluation.personality_cluster || null,
         body_language_score: visionReport?.overallNonVerbalScore || null,
         vision_report: visionReport || null,
-        analysis_result: evaluation
+        video_url: uploadedVideoUrl || null,
+        analysis_result: {
+          ...evaluation,
+          video_url: uploadedVideoUrl || null
+        }
       };
 
-      // Always save to localStorage so scorecard is immediately viewable
+      // Always save to localStorage so admin/session cache stays synced
       try {
         localStorage.setItem(`voke_voice_session_${sessionId}`, JSON.stringify(sessionPayload));
         localStorage.setItem("voke_last_voice_session", JSON.stringify(sessionPayload));
@@ -840,7 +952,11 @@ CRITICAL INTERVIEW GUIDELINES:
               personality_cluster: evaluation.personality_cluster || null,
               body_language_score: visionReport?.overallNonVerbalScore || null,
               vision_report: visionReport || null,
-              analysis_result: evaluation
+              video_url: uploadedVideoUrl || null,
+              analysis_result: {
+                ...evaluation,
+                video_url: uploadedVideoUrl || null
+              }
             } as any)
             .select()
             .single();
@@ -881,7 +997,8 @@ CRITICAL INTERVIEW GUIDELINES:
               confidence: visionReport?.overallNonVerbalScore
             },
             visionReport: visionReport || undefined,
-            antiCheatViolations
+            antiCheatViolations,
+            videoUrl: uploadedVideoUrl || undefined
           });
 
           try {
@@ -897,8 +1014,10 @@ CRITICAL INTERVIEW GUIDELINES:
             }
           } catch (e) { }
 
-          // Show candidate only their score — never disclose selection verdict (SELECTED / NOT SELECTED)
-          toast.success(`Assessment Submitted! Recorded Score: ${finalScore}%. Your evaluation scorecard is ready.`, { duration: 6000 });
+          // For Campus Ambassador: NEVER show score/evaluation to candidate (stored silently in Supabase)
+          if (!isAmbassadorRole) {
+            toast.success(`Assessment Submitted! Recorded Score: ${finalScore}%. Your evaluation scorecard is ready.`, { duration: 6000 });
+          }
         } catch (colSyncErr) {
           console.error("College sync error:", colSyncErr);
         }
@@ -914,7 +1033,11 @@ CRITICAL INTERVIEW GUIDELINES:
       setIsSaving(false);
       stopCamera();
       setCompletedSessionId(sessionId);
-      toast.success("Interview completed! Please submit feedback to view your official evaluation scorecard.");
+      if (isAmbassadorRole) {
+        toast.success("Interview completed! Please fill out the compulsory feedback form to finalize your submission.");
+      } else {
+        toast.success("Interview completed! Please submit feedback to view your official evaluation scorecard.");
+      }
       setShowMandatoryFeedback(true);
     }
   };
@@ -1023,16 +1146,18 @@ CRITICAL INTERVIEW GUIDELINES:
                   <span>Cancel</span>
                 </Button>
               )}
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleEndInterview}
-                disabled={isSaving}
-                className="rounded-xl text-xs font-semibold bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border-red-500/30 shadow-xs transition-all flex items-center gap-1.5 h-8.5 px-3.5"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>End & Score</span>
-              </Button>
+              {!isAmbassadorRole && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleEndInterview}
+                  disabled={isSaving}
+                  className="rounded-xl text-xs font-semibold bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border-red-500/30 shadow-xs transition-all flex items-center gap-1.5 h-8.5 px-3.5"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>End & Score</span>
+                </Button>
+              )}
             </>
           )}
 
@@ -1052,6 +1177,31 @@ CRITICAL INTERVIEW GUIDELINES:
               Preparing your interview room...
             </p>
           </div>
+        ) : ambassadorSubmissionComplete ? (
+          <div className="flex-1 flex items-center justify-center p-4 md:p-8">
+            <div className="max-w-lg w-full bg-card border border-border rounded-3xl p-8 text-center shadow-xl space-y-5">
+              <div className="w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mx-auto text-emerald-500">
+                <CheckCircle2 className="w-8 h-8" />
+              </div>
+              <div className="space-y-2">
+                <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 text-xs px-3 py-1">
+                  Submission Complete
+                </Badge>
+                <h2 className="text-2xl font-bold text-foreground">Thank You for Your Interview!</h2>
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  Your Campus Ambassador interview recording and compulsory feedback for{" "}
+                  <span className="font-semibold text-foreground">{collegeDrive?.collegeName || targetCompany}</span> have been submitted successfully. Our placement &amp; campus team will review your responses and reach out shortly.
+                </p>
+              </div>
+              <Button
+                onClick={() => navigate("/dashboard")}
+                className="w-full rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 font-semibold h-11"
+              >
+                <ArrowLeft className="w-4 h-4 mr-2" />
+                Return to Dashboard
+              </Button>
+            </div>
+          </div>
         ) : alreadyCompletedRecord ? (
           <div className="flex-1 flex items-center justify-center p-4 md:p-8">
             <div className="max-w-lg w-full bg-card border border-border rounded-3xl p-8 text-center shadow-xl space-y-5">
@@ -1070,7 +1220,7 @@ CRITICAL INTERVIEW GUIDELINES:
                   Re-taking the interview from the same drive link is not permitted.
                 </p>
               </div>
-              {typeof alreadyCompletedRecord.score === "number" && (
+              {!isAmbassadorRole && typeof alreadyCompletedRecord.score === "number" && (
                 <div className="bg-muted/50 border border-border rounded-2xl p-4 flex items-center justify-around text-sm">
                   <div>
                     <div className="text-xs text-muted-foreground">Recorded Score</div>
@@ -1383,7 +1533,12 @@ CRITICAL INTERVIEW GUIDELINES:
                                 </span>
                                 <div className="prose dark:prose-invert prose-xs text-inherit max-w-none">
                                   <ReactMarkdown>
-                                    {log.text.replace('[START_CODING]', '').replace('[END_CODING]', '').split('[DETAILED_FEEDBACK]')[0]}
+                                    {log.text
+                                      .replace('[START_CODING]', '')
+                                      .replace('[END_CODING]', '')
+                                      .replace(/\[INTERVIEW_COMPLETE\]/gi, '')
+                                      .replace(/\[VERDICT:[^\]]*\]/gi, '')
+                                      .split('[DETAILED_FEEDBACK]')[0]}
                                   </ReactMarkdown>
                                 </div>
                               </div>
@@ -1605,14 +1760,16 @@ CRITICAL INTERVIEW GUIDELINES:
                     >
                       <Send className="w-3 h-3 mr-1" /> Send Speech
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      onClick={handleEndInterview}
-                      className="rounded-xl text-xs font-semibold"
-                    >
-                      <LogOut className="w-3.5 h-3.5 mr-1" /> End Interview
-                    </Button>
+                    {!isAmbassadorRole && (
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        onClick={handleEndInterview}
+                        className="rounded-xl text-xs font-semibold"
+                      >
+                        <LogOut className="w-3.5 h-3.5 mr-1" /> End Interview
+                      </Button>
+                    )}
                   </div>
                 </div>
 
@@ -1661,7 +1818,9 @@ CRITICAL INTERVIEW GUIDELINES:
         onOpenChange={(open) => {
           if (!open) {
             setShowMandatoryFeedback(false);
-            if (completedSessionId) {
+            if (isAmbassadorRole) {
+              setAmbassadorSubmissionComplete(true);
+            } else if (completedSessionId) {
               navigate(`/voice-interview/results/${completedSessionId}`);
             } else {
               navigate('/dashboard');
@@ -1669,6 +1828,11 @@ CRITICAL INTERVIEW GUIDELINES:
           }
         }}
         compulsory={true}
+        compulsoryNotice={
+          isAmbassadorRole
+            ? "Feedback is compulsory • Without submitting this form, your Campus Ambassador interview submission is not completed."
+            : undefined
+        }
         collegeContext={{
           collegeName: collegeDrive?.collegeName || "College Placement Cell",
           driveTitle: collegeDrive?.title || customRole || targetRole,
@@ -1678,7 +1842,10 @@ CRITICAL INTERVIEW GUIDELINES:
         onSuccess={() => {
           setHasCompletedFeedback(true);
           setShowMandatoryFeedback(false);
-          if (completedSessionId) {
+          if (isAmbassadorRole) {
+            setAmbassadorSubmissionComplete(true);
+            toast.success("Thank you! Your Campus Ambassador interview and feedback have been submitted.");
+          } else if (completedSessionId) {
             navigate(`/voice-interview/results/${completedSessionId}`);
           } else {
             navigate('/dashboard');

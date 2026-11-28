@@ -96,6 +96,7 @@ export interface ScheduledDriveCandidate {
   answers?: CandidateQuestionAnswer[];
   visionReport?: FinalVisionReport;
   antiCheatViolations?: number;
+  videoUrl?: string;
 }
 
 export interface CollegeScheduledDrive {
@@ -2192,6 +2193,7 @@ export const collegeService = {
     answers?: CandidateQuestionAnswer[];
     visionReport?: FinalVisionReport;
     antiCheatViolations?: number;
+    videoUrl?: string;
   }): { candidate: ScheduledDriveCandidate; drive: CollegeScheduledDrive; isPassed: boolean } | null {
     const cleanEmail = result.studentEmail.toLowerCase().trim();
     let targetDrive = this.getDriveById(result.driveId);
@@ -2219,7 +2221,8 @@ export const collegeService = {
       detailedScores: result.detailedScores,
       answers: result.answers,
       visionReport: result.visionReport,
-      antiCheatViolations: result.antiCheatViolations
+      antiCheatViolations: result.antiCheatViolations,
+      videoUrl: result.videoUrl
     };
 
     try {

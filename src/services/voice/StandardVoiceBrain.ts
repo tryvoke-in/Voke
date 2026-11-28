@@ -23,16 +23,20 @@ export class StandardVoiceBrain implements IVoiceBrain {
             sysPrompt.toLowerCase().includes("student community") ||
             sysPrompt.toLowerCase().includes("marketing lead");
 
+        const userTurnCount = fullMessages.filter((m: any) => m.role === 'user').length;
+        const targetMatch = sysPrompt.match(/\[TARGET_QUESTIONS:(\d+)\]/);
+        const targetQuestionCount = targetMatch ? Math.max(4, Math.min(12, parseInt(targetMatch[1], 10))) : 6;
+
         let timeDirective = "";
         if (isAmbassadorOrNonTech) {
-            if (elapsedMinutes >= 12) {
-                timeDirective = "\n\n[SYSTEM NOTE: The Ambassador interview time limit is up. You MUST end the interview NOW with a polite closing statement and say '[VERDICT:PASS]' or '[VERDICT:FAIL]'. Do not ask any more questions.]";
-            } else if (elapsedMinutes >= 8) {
-                timeDirective = "\n\n[SYSTEM NOTE: Final Phase = EXECUTION & TIME COMMITMENT. Ask about managing ambassador responsibilities alongside exam pressure, organizing an event under tight deadlines, or coordinating with college management.]";
-            } else if (elapsedMinutes >= 4) {
-                timeDirective = "\n\n[SYSTEM NOTE: Phase 2 = PERSUASION & OBJECTION HANDLING. Present a realistic scenario: for example, students saying they don't have time for mock interviews, or asking why they should use this platform over others. Ask how they would persuade them and drive adoption.]";
+            if (userTurnCount >= targetQuestionCount || elapsedMinutes >= 12) {
+                timeDirective = "\n\n[SYSTEM NOTE: ALL configured Campus Ambassador questions have now been covered. Do NOT ask any more questions. Thank the candidate warmly for their time and responses, say a polite goodbye, and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' (if genuine, persuasive & practical Tryvoke promotion) or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' (if vague/unresponsive) at the very end so the interview submits automatically.]";
+            } else if (userTurnCount === 1) {
+                timeDirective = "\n\n[SYSTEM NOTE: FIRST CHECK ON TRYVOKE KNOWLEDGE. Look at what the candidate just said about Tryvoke. If they do NOT know what Tryvoke is or gave an incorrect/vague answer, briefly explain in ONE crisp sentence: 'Tryvoke is an AI-powered mock interview and campus placement readiness platform that gives students realistic voice and video interview practice with instant evaluation.' Then IMMEDIATELY ask how they would pitch and promote Tryvoke on their campus! If they already explained Tryvoke well, ask specifically how they will promote Tryvoke on campus to drive student usage.]";
+            } else if (userTurnCount >= Math.max(3, targetQuestionCount - 2)) {
+                timeDirective = `\n\n[SYSTEM NOTE: Progress ${userTurnCount}/${targetQuestionCount}. Focus on remaining configured questions (handling student excuses, organizing a 100+ student offline Tryvoke workshop, WhatsApp/Instagram promotion, and balancing exams). Check if they can clearly tell any student how to actually use Tryvoke. NEVER ask coding/DSA questions.]`;
             } else {
-                timeDirective = "\n\n[SYSTEM NOTE: Phase 1 = CAMPUS REACH & LEADERSHIP. Evaluate their student club presence, network size, and outreach experience on campus. Purely conversational. NEVER ask coding or technical DSA questions.]";
+                timeDirective = `\n\n[SYSTEM NOTE: Progress ${userTurnCount}/${targetQuestionCount}. Follow the Ordered Question Plan in the prompt. Verify carefully whether they are giving real, actionable ways to promote Tryvoke on campus and explaining clearly how any student can use Tryvoke. If their pitch was generic, probe once sharply before moving to the next question. NEVER ask coding or technical DSA questions.]`;
             }
         } else {
             if (elapsedMinutes >= 20 && elapsedMinutes < 25) {
@@ -226,20 +230,35 @@ export class StandardVoiceBrain implements IVoiceBrain {
         // ================= ENGINE 4: DYNAMIC NON-REPEATING PROGRESSION FALLBACK =================
         if (!aiText) {
             console.warn('[StandardBrain] Using non-repeating progressive question fallback.');
-            const progressiveQuestions = [
-                "To begin, could you walk me through your technical background and your favorite recent project?",
-                "Can you explain the overall system architecture of that project and why you selected that specific tech stack?",
-                "What was the most challenging technical bottleneck or concurrency issue you encountered, and how did you resolve it?",
-                "How do you handle database indexing, caching strategies, or API rate limiting in production?",
-                "If your application suddenly experienced a 10x traffic spike, what part of the system would break first and how would you scale it?",
-                "Tell me about a time you had to make a difficult technical trade-off between speed of delivery and code maintainability.",
-                "How do you approach automated testing, continuous integration, and error monitoring for your services?",
-                "What is a recent technical skill, framework, or architectural pattern you've been learning to grow your engineering toolkit?",
-                "Thank you for sharing those insights! Where do you see your engineering career heading in the next few years?"
-            ];
-            // Select first question that hasn't been asked yet
-            const unused = progressiveQuestions.find(q => !previousAssistantQuestions.includes(q));
-            aiText = unused || progressiveQuestions[turnCount % progressiveQuestions.length];
+            if (isAmbassadorOrNonTech) {
+                if (userTurnCount >= targetQuestionCount || elapsedMinutes >= 12) {
+                    aiText = "Thank you so much for sharing your ideas and enthusiasm for representing Tryvoke on campus! All questions are complete—have a great day ahead. [INTERVIEW_COMPLETE] [VERDICT:PASS]";
+                } else {
+                    const ambassadorFallbackQuestions = [
+                        "Tryvoke is an AI-powered mock interview and campus placement readiness platform that helps students practice real interviews. How would you promote Tryvoke on your campus to get students signing up?",
+                        "Imagine a student asks you, 'How do I actually use Tryvoke and why does it help?' — how would you explain and demonstrate it to them right now?",
+                        "If students say they are too busy with exams or assignments, how would you convince them to try a 10-minute mock interview on Tryvoke?",
+                        "Walk me through how you would organize a 100+ student Tryvoke placement orientation workshop on campus, including getting faculty or HOD permissions.",
+                        "How will you balance your semester exams and classes while still meeting your weekly Tryvoke Campus Ambassador outreach goals?"
+                    ];
+                    const unusedAmb = ambassadorFallbackQuestions.find(q => !previousAssistantQuestions.includes(q));
+                    aiText = unusedAmb || "Thank you so much for your time today! All Campus Ambassador questions are complete. [INTERVIEW_COMPLETE] [VERDICT:PASS]";
+                }
+            } else {
+                const progressiveQuestions = [
+                    "To begin, could you walk me through your technical background and your favorite recent project?",
+                    "Can you explain the overall system architecture of that project and why you selected that specific tech stack?",
+                    "What was the most challenging technical bottleneck or concurrency issue you encountered, and how did you resolve it?",
+                    "How do you handle database indexing, caching strategies, or API rate limiting in production?",
+                    "If your application suddenly experienced a 10x traffic spike, what part of the system would break first and how would you scale it?",
+                    "Tell me about a time you had to make a difficult technical trade-off between speed of delivery and code maintainability.",
+                    "How do you approach automated testing, continuous integration, and error monitoring for your services?",
+                    "What is a recent technical skill, framework, or architectural pattern you've been learning to grow your engineering toolkit?",
+                    "Thank you for sharing those insights! Where do you see your engineering career heading in the next few years?"
+                ];
+                const unused = progressiveQuestions.find(q => !previousAssistantQuestions.includes(q));
+                aiText = unused || progressiveQuestions[turnCount % progressiveQuestions.length];
+            }
         }
 
         return { text: aiText, apiLabel };

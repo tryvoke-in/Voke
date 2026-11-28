@@ -23,6 +23,7 @@ export interface FeedbackFormDialogProps {
   onSuccess?: () => void;
   grantFeedbackCredits?: () => Promise<boolean>;
   compulsory?: boolean;
+  compulsoryNotice?: string;
   collegeContext?: {
     collegeName?: string;
     driveTitle?: string;
@@ -37,6 +38,7 @@ export const FeedbackFormDialog = ({
   onSuccess,
   grantFeedbackCredits,
   compulsory = false,
+  compulsoryNotice,
   collegeContext,
 }: FeedbackFormDialogProps) => {
   const { toast } = useToast();
@@ -385,9 +387,9 @@ export const FeedbackFormDialog = ({
               </DialogHeader>
 
               {compulsory && (
-                <div className="flex items-center justify-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-300 text-[11px] font-medium w-fit mx-auto">
+                <div className="flex items-center justify-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-300 text-[11px] font-medium w-fit mx-auto text-center">
                   <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                  <span>Mandatory Feedback • Submission required to view evaluation results</span>
+                  <span>{compulsoryNotice || "Mandatory Feedback • Submission required to view evaluation results"}</span>
                 </div>
               )}
 

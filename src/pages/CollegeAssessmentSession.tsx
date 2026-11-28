@@ -59,6 +59,8 @@ export default function CollegeAssessmentSession() {
   // Pro Video & Audio Media State
   const videoRef = useRef<HTMLVideoElement>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const videoRecorderRef = useRef<MediaRecorder | null>(null);
+  const videoChunksRef = useRef<Blob[]>([]);
   const [isCameraOn, setIsCameraOn] = useState<boolean>(true);
   const [hasCameraPermission, setHasCameraPermission] = useState<boolean>(false);
   const [isAiSpeaking, setIsAiSpeaking] = useState<boolean>(false);
@@ -124,14 +126,14 @@ export default function CollegeAssessmentSession() {
     loadAssessmentData();
   }, [driveId]);
 
-  // Setup live camera
+  // Setup live camera + compressed medium-quality recorder for Supabase Storage
   useEffect(() => {
     let activeStream: MediaStream | null = null;
     const initCamera = async () => {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
-          audio: false
+          video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 20, max: 24 }, facingMode: "user" },
+          audio: true
         });
         activeStream = stream;
         mediaStreamRef.current = stream;
@@ -139,6 +141,32 @@ export default function CollegeAssessmentSession() {
         setIsCameraOn(true);
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
+        }
+
+        try {
+          const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
+            ? 'video/webm;codecs=vp9,opus'
+            : MediaRecorder.isTypeSupported('video/webm')
+              ? 'video/webm'
+              : 'video/mp4';
+          let recorder: MediaRecorder;
+          try {
+            recorder = new MediaRecorder(stream, {
+              mimeType,
+              videoBitsPerSecond: 380000,
+              audioBitsPerSecond: 48000
+            });
+          } catch {
+            recorder = new MediaRecorder(stream, { mimeType });
+          }
+          videoChunksRef.current = [];
+          recorder.ondataavailable = (e) => {
+            if (e.data && e.data.size > 0) videoChunksRef.current.push(e.data);
+          };
+          recorder.start(1000);
+          videoRecorderRef.current = recorder;
+        } catch (recErr) {
+          console.warn("Assessment video recorder note:", recErr);
         }
       } catch (e) {
         console.warn("Camera permission denied or not available:", e);
@@ -149,6 +177,9 @@ export default function CollegeAssessmentSession() {
     initCamera();
 
     return () => {
+      if (videoRecorderRef.current && videoRecorderRef.current.state !== 'inactive') {
+        try { videoRecorderRef.current.stop(); } catch { }
+      }
       if (activeStream) {
         activeStream.getTracks().forEach(t => t.stop());
       }
@@ -477,6 +508,50 @@ export default function CollegeAssessmentSession() {
     // Trigger mandatory interview feedback dialog
     setShowMandatoryFeedback(true);
 
+    // Stop compressed medium-quality recorder & upload to Supabase Storage
+    let uploadedVideoUrl: string | undefined;
+    try {
+      const videoBlob = await new Promise<Blob | null>((resolve) => {
+        const recorder = videoRecorderRef.current;
+        if (!recorder || recorder.state === 'inactive') {
+          if (videoChunksRef.current.length > 0) {
+            resolve(new Blob(videoChunksRef.current, { type: recorder?.mimeType || 'video/webm' }));
+          } else {
+            resolve(null);
+          }
+          return;
+        }
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          resolve(videoChunksRef.current.length > 0
+            ? new Blob(videoChunksRef.current, { type: recorder.mimeType || 'video/webm' })
+            : null);
+        };
+        recorder.addEventListener('stop', finish, { once: true });
+        try { recorder.requestData(); } catch { }
+        try { recorder.stop(); } catch { finish(); }
+        setTimeout(finish, 1500);
+      });
+
+      if (videoBlob && videoBlob.size > 0) {
+        const { data: { session } } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+        const folder = session?.user?.id || drive?.id || 'candidates';
+        const fileExt = videoBlob.type.includes('mp4') ? 'mp4' : 'webm';
+        const filePath = `${folder}/assessment-${drive?.id || 'drive'}-${Date.now()}.${fileExt}`;
+        const { error: uploadErr } = await supabase.storage
+          .from('video-interviews')
+          .upload(filePath, videoBlob, { contentType: videoBlob.type || 'video/webm', upsert: true });
+        if (!uploadErr) {
+          const { data: urlData } = supabase.storage.from('video-interviews').getPublicUrl(filePath);
+          uploadedVideoUrl = urlData?.publicUrl;
+        }
+      }
+    } catch (vidErr) {
+      console.warn("Assessment video upload skipped:", vidErr);
+    }
+
     // Save to college service
     if (drive) {
       collegeService.recordStudentDriveResult({
@@ -494,7 +569,8 @@ export default function CollegeAssessmentSession() {
           communication: calculatedScore,
         },
         visionReport: visionReport || undefined,
-        antiCheatViolations
+        antiCheatViolations,
+        videoUrl: uploadedVideoUrl
       });
     }
   };

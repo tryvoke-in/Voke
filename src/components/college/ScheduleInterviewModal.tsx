@@ -102,38 +102,45 @@ const ALL_PRESET_QUESTIONS: CollegeCustomQuestion[] = [
 const AMBASSADOR_PRESET_QUESTIONS: CollegeCustomQuestion[] = [
   {
     id: "amb-q1",
-    question: "Tell us about your campus reach: which student clubs, societies, or college groups are you actively leading or participating in?",
+    question: "First, what do you know about Tryvoke and what problem does it solve for students? (If you are unfamiliar, I will briefly explain and ask how you'd promote it.)",
     type: "theoretical",
     difficulty: "Easy",
-    expectedAnswerOrKeyPoints: "Demonstrated campus network size, club leadership positions, influence across branches and batches."
+    expectedAnswerOrKeyPoints: "Understands Tryvoke is an AI mock interview & campus placement readiness platform; able to grasp its value immediately and pivot into pitching it."
   },
   {
     id: "amb-q2",
-    question: "If college students tell you they are too busy with assignments or exams to prepare for interviews, how will you pitch the platform to convince them?",
+    question: "How will you promote Tryvoke across your campus to get real student sign-ups and active interview practice — give specific, practical steps?",
     type: "theoretical",
     difficulty: "Medium",
-    expectedAnswerOrKeyPoints: "Empathy, highlighting 10-minute micro-prep benefits, immediate AI feedback, and real placement placement edge."
+    expectedAnswerOrKeyPoints: "Concrete campus plan: class announcements, club partnerships, WhatsApp/Instagram peer campaigns, referral demos, and measurable adoption goals."
   },
   {
     id: "amb-q3",
-    question: "Walk us through how you would organize a 100+ student offline placement orientation or workshop in your college, including getting HOD permissions.",
+    question: "Imagine a first-time student asks you: 'What is Tryvoke and how do I use it step by step?' Explain clearly as if pitching to them right now.",
     type: "theoretical",
     difficulty: "Medium",
-    expectedAnswerOrKeyPoints: "Step-by-step event roadmap: faculty approvals, venue booking, publicity via class representatives, on-ground execution."
+    expectedAnswerOrKeyPoints: "Clear, convincing step-by-step walkthrough: sign up, select role/company or drive link, practice live AI voice/video interview, and improve from instant feedback."
   },
   {
     id: "amb-q4",
-    question: "How do you plan to leverage Instagram, LinkedIn, and college WhatsApp groups to drive organic student sign-ups?",
+    question: "If college students tell you they are too busy with assignments or exams to practice on Tryvoke, how will you persuade them to give it 10 minutes?",
     type: "theoretical",
-    difficulty: "Easy",
-    expectedAnswerOrKeyPoints: "Viral peer sharing, story highlights, placement prep tip carousels, authentic student testimonials."
+    difficulty: "Medium",
+    expectedAnswerOrKeyPoints: "Empathy, framing 10-minute short mock interviews as higher-ROI placement prep before company drives, addressing skepticism persuasively."
   },
   {
     id: "amb-q5",
-    question: "As a Campus Ambassador, how will you balance your academic coursework and semester exams with your weekly ambassador goals?",
+    question: "Walk us through how you would organize a 100+ student Tryvoke placement workshop or orientation on campus, including faculty/HOD approvals and digital outreach.",
     type: "theoretical",
     difficulty: "Medium",
-    expectedAnswerOrKeyPoints: "Time management discipline, advance scheduling, calendar blocking, proactive communication with team leads."
+    expectedAnswerOrKeyPoints: "End-to-end execution: HOD/placement cell pitch, venue & schedule, WhatsApp/Instagram promotion, live demo session, tracking sign-ups."
+  },
+  {
+    id: "amb-q6",
+    question: "As a Campus Ambassador, how will you balance your semester exams and coursework with your weekly Tryvoke promotion targets?",
+    type: "theoretical",
+    difficulty: "Easy",
+    expectedAnswerOrKeyPoints: "Structured calendar planning, batching social content ahead of exams, consistent weekly follow-through."
   }
 ];
 
@@ -170,7 +177,8 @@ export const ScheduleInterviewModal = ({
       setInstructions("Evaluate student influence, leadership, communication skills, event management, and campus outreach capability.");
       setAvailableQuestions(AMBASSADOR_PRESET_QUESTIONS);
       setSelectedQuestionIds(AMBASSADOR_PRESET_QUESTIONS.map(q => q.id));
-      setTheoreticalQuota(5);
+      setNewQuestionType("theoretical");
+      setTheoreticalQuota(AMBASSADOR_PRESET_QUESTIONS.length);
       setCodingQuota(0);
     } else {
       setTitle("Campus Placement Mock Drive 2025");
@@ -1009,20 +1017,22 @@ export const ScheduleInterviewModal = ({
                             }`}
                           >
                             <BookOpen className="w-3 h-3" />
-                            Theoretical
+                            {driveTrack === "ambassador" ? "Non-Technical / Conversational" : "Theoretical"}
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setNewQuestionType("coding")}
-                            className={`px-2.5 py-1 rounded-md text-xs flex items-center gap-1 transition-all ${
-                              newQuestionType === "coding"
-                                ? "bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 font-semibold border border-indigo-500/40"
-                                : "text-muted-foreground hover:text-foreground"
-                            }`}
-                          >
-                            <Code2 className="w-3 h-3" />
-                            Coding
-                          </button>
+                          {driveTrack !== "ambassador" && (
+                            <button
+                              type="button"
+                              onClick={() => setNewQuestionType("coding")}
+                              className={`px-2.5 py-1 rounded-md text-xs flex items-center gap-1 transition-all ${
+                                newQuestionType === "coding"
+                                  ? "bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 font-semibold border border-indigo-500/40"
+                                  : "text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              <Code2 className="w-3 h-3" />
+                              Coding
+                            </button>
+                          )}
                         </div>
 
                         {/* Difficulty Selector */}
@@ -1180,32 +1190,34 @@ export const ScheduleInterviewModal = ({
                 </p>
               </div>
 
-              <div className="space-y-1.5 bg-card p-3.5 rounded-xl border border-indigo-500/30">
-                <div className="flex items-center justify-between">
-                  <Label className="text-xs text-foreground font-semibold flex items-center gap-1.5">
-                    <Code2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                    Coding Questions per Student
-                  </Label>
-                  <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-mono font-medium">
-                    ({selectedCodingCount} available in pool)
-                  </span>
+              {driveTrack !== "ambassador" && (
+                <div className="space-y-1.5 bg-card p-3.5 rounded-xl border border-indigo-500/30">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs text-foreground font-semibold flex items-center gap-1.5">
+                      <Code2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                      Coding Questions per Student
+                    </Label>
+                    <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-mono font-medium">
+                      ({selectedCodingCount} available in pool)
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type="number"
+                      min="0"
+                      max={selectedCodingCount || 100}
+                      value={codingQuota}
+                      onChange={e => setCodingQuota(Math.max(0, Number(e.target.value)))}
+                      className="bg-background border-border text-foreground font-bold h-9 text-xs"
+                      required
+                    />
+                    <span className="text-xs text-muted-foreground shrink-0 font-medium">questions</span>
+                  </div>
+                  <p className="text-[10px] text-muted-foreground">
+                    AI randomly draws {codingQuota} live coding challenge{codingQuota !== 1 ? "s" : ""} opening the code editor.
+                  </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Input
-                    type="number"
-                    min="0"
-                    max={selectedCodingCount || 100}
-                    value={codingQuota}
-                    onChange={e => setCodingQuota(Math.max(0, Number(e.target.value)))}
-                    className="bg-background border-border text-foreground font-bold h-9 text-xs"
-                    required
-                  />
-                  <span className="text-xs text-muted-foreground shrink-0 font-medium">questions</span>
-                </div>
-                <p className="text-[10px] text-muted-foreground">
-                  AI randomly draws {codingQuota} live coding challenge{codingQuota !== 1 ? "s" : ""} opening the code editor.
-                </p>
-              </div>
+              )}
             </div>
           </div>
 

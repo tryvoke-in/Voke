@@ -1525,6 +1525,27 @@ const CollegeAdminDashboard = () => {
                 </div>
               )}
 
+              {/* Recorded Candidate Interview Video (Stored in Supabase Storage) */}
+              {selectedCandidateForReport.candidate.videoUrl && (
+                <div className="p-3.5 rounded-xl bg-muted/40 dark:bg-muted/20 border border-border space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-foreground flex items-center gap-1.5">
+                      <Video className="w-4 h-4 text-blue-500" />
+                      Recorded Candidate Interview Video
+                    </span>
+                    <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
+                      Supabase Storage • Medium Compressed
+                    </span>
+                  </div>
+                  <video
+                    src={selectedCandidateForReport.candidate.videoUrl}
+                    controls
+                    playsInline
+                    className="w-full rounded-lg border border-border bg-black aspect-video object-cover max-h-64"
+                  />
+                </div>
+              )}
+
               {/* Full AI Vision & Non-Verbal Telemetry Scorecard */}
               {selectedCandidateForReport.candidate.visionReport && (
                 <NonVerbalScorecard report={selectedCandidateForReport.candidate.visionReport} />
