@@ -2118,6 +2118,58 @@ export const collegeService = {
     return [...selectedTheory, ...selectedCoding];
   },
 
+  // Check whether a candidate has already completed/submitted this drive (cross-device via Supabase + local cache)
+  async hasCandidateCompletedDriveAsync(driveId: string, studentEmail: string): Promise<ScheduledDriveCandidate | null> {
+    if (!driveId || !studentEmail) return null;
+    const cleanEmail = studentEmail.toLowerCase().trim();
+    const lockKey = `voke_drive_attempt_lock_${driveId}_${cleanEmail}`;
+
+    // 1. Instant local lock check
+    try {
+      const localLock = localStorage.getItem(lockKey);
+      if (localLock) {
+        const parsed = JSON.parse(localLock) as ScheduledDriveCandidate;
+        if (parsed && (parsed.status === "Completed" || typeof parsed.score === "number")) {
+          return parsed;
+        }
+      }
+    } catch { }
+
+    // 2. Authoritative Supabase check (prevents retakes in incognito / other browsers / devices)
+    try {
+      const { data: candidateRows } = await supabase
+        .from('waitlist')
+        .select('*')
+        .eq('email', `${driveId}__${cleanEmail}@candidate.voke.internal`)
+        .eq('status', 'college_candidate_result')
+        .limit(1);
+
+      if (candidateRows && candidateRows.length > 0 && candidateRows[0].phone_number) {
+        const parsed = JSON.parse(candidateRows[0].phone_number) as ScheduledDriveCandidate;
+        if (parsed && (parsed.status === "Completed" || typeof parsed.score === "number")) {
+          try { localStorage.setItem(lockKey, JSON.stringify(parsed)); } catch { }
+          return parsed;
+        }
+      }
+    } catch (e) {
+      console.warn("hasCandidateCompletedDriveAsync Supabase candidate lookup error:", e);
+    }
+
+    // 3. Fallback check against drive record (Supabase + localStorage)
+    try {
+      const drive = await this.getDriveByIdAsync(driveId);
+      const match = drive?.candidates?.find(
+        c => c.studentEmail?.toLowerCase().trim() === cleanEmail && (c.status === "Completed" || typeof c.score === "number")
+      );
+      if (match) {
+        try { localStorage.setItem(lockKey, JSON.stringify(match)); } catch { }
+        return match;
+      }
+    } catch { }
+
+    return null;
+  },
+
   // Record a student's completed interview assessment result for a college placement drive
   recordStudentDriveResult(result: {
     driveId: string;
@@ -2162,6 +2214,10 @@ export const collegeService = {
       detailedScores: result.detailedScores,
       answers: result.answers
     };
+
+    try {
+      localStorage.setItem(`voke_drive_attempt_lock_${result.driveId}_${cleanEmail}`, JSON.stringify(candidateData));
+    } catch { }
 
     try {
       const stored = localStorage.getItem(STORAGE_KEYS.COLLEGE_DRIVES);

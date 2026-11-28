@@ -63,6 +63,8 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
     const activeUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
     const resumeTimerRef = useRef<NodeJS.Timeout | null>(null);
     const startListeningRef = useRef<() => Promise<void>>();
+    const preferMediaRecorderRef = useRef<boolean>(false);
+    const manualSubmitRef = useRef<boolean>(false);
 
     // Sync refs with state
     useEffect(() => {
@@ -311,54 +313,200 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         }
     };
 
-    const transcribeAudio = async (audioBlob: Blob): Promise<string> => {
+    const blobToBase64 = (blob: Blob): Promise<string> => {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onloadend = () => {
+                const res = reader.result as string;
+                const commaIdx = res.indexOf(',');
+                resolve(commaIdx >= 0 ? res.slice(commaIdx + 1) : res);
+            };
+            reader.onerror = reject;
+            reader.readAsDataURL(blob);
+        });
+    };
+
+    const blobToWavBase64 = async (blob: Blob): Promise<string | null> => {
         try {
-            console.log('DEBUG: Transcribing audio with Groq Whisper (English strictly enforced)...');
+            const arrayBuf = await blob.arrayBuffer();
+            const decodeCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+            const decoded = await decodeCtx.decodeAudioData(arrayBuf);
+            decodeCtx.close().catch(() => { });
 
-            const audioFile = new File([audioBlob], 'audio.webm', { type: 'audio/webm' });
+            const targetRate = 16000;
+            const length = Math.max(1, Math.ceil(decoded.duration * targetRate));
+            const offline = new OfflineAudioContext(1, length, targetRate);
+            const src = offline.createBufferSource();
+            src.buffer = decoded;
+            src.connect(offline.destination);
+            src.start(0);
+            const rendered = await offline.startRendering();
+            const pcm = rendered.getChannelData(0);
 
-            const session = await supabase.auth.getSession();
-            const token = session.data.session?.access_token;
-            if (!token) return '';
+            const wavBuffer = new ArrayBuffer(44 + pcm.length * 2);
+            const view = new DataView(wavBuffer);
+            const writeStr = (offset: number, str: string) => {
+                for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+            };
+            writeStr(0, 'RIFF');
+            view.setUint32(4, 36 + pcm.length * 2, true);
+            writeStr(8, 'WAVE');
+            writeStr(12, 'fmt ');
+            view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true);
+            view.setUint16(22, 1, true);
+            view.setUint32(24, targetRate, true);
+            view.setUint32(28, targetRate * 2, true);
+            view.setUint16(32, 2, true);
+            view.setUint16(34, 16, true);
+            writeStr(36, 'data');
+            view.setUint32(40, pcm.length * 2, true);
 
-            const formData = new FormData();
-            formData.append('file', audioFile);
-            formData.append('model', 'whisper-large-v3-turbo');
-            formData.append('language', 'en');
-            formData.append('prompt', 'Professional interview speech strictly in English.');
-            formData.append('temperature', '0');
-            formData.append('response_format', 'verbose_json');
+            let offset = 44;
+            for (let i = 0; i < pcm.length; i++) {
+                const s = Math.max(-1, Math.min(1, pcm[i]));
+                view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+                offset += 2;
+            }
 
-            const res = await fetch(`${SUPABASE_URL}/functions/v1/groq-proxy`, {
-                method: "POST",
-                headers: { "Authorization": `Bearer ${token}` },
-                body: formData
-            });
+            const bytes = new Uint8Array(wavBuffer);
+            let binary = '';
+            const chunkSize = 0x8000;
+            for (let i = 0; i < bytes.length; i += chunkSize) {
+                binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+            }
+            return btoa(binary);
+        } catch (err) {
+            console.warn('[useGroqVoice] WAV conversion skipped:', err);
+            return null;
+        }
+    };
 
-            if (!res.ok) {
-                console.warn(`Groq Proxy Whisper failed (HTTP ${res.status}), trying direct API...`);
-                const directApiKey = import.meta.env.VITE_GROQ_API_KEY;
-                if (directApiKey) {
+    const transcribeAudio = async (audioBlob: Blob): Promise<string> => {
+        const cleanTranscript = (raw: string): string => {
+            const trimmed = (raw || '').trim();
+            if (!trimmed || trimmed === '[SILENCE]' || trimmed === '[NO_SPEECH]' || /^\[.*\]$/.test(trimmed)) {
+                return '';
+            }
+            return trimmed;
+        };
+
+        try {
+            console.log('DEBUG: Transcribing captured candidate audio...', audioBlob.size, 'bytes');
+
+            // Engine 1: Direct Groq Whisper if VITE_GROQ_API_KEY is configured
+            const directGroqKey = import.meta.env.VITE_GROQ_API_KEY;
+            if (directGroqKey) {
+                try {
+                    const audioFile = new File([audioBlob], 'audio.webm', { type: audioBlob.type || 'audio/webm' });
+                    const formData = new FormData();
+                    formData.append('file', audioFile);
+                    formData.append('model', 'whisper-large-v3-turbo');
+                    formData.append('language', 'en');
+                    formData.append('prompt', 'Professional interview speech strictly in English.');
+                    formData.append('temperature', '0');
+
                     const directRes = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
                         method: 'POST',
-                        headers: { 'Authorization': `Bearer ${directApiKey}` },
+                        headers: { 'Authorization': `Bearer ${directGroqKey}` },
                         body: formData
                     });
                     if (directRes.ok) {
                         const directData = await directRes.json();
-                        return directData.text || '';
+                        const text = cleanTranscript(directData.text || '');
+                        if (text) return text;
                     }
+                } catch (groqErr) {
+                    console.warn('[useGroqVoice] Direct Groq Whisper note:', groqErr);
                 }
-                return '';
             }
 
-            const data = await res.json();
-            const text = data.text || '';
-            console.log('DEBUG: Raw Transcription:', text);
-            return text;
+            // Engine 2: Direct Gemini audio transcription if frontend key is configured
+            const directGeminiKey = import.meta.env.VITE_PRO_INTERVIEW_GEMINI_KEY || import.meta.env.VITE_GEMINI_API_KEY;
+            if (directGeminiKey && directGeminiKey.startsWith('AQ.')) {
+                const rawBase64 = await blobToBase64(audioBlob);
+                for (const model of ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-flash-latest']) {
+                    try {
+                        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${directGeminiKey}`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                contents: [{
+                                    role: 'user',
+                                    parts: [
+                                        { text: 'Transcribe the exact spoken words from this candidate audio in plain English text only. Do not add commentary or timestamps. If there is only silence or background noise, return [SILENCE].' },
+                                        { inline_data: { mime_type: audioBlob.type || 'audio/webm', data: rawBase64 } }
+                                    ]
+                                }],
+                                generationConfig: { temperature: 0, maxOutputTokens: 300, thinkingConfig: { thinkingBudget: 0 } }
+                            })
+                        });
+                        if (res.ok) {
+                            const json = await res.json();
+                            const text = cleanTranscript(json.candidates?.[0]?.content?.parts?.[0]?.text || '');
+                            console.log(`DEBUG: Gemini (${model}) STT result:`, text);
+                            if (text) return text;
+                            break;
+                        }
+                    } catch (gemErr) {
+                        console.warn(`[useGroqVoice] Gemini (${model}) STT note:`, gemErr);
+                    }
+                }
+            }
 
+            // Engine 3: Supabase groq-proxy JSON chat completions endpoint with OpenAI-compatible WAV input_audio
+            const session = await supabase.auth.getSession();
+            const token = session.data.session?.access_token;
+            if (token) {
+                const wavBase64 = await blobToWavBase64(audioBlob);
+                if (wavBase64) {
+                    for (const model of ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-flash-latest']) {
+                        try {
+                            const proxyRes = await fetch(`${SUPABASE_URL}/functions/v1/groq-proxy`, {
+                                method: 'POST',
+                                headers: {
+                                    'Authorization': `Bearer ${token}`,
+                                    'Content-Type': 'application/json'
+                                },
+                                body: JSON.stringify({
+                                    model,
+                                    temperature: 0,
+                                    max_tokens: 300,
+                                    messages: [{
+                                        role: 'user',
+                                        content: [
+                                            {
+                                                type: 'text',
+                                                text: 'Transcribe the exact spoken English words from this candidate audio verbatim. Output ONLY the spoken words. If there is only silence or background noise, output [SILENCE].'
+                                            },
+                                            {
+                                                type: 'input_audio',
+                                                input_audio: {
+                                                    data: wavBase64,
+                                                    format: 'wav'
+                                                }
+                                            }
+                                        ]
+                                    }]
+                                })
+                            });
+                            if (proxyRes.ok) {
+                                const proxyData = await proxyRes.json();
+                                const text = cleanTranscript(proxyData?.choices?.[0]?.message?.content || '');
+                                console.log(`DEBUG: Proxy (${model}) STT result:`, text);
+                                if (text) return text;
+                                break;
+                            }
+                        } catch (proxyErr) {
+                            console.warn(`[useGroqVoice] Proxy (${model}) STT note:`, proxyErr);
+                        }
+                    }
+                }
+            }
+
+            return '';
         } catch (error) {
-            console.error('DEBUG: Whisper transcription error:', error);
+            console.error('DEBUG: Audio transcription error:', error);
             return '';
         }
     };
@@ -436,14 +584,24 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         } else if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
             try {
                 console.log('[useGroqVoice] Manual submit: stopping mediaRecorder.');
+                manualSubmitRef.current = true;
                 mediaRecorderRef.current.stop();
             } catch (e) { }
         }
     }, []);
 
     const startMediaRecorderListening = async () => {
+        if (isListeningRef.current || isAiSpeakingRef.current || isSilentModeRef.current) return;
+        if (statusRef.current !== LiveStatus.CONNECTED) return;
+
         try {
-            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            const stream = await navigator.mediaDevices.getUserMedia({
+                audio: {
+                    echoCancellation: true,
+                    noiseSuppression: true,
+                    autoGainControl: true
+                }
+            });
             streamRef.current = stream;
 
             const audioContext = new AudioContext();
@@ -460,18 +618,25 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
             const bufferLength = analyser.frequencyBinCount;
             const dataArray = new Uint8Array(bufferLength);
 
-            const mediaRecorder = new MediaRecorder(stream, {
-                mimeType: 'audio/webm'
-            });
+            const preferredMime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+                ? 'audio/webm;codecs=opus'
+                : MediaRecorder.isTypeSupported('audio/webm')
+                    ? 'audio/webm'
+                    : '';
+            const mediaRecorder = preferredMime
+                ? new MediaRecorder(stream, { mimeType: preferredMime })
+                : new MediaRecorder(stream);
 
             audioChunksRef.current = [];
             isListeningRef.current = true;
+            manualSubmitRef.current = false;
 
             let speechStarted = false;
             let lastSpeechTime = Date.now();
             let silenceTimer: any = null;
             const startTime = Date.now();
-            let ambientFloor = 8;
+            let ambientFloor = 4;
+            let peakVoiceVolume = 0;
 
             const detectSilence = () => {
                 if (!isListeningRef.current || isSilentModeRef.current) return;
@@ -479,21 +644,23 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                 analyser.getByteFrequencyData(dataArray);
 
                 let voiceBandSum = 0;
-                const minBin = 3;
-                const maxBin = Math.min(28, bufferLength);
+                const minBin = 2;
+                const maxBin = Math.min(36, bufferLength);
                 for (let i = minBin; i < maxBin; i++) {
                     voiceBandSum += dataArray[i];
                 }
                 const voiceVolume = voiceBandSum / (maxBin - minBin);
+                peakVoiceVolume = Math.max(peakVoiceVolume, voiceVolume);
 
-                setVolume(voiceVolume / 100);
+                setVolume(Math.min(1, voiceVolume / 55));
 
                 const elapsed = Date.now() - startTime;
-                if (elapsed < 250) {
-                    ambientFloor = Math.max(ambientFloor, voiceVolume);
+                if (elapsed < 300) {
+                    ambientFloor = Math.min(12, Math.max(4, ambientFloor * 0.7 + voiceVolume * 0.3));
                 }
 
-                const speechThreshold = Math.max(18, ambientFloor + 10);
+                // High-sensitivity threshold so even quiet / tiny voices trigger reliably
+                const speechThreshold = Math.max(7.5, ambientFloor + 4);
 
                 if (voiceVolume > speechThreshold) {
                     if (!speechStarted) {
@@ -503,14 +670,15 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                     lastSpeechTime = Date.now();
                 } else if (speechStarted) {
                     const elapsedSilence = Date.now() - lastSpeechTime;
-                    if (elapsedSilence > 500) {
+                    // Allow natural 1.8s pauses inside answers before submitting
+                    if (elapsedSilence > 1800) {
                         if (mediaRecorder.state === 'recording') {
                             mediaRecorder.stop();
                         }
                         return;
                     }
                 } else {
-                    if (elapsed > 4000) {
+                    if (elapsed > 8000) {
                         if (mediaRecorder.state === 'recording') {
                             mediaRecorder.stop();
                         }
@@ -522,6 +690,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
             };
 
             mediaRecorder.onstart = () => {
+                console.log('[useGroqVoice] MediaRecorder fallback mic listening active...');
                 audioChunksRef.current = [];
                 detectSilence();
             };
@@ -542,38 +711,41 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                     audioContext.close().catch(e => console.warn('AudioContext close error:', e));
                 }
                 stream.getTracks().forEach(track => track.stop());
+                if (streamRef.current === stream) {
+                    streamRef.current = null;
+                }
 
-                if (isSilentModeRef.current) return;
+                if (isSilentModeRef.current || statusRef.current !== LiveStatus.CONNECTED) return;
 
                 const totalSize = audioChunksRef.current.reduce((acc, chunk) => acc + chunk.size, 0);
-                const hasSignificantAudio = totalSize > 2500;
+                const wasManual = manualSubmitRef.current;
+                manualSubmitRef.current = false;
+                const hadAudibleVoice = speechStarted || peakVoiceVolume > ambientFloor + 3.5;
 
-                if ((speechStarted || hasSignificantAudio) && audioChunksRef.current.length > 0) {
-                    const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+                if ((hadAudibleVoice || (wasManual && totalSize > 1000)) && audioChunksRef.current.length > 0 && totalSize > 1200) {
+                    const audioBlob = new Blob(audioChunksRef.current, { type: preferredMime || 'audio/webm' });
                     const transcription = await transcribeAudio(audioBlob);
 
                     if (transcription && transcription.trim().length > 0) {
                         await handleUserMessage(transcription);
-                    } else {
-                        if (!isSilentModeRef.current && statusRef.current === LiveStatus.CONNECTED) {
-                            setTimeout(() => startListening(), 250);
-                        }
+                    } else if (!isSilentModeRef.current && statusRef.current === LiveStatus.CONNECTED && !isAiSpeakingRef.current) {
+                        setTimeout(() => startListeningRef.current?.(), 250);
                     }
                 } else {
-                    if (!isSilentModeRef.current && statusRef.current === LiveStatus.CONNECTED) {
-                        startListening();
+                    if (!isSilentModeRef.current && statusRef.current === LiveStatus.CONNECTED && !isAiSpeakingRef.current) {
+                        setTimeout(() => startListeningRef.current?.(), 200);
                     }
                 }
             };
 
             mediaRecorderRef.current = mediaRecorder;
-            mediaRecorder.start();
+            mediaRecorder.start(250);
 
             setTimeout(() => {
                 if (mediaRecorder.state === 'recording') {
                     mediaRecorder.stop();
                 }
-            }, 25000);
+            }, 30000);
 
         } catch (error) {
             console.error('[useGroqVoice] MediaRecorder error:', error);
@@ -591,6 +763,12 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         if (isListeningRef.current || isAiSpeakingRef.current) return;
         if (statusRef.current !== LiveStatus.CONNECTED) return;
 
+        // If Web Speech API failed previously (e.g. Brave shield / 'network' error), go straight to MediaRecorder + AI STT
+        if (preferMediaRecorderRef.current) {
+            await startMediaRecorderListening();
+            return;
+        }
+
         const SpeechRecognition = typeof window !== 'undefined' ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition) : null;
 
         if (SpeechRecognition) {
@@ -598,12 +776,13 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                 const recognition = new SpeechRecognition();
                 recognitionRef.current = recognition;
                 recognition.lang = 'en-US';
-                recognition.continuous = true; // Use continuous mode to prevent cutoffs
+                recognition.continuous = true;
                 recognition.interimResults = true;
                 recognition.maxAlternatives = 1;
 
                 let speechDetected = false;
                 let capturedTranscript = '';
+                let errorHandled = false;
                 let silenceTimer: NodeJS.Timeout | null = null;
 
                 const resetSilenceTimer = () => {
@@ -613,7 +792,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                             console.log('[useGroqVoice] Silence detected. Stopping recognition manually.');
                             try { recognitionRef.current.stop(); } catch (e) { }
                         }
-                    }, 2500); // Wait 2.5s after last word before auto-submitting
+                    }, 2500);
                 };
 
                 recognition.onstart = () => {
@@ -632,7 +811,6 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
 
                 recognition.onresult = (event: any) => {
                     let fullTranscript = '';
-                    // Loop from 0 to capture the ENTIRE sentence, not just the latest chunk
                     for (let i = 0; i < event.results.length; ++i) {
                         fullTranscript += event.results[i][0].transcript;
                     }
@@ -640,7 +818,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                         capturedTranscript = fullTranscript.trim();
                         setIsUserSpeaking(true);
                         setVolume(0.8);
-                        resetSilenceTimer(); // Reset timer every time a new word is recognized
+                        resetSilenceTimer();
                     }
                 };
 
@@ -648,7 +826,6 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                     console.log('[useGroqVoice] Native onspeechend: Candidate stopped talking temporarily.');
                     setIsUserSpeaking(false);
                     setVolume(0);
-                    // Do not stop instantly here; let the silenceTimer or continuous mode handle it
                 };
 
                 recognition.onend = async () => {
@@ -657,45 +834,60 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                     isListeningRef.current = false;
                     setIsUserSpeaking(false);
                     setVolume(0);
-                    recognitionRef.current = null;
+                    if (recognitionRef.current === recognition) {
+                        recognitionRef.current = null;
+                    }
+
+                    // If onerror already switched to MediaRecorder fallback, do NOT loop SpeechRecognition
+                    if (errorHandled || preferMediaRecorderRef.current) {
+                        return;
+                    }
 
                     if (capturedTranscript && capturedTranscript.trim().length > 0) {
                         await handleUserMessage(capturedTranscript.trim());
-                    } else if (speechDetected) {
-                        if (!isSilentModeRef.current && statusRef.current === LiveStatus.CONNECTED && !isAiSpeakingRef.current) {
-                            setTimeout(() => startListening(), 200);
-                        }
-                    } else {
-                        if (!isSilentModeRef.current && statusRef.current === LiveStatus.CONNECTED && !isAiSpeakingRef.current) {
-                            startListening();
-                        }
+                    } else if (!isSilentModeRef.current && statusRef.current === LiveStatus.CONNECTED && !isAiSpeakingRef.current) {
+                        setTimeout(() => startListeningRef.current?.(), speechDetected ? 200 : 150);
                     }
                 };
 
                 recognition.onerror = (event: any) => {
                     console.warn('[useGroqVoice] SpeechRecognition note:', event.error);
+                    if (silenceTimer) clearTimeout(silenceTimer);
                     isListeningRef.current = false;
                     setIsUserSpeaking(false);
                     setVolume(0);
-                    recognitionRef.current = null;
+                    if (recognitionRef.current === recognition) {
+                        recognitionRef.current = null;
+                    }
 
-                    if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-                        startMediaRecorderListening();
-                    } else {
+                    // Brave shields & offline/restricted networks emit 'network'; switch immediately to MediaRecorder STT!
+                    if (
+                        event.error === 'network' ||
+                        event.error === 'not-allowed' ||
+                        event.error === 'service-not-allowed' ||
+                        event.error === 'audio-capture' ||
+                        event.error === 'aborted'
+                    ) {
+                        errorHandled = true;
+                        preferMediaRecorderRef.current = true;
+                        console.warn(`[useGroqVoice] Switching to MediaRecorder + AI STT fallback due to SpeechRecognition error: ${event.error}`);
+                        try { recognition.abort(); } catch (e) { }
                         if (!isSilentModeRef.current && statusRef.current === LiveStatus.CONNECTED && !isAiSpeakingRef.current) {
-                            setTimeout(() => startListening(), 300);
+                            startMediaRecorderListening();
                         }
                     }
+                    // For 'no-speech', let recognition.onend handle clean single restart (no duplicate timer!)
                 };
 
                 recognition.start();
                 return;
             } catch (err) {
                 console.warn('[useGroqVoice] SpeechRecognition initialization error, falling back to MediaRecorder:', err);
+                preferMediaRecorderRef.current = true;
             }
         }
 
-        // Fallback to MediaRecorder + Whisper
+        // Fallback to MediaRecorder + AI STT
         await startMediaRecorderListening();
     };
 
@@ -730,6 +922,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         if (status === LiveStatus.CONNECTED) return;
 
         console.log('DEBUG: Connect called with options:', typeof context === 'string' ? 'string context' : context);
+        preferMediaRecorderRef.current = false;
         setStatus(LiveStatus.CONNECTING);
 
         let initialGreetingText = '';

@@ -17,7 +17,7 @@ import {
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "motion/react";
 import { 
-  collegeService, CollegeScheduledDrive, CollegeCustomQuestion, CandidateQuestionAnswer 
+  collegeService, CollegeScheduledDrive, CollegeCustomQuestion, CandidateQuestionAnswer, ScheduledDriveCandidate 
 } from "@/services/collegeService";
 import { useVoiceChat } from "@/hooks/useVoiceChat";
 import { executeCode } from "@/utils/codeExecutor";
@@ -70,7 +70,7 @@ export default function CollegeAssessmentSession() {
     getFinalVisionReport
   } = useInterviewVision({
     videoRef,
-    isActive: isCameraOn && !isCompleted && !loading,
+    isActive: isCameraOn && !isCompleted && !loading && !alreadyCompletedRecord,
     config: {
       enableReadingDetection: true,
       enablePostureAlerts: true,
@@ -81,7 +81,7 @@ export default function CollegeAssessmentSession() {
 
   // Browser Proctoring & Anti-Cheat Engine (Tab switch, window blur, DevTools, copy-paste)
   const { violationCount: antiCheatViolations, AntiCheatOverlay } = useAntiCheat({
-    isActive: !isCompleted && !loading,
+    isActive: !isCompleted && !loading && !alreadyCompletedRecord,
     onTerminate: () => {
       console.warn('[CollegeAssessment] Assessment terminated by AntiCheat (3 strikes exceeded)');
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -100,6 +100,7 @@ export default function CollegeAssessmentSession() {
 
   // Completed / Results State
   const [isCompleted, setIsCompleted] = useState(false);
+  const [alreadyCompletedRecord, setAlreadyCompletedRecord] = useState<ScheduledDriveCandidate | null>(null);
   const [finalScore, setFinalScore] = useState(0);
   const [isPassed, setIsPassed] = useState(false);
   const [sessionStartTime] = useState<number>(Date.now());
@@ -159,7 +160,7 @@ export default function CollegeAssessmentSession() {
 
   // Timer countdown
   useEffect(() => {
-    if (isCompleted || !drive) return;
+    if (isCompleted || !drive || alreadyCompletedRecord) return;
     const timer = setInterval(() => {
       setTimeLeftSeconds(prev => {
         if (prev <= 1) {
@@ -182,10 +183,10 @@ export default function CollegeAssessmentSession() {
       setStudentEmail(email);
       setStudentName(name);
 
-      // 2. Fetch target drive (async from local /api/college-drives bridge)
+      // 2. Fetch target drive (check local, Supabase, and /api/college-drives)
       let targetDrive: CollegeScheduledDrive | undefined;
       if (driveId) {
-        targetDrive = collegeService.getDriveById(driveId);
+        targetDrive = collegeService.getDriveById(driveId) || await collegeService.getDriveByIdAsync(driveId);
       }
 
       if (!targetDrive) {
@@ -196,6 +197,12 @@ export default function CollegeAssessmentSession() {
       if (targetDrive) {
         setDrive(targetDrive);
         setTimeLeftSeconds((targetDrive.durationMinutes || 45) * 60);
+
+        // Single-attempt enforcement: block retakes if this candidate already submitted
+        const completed = await collegeService.hasCandidateCompletedDriveAsync(targetDrive.id, email);
+        if (completed) {
+          setAlreadyCompletedRecord(completed);
+        }
       } else {
         toast.error("Assessment drive not found.");
         navigate("/dashboard");
@@ -506,6 +513,48 @@ export default function CollegeAssessmentSession() {
       <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4 text-foreground">
         <Loader2 className="w-8 h-8 animate-spin text-blue-400 mb-3" />
         <p className="text-sm text-gray-300 font-medium">Initializing Pro Voice & Video AI Assessment Studio...</p>
+      </div>
+    );
+  }
+
+  if (alreadyCompletedRecord) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-4 text-foreground">
+        <Card className="max-w-lg w-full border-border bg-card shadow-2xl rounded-3xl">
+          <CardContent className="p-8 text-center space-y-5">
+            <div className="w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mx-auto text-emerald-500">
+              <CheckCircle2 className="w-8 h-8" />
+            </div>
+            <div className="space-y-2">
+              <Badge className="bg-amber-500/15 text-amber-500 border-amber-500/30 text-xs px-3 py-1">
+                Single Attempt Only
+              </Badge>
+              <h2 className="text-2xl font-bold text-foreground">Assessment Already Submitted</h2>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                You have already completed <span className="font-semibold text-foreground">{drive?.title || "this assessment"}</span>
+                {alreadyCompletedRecord.studentEmail ? ` (${alreadyCompletedRecord.studentEmail})` : ""}.
+                Re-attempts from the same assessment link are not allowed.
+              </p>
+            </div>
+            {typeof alreadyCompletedRecord.score === "number" && (
+              <div className="bg-muted/50 border border-border rounded-2xl p-4 flex items-center justify-around text-sm">
+                <div>
+                  <div className="text-xs text-muted-foreground">Recorded Score</div>
+                  <div className="text-xl font-bold text-foreground">{alreadyCompletedRecord.score}%</div>
+                </div>
+                <div className="h-8 w-px bg-border" />
+                <div>
+                  <div className="text-xs text-muted-foreground">Status</div>
+                  <div className="text-sm font-bold text-emerald-500">Submitted</div>
+                </div>
+              </div>
+            )}
+            <Button onClick={() => navigate("/dashboard")} className="w-full rounded-xl h-11 font-semibold">
+              <ArrowLeft className="w-4 h-4 mr-2" />
+              Return to Dashboard
+            </Button>
+          </CardContent>
+        </Card>
       </div>
     );
   }

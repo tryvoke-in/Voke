@@ -25,7 +25,7 @@ import { InterviewGate } from "@/components/InterviewGate";
 import { FeedbackFormDialog } from "@/components/FeedbackFormDialog";
 import { loadUserProfileContext } from "@/utils/profileContext";
 import { useTokenCounter } from "@/contexts/TokenContext";
-import { collegeService, CollegeScheduledDrive } from "@/services/collegeService";
+import { collegeService, CollegeScheduledDrive, ScheduledDriveCandidate } from "@/services/collegeService";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -62,6 +62,8 @@ const VoiceAssistant: React.FC = () => {
   const [searchParams] = useSearchParams();
   const driveId = searchParams.get("driveId") || searchParams.get("drive") || "";
   const [collegeDrive, setCollegeDrive] = useState<CollegeScheduledDrive | null>(null);
+  const [alreadyCompletedRecord, setAlreadyCompletedRecord] = useState<ScheduledDriveCandidate | null>(null);
+  const [checkingAttemptLock, setCheckingAttemptLock] = useState<boolean>(!!driveId);
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [userEmail, setUserEmail] = useState<string>('');
 
@@ -453,15 +455,35 @@ const VoiceAssistant: React.FC = () => {
           setTargetCompany(drive.collegeName);
           setInterviewType("College Placement Assessment");
         }
+
+        // Single-attempt enforcement: block retakes if this candidate already completed this drive
+        if (user?.email) {
+          const completed = await collegeService.hasCandidateCompletedDriveAsync(driveId, user.email);
+          if (completed) {
+            setAlreadyCompletedRecord(completed);
+          }
+        }
       }
     } catch (error) {
       console.error('[VoiceAssistant] Error loading context:', error);
     } finally {
       setLoadingContext(false);
+      setCheckingAttemptLock(false);
     }
   };
 
   const handleStartConfiguredInterview = async () => {
+    // Re-verify single-attempt lock before starting (prevents dual-tab bypass)
+    const activeEmail = userEmail || currentUser?.email;
+    if (driveId && activeEmail) {
+      const completed = await collegeService.hasCandidateCompletedDriveAsync(driveId, activeEmail);
+      if (completed) {
+        setAlreadyCompletedRecord(completed);
+        toast.error("You have already completed this interview. Re-attempts are not allowed.");
+        return;
+      }
+    }
+
     isEndingRef.current = false;
     // Auto-start token tracking fresh every interview
     resetCounter();
@@ -983,16 +1005,18 @@ CRITICAL INTERVIEW GUIDELINES:
         <div className="flex items-center gap-2">
           {isConnected && (
             <>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => window.location.reload()}
-                className="rounded-xl text-xs font-semibold text-muted-foreground hover:text-foreground transition-all flex items-center gap-1.5 h-8.5 px-3"
-                title="Cancel Session & Start Over"
-              >
-                <X className="w-3.5 h-3.5" />
-                <span>Cancel</span>
-              </Button>
+              {!collegeDrive && !driveId && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => window.location.reload()}
+                  className="rounded-xl text-xs font-semibold text-muted-foreground hover:text-foreground transition-all flex items-center gap-1.5 h-8.5 px-3"
+                  title="Cancel Session & Start Over"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  <span>Cancel</span>
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"
@@ -1014,13 +1038,55 @@ CRITICAL INTERVIEW GUIDELINES:
       {/* Main Container Area */}
       <div className="z-10 flex-1 flex flex-col w-full relative">
 
-        {/* Credits Gate / Loading Screen */}
-        {creditsLoading && !driveId && !collegeDrive ? (
+        {/* Credits Gate / Loading / Single-Attempt Lock Screen */}
+        {(checkingAttemptLock || loadingContext || (creditsLoading && !driveId && !collegeDrive)) ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 gap-4">
             <div className="w-10 h-10 border-4 border-primary border-t-transparent rounded-full animate-spin" />
             <p className="text-sm text-muted-foreground font-medium animate-pulse">
               Preparing your interview room...
             </p>
+          </div>
+        ) : alreadyCompletedRecord ? (
+          <div className="flex-1 flex items-center justify-center p-4 md:p-8">
+            <div className="max-w-lg w-full bg-card border border-border rounded-3xl p-8 text-center shadow-xl space-y-5">
+              <div className="w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mx-auto text-emerald-500">
+                <CheckCircle2 className="w-8 h-8" />
+              </div>
+              <div className="space-y-2">
+                <Badge className="bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30 text-xs px-3 py-1">
+                  Single Attempt Only
+                </Badge>
+                <h2 className="text-2xl font-bold text-foreground">Interview Already Completed</h2>
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  You have already submitted this assessment for{" "}
+                  <span className="font-semibold text-foreground">{collegeDrive?.title || targetRole}</span>
+                  {alreadyCompletedRecord.studentEmail ? ` as ${alreadyCompletedRecord.studentEmail}` : ""}.
+                  Re-taking the interview from the same drive link is not permitted.
+                </p>
+              </div>
+              {typeof alreadyCompletedRecord.score === "number" && (
+                <div className="bg-muted/50 border border-border rounded-2xl p-4 flex items-center justify-around text-sm">
+                  <div>
+                    <div className="text-xs text-muted-foreground">Recorded Score</div>
+                    <div className="text-xl font-bold text-foreground">{alreadyCompletedRecord.score}%</div>
+                  </div>
+                  <div className="h-8 w-px bg-border" />
+                  <div>
+                    <div className="text-xs text-muted-foreground">Status</div>
+                    <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400">
+                      Submitted
+                    </div>
+                  </div>
+                </div>
+              )}
+              <Button
+                onClick={() => navigate("/dashboard")}
+                className="w-full rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 font-semibold h-11"
+              >
+                <ArrowLeft className="w-4 h-4 mr-2" />
+                Return to Dashboard
+              </Button>
+            </div>
           </div>
         ) : !canTakeInterview && !isSaving && !collegeDrive && !driveId ? (
           <div className="flex-1 flex items-center justify-center p-4 md:p-8">
