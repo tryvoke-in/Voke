@@ -17,7 +17,7 @@ import {
   Search, Award, Sparkles, LogOut, CheckCircle2, Clock, AlertCircle,
   ChevronRight, ExternalLink, Bot, Video, Code, Layers, Mail, Phone,
   TrendingUp, BarChart3, ShieldCheck, Filter, ArrowUpRight, Trophy, RefreshCw, UserPlus,
-  Copy, Link, Play, BookOpen, Check, X, FileText, User, Trash2
+  Copy, Link, Play, BookOpen, Check, X, FileText, User, Trash2, Edit3
 } from "lucide-react";
 import {
   College, CollegeStudent, CollegeScheduledDrive, CollegeAnalytics,
@@ -76,6 +76,8 @@ const CollegeAdminDashboard = () => {
   // Modals
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [preSelectedEmailsForSchedule, setPreSelectedEmailsForSchedule] = useState<string[]>([]);
+  const [editingDrive, setEditingDrive] = useState<CollegeScheduledDrive | null>(null);
+  const [driveToDelete, setDriveToDelete] = useState<CollegeScheduledDrive | null>(null);
 
   const [selectedStudentForReport, setSelectedStudentForReport] = useState<CollegeStudent | null>(null);
   const [studentReportData, setStudentReportData] = useState<StudentDetailedAssessmentReport | null>(null);
@@ -213,7 +215,7 @@ const CollegeAdminDashboard = () => {
 
     try {
       const studentList = await collegeService.getCollegeStudents(activeCollege.id);
-      const drivesList = collegeService.getCollegeDrives(activeCollege.id);
+      const drivesList = await collegeService.getCollegeDrivesAsync(activeCollege.id);
       const analyticsData = await collegeService.getCollegeAnalytics(activeCollege.id);
 
       setStudents(studentList);
@@ -985,6 +987,7 @@ const CollegeAdminDashboard = () => {
               </div>
               <Button
                 onClick={() => {
+                  setEditingDrive(null);
                   setPreSelectedEmailsForSchedule([]);
                   setScheduleModalOpen(true);
                 }}
@@ -1032,6 +1035,46 @@ const CollegeAdminDashboard = () => {
                             <BookOpen className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                             <span>{drive.customQuestions?.length || 0} Questions Selected</span>
                           </p>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                          {drive.interviewUrl && (
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              title="Copy Direct Interview Link"
+                              onClick={() => {
+                                navigator.clipboard.writeText(drive.interviewUrl!);
+                                toast.success("Interview link copied!");
+                              }}
+                              className="h-8 w-8 text-muted-foreground hover:text-blue-500 hover:bg-blue-500/10"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            title="Edit Drive & Questions"
+                            onClick={() => {
+                              setEditingDrive(drive);
+                              setScheduleModalOpen(true);
+                            }}
+                            className="h-8 w-8 text-muted-foreground hover:text-foreground hover:bg-muted"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            title="Delete Drive"
+                            onClick={() => setDriveToDelete(drive)}
+                            className="h-8 w-8 text-rose-500 hover:text-rose-400 hover:bg-rose-500/10"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
                         </div>
                       </div>
 
@@ -1436,12 +1479,50 @@ const CollegeAdminDashboard = () => {
       {/* Schedule Interview Modal */}
       <ScheduleInterviewModal
         isOpen={scheduleModalOpen}
-        onClose={() => setScheduleModalOpen(false)}
+        onClose={() => {
+          setScheduleModalOpen(false);
+          setEditingDrive(null);
+        }}
         college={college}
         students={students}
         preSelectedStudentEmails={preSelectedEmailsForSchedule}
+        existingDrive={editingDrive || undefined}
         onDriveCreated={() => loadCollegeData(false)}
       />
+
+      {/* Delete Drive Confirmation Dialog */}
+      <Dialog open={!!driveToDelete} onOpenChange={(open) => !open && setDriveToDelete(null)}>
+        <DialogContent className="sm:max-w-[425px] bg-card border-border text-foreground">
+          <DialogHeader>
+            <DialogTitle className="text-rose-600 dark:text-rose-400 flex items-center gap-2">
+              <Trash2 className="w-5 h-5" />
+              Delete Interview Drive
+            </DialogTitle>
+            <DialogDescription className="text-muted-foreground pt-2">
+              Are you sure you want to delete <strong>{driveToDelete?.title}</strong>? This permanently removes the drive from Supabase and your college portal.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 pt-2">
+            <Button variant="outline" onClick={() => setDriveToDelete(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                if (driveToDelete) {
+                  collegeService.deleteCollegeDrive(driveToDelete.id);
+                  setDrives((prev) => prev.filter((d) => d.id !== driveToDelete.id));
+                  toast.success(`Deleted "${driveToDelete.title}"`);
+                  setDriveToDelete(null);
+                  loadCollegeData(false);
+                }
+              }}
+            >
+              Delete Drive
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
 
       {/* Candidate AI Evaluation Report Modal */}
