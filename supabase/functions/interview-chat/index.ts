@@ -46,15 +46,30 @@ CRITICAL MANDATES:
     geminiContents.unshift({ role: 'user', parts: [{ text: 'Hello! I am ready to start the interview session.' }] });
   }
 
+  const isAmbassadorNonTech =
+    interviewType === "ambassador" ||
+    interviewType === "campus_ambassador" ||
+    (typeof systemPrompt === "string" && (
+      systemPrompt.toLowerCase().includes("ambassador") ||
+      systemPrompt.toLowerCase().includes("campus growth")
+    ));
+
   // Only enter strict live coding mandate if specifically designated as a coding assessment round
-  const isCodingRound = (
+  const isCodingRound = !isAmbassadorNonTech && (
     interviewType === "coding" ||
     interviewType === "round3" ||
     (typeof systemPrompt === 'string' && systemPrompt.includes('[START_CODING]') && !systemPrompt.includes('MANDATORY QUESTION PROGRESSION'))
   ) && interviewType !== "pro_interview" && interviewType !== "behavioral";
 
   let turnDirective = "";
-  if (isCodingRound) {
+  if (isAmbassadorNonTech) {
+    turnDirective = `CRITICAL CAMPUS AMBASSADOR CONVERSATIONAL MANDATE:
+You are a warm, sharp human Campus Ambassador Lead conducting a natural 1-on-1 voice interview (NOT a robotic survey).
+1. React briefly and genuinely to what the candidate just said before asking your next question.
+2. Follow the ORDERED QUESTION PLAN strictly in exact numeric sequence (#1 -> #2 -> #3...), allowing 1 natural follow-up probe if an answer is vague or untested.
+3. STRICTLY NON-TECHNICAL: NEVER ask coding, algorithms, memory/OS, or CS engineering questions.
+4. Keep replies natural & conversational (1-3 short sentences, under 45 words).`;
+  } else if (isCodingRound) {
     turnDirective = `CRITICAL ROUND 3 TECHNICAL CODING MANDATE:
 You are a Principal Software Engineer conducting a FAANG-tier Live Technical Assessment.
 1. START QUESTION: Ask ONLY for the candidate's algorithmic approach to solve the problem on screen.

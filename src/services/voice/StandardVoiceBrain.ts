@@ -25,18 +25,25 @@ export class StandardVoiceBrain implements IVoiceBrain {
 
         const userTurnCount = fullMessages.filter((m: any) => m.role === 'user').length;
         const targetMatch = sysPrompt.match(/\[TARGET_QUESTIONS:(\d+)\]/);
-        const targetQuestionCount = targetMatch ? Math.max(4, Math.min(12, parseInt(targetMatch[1], 10))) : 6;
+        const targetQuestionCount = targetMatch ? Math.max(1, Math.min(15, parseInt(targetMatch[1], 10))) : 6;
+        const maxTurnsWithFollowUps = targetQuestionCount + 3;
 
         let timeDirective = "";
         if (isAmbassadorOrNonTech) {
-            if (userTurnCount >= targetQuestionCount || elapsedMinutes >= 12) {
-                timeDirective = "\n\n[SYSTEM NOTE: ALL configured Campus Ambassador questions have now been covered. Do NOT ask any more questions. Thank the candidate warmly for their time and responses, say a polite goodbye, and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' (if genuine, persuasive & practical Tryvoke promotion) or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' (if vague/unresponsive) at the very end so the interview submits automatically.]";
-            } else if (userTurnCount === 1) {
-                timeDirective = "\n\n[SYSTEM NOTE: FIRST CHECK ON TRYVOKE KNOWLEDGE. Look at what the candidate just said about Tryvoke. If they do NOT know what Tryvoke is or gave an incorrect/vague answer, briefly explain in ONE crisp sentence: 'Tryvoke is an AI-powered mock interview and campus placement readiness platform that gives students realistic voice and video interview practice with instant evaluation.' Then IMMEDIATELY ask how they would pitch and promote Tryvoke on their campus! If they already explained Tryvoke well, ask specifically how they will promote Tryvoke on campus to drive student usage.]";
-            } else if (userTurnCount >= Math.max(3, targetQuestionCount - 2)) {
-                timeDirective = `\n\n[SYSTEM NOTE: Progress ${userTurnCount}/${targetQuestionCount}. Focus on remaining configured questions (handling student excuses, organizing a 100+ student offline Tryvoke workshop, WhatsApp/Instagram promotion, and balancing exams). Check if they can clearly tell any student how to actually use Tryvoke. NEVER ask coding/DSA questions.]`;
+            if (userTurnCount >= maxTurnsWithFollowUps || elapsedMinutes >= 14) {
+                timeDirective = `\n\n[SYSTEM NOTE: All topics & follow-ups are complete. End the interview warmly right now: thank the candidate genuinely for their time and thoughts, wish them well, and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' (if genuine, persuasive & practical Tryvoke/Voke promotion) or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' (if weak/unresponsive) at the very end.]`;
+            } else if (userTurnCount >= targetQuestionCount) {
+                timeDirective = `\n\n[SYSTEM NOTE: Review the conversation above against the ORDERED QUESTION PLAN (${targetQuestionCount} questions total).
+- If ALL ${targetQuestionCount} numbered topics from the plan have now been meaningfully discussed, conclude warmly like a real human interviewer (no new question!) and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' at the very end.
+- If a numbered question from the plan has NOT been covered yet (because you asked earlier follow-up probes), briefly react to their last answer naturally and ask the next uncovered numbered question in exact sequence (#1 -> #2 -> #3...). NEVER ask coding or technical CS questions.]`;
             } else {
-                timeDirective = `\n\n[SYSTEM NOTE: Progress ${userTurnCount}/${targetQuestionCount}. Follow the Ordered Question Plan in the prompt. Verify carefully whether they are giving real, actionable ways to promote Tryvoke on campus and explaining clearly how any student can use Tryvoke. If their pitch was generic, probe once sharply before moving to the next question. NEVER ask coding or technical DSA questions.]`;
+                timeDirective = `\n\n[SYSTEM NOTE: Conduct this like a REAL, attentive human Campus Ambassador Lead — NOT a robotic survey bot.
+HOW TO RESPOND THIS TURN:
+1. Briefly react naturally to what the candidate actually just said (show you listened; don't say robotic lines like "Thank you. Next question:").
+2. FOLLOW-UP / REALITY CHECK: If their last answer was vague, generic (e.g. "I'll post on WhatsApp" without details), or you asked about Voke/Tryvoke and they seemed unsure:
+   - If they didn't know Voke/Tryvoke, casually explain in 1 natural sentence ("No problem at all — Voke is an AI mock interview platform where students practice realistic voice/video interviews and get instant feedback") and immediately probe how they'd pitch it!
+   - Otherwise, ask ONE sharp, natural follow-up question to test if they can really promote Voke or clearly explain how a student uses it — OR if their last answer was already strong and complete, smoothly bridge into the NEXT numbered question in exact sequence (#1 -> #2 -> #3...) from the ORDERED QUESTION PLAN.
+3. Keep response natural & spoken-friendly (1-3 short sentences, under 45 words). NEVER ask coding or technical engineering questions.]`;
             }
         } else {
             if (elapsedMinutes >= 20 && elapsedMinutes < 25) {
@@ -62,7 +69,11 @@ export class StandardVoiceBrain implements IVoiceBrain {
         const turnCount = previousAssistantQuestions.length;
 
         const antiRepetitionRule = previousAssistantQuestions.length > 0
-            ? `\n\nSTRICT NO-REPEAT RULE (DO NOT REPEAT PREVIOUS QUESTIONS):\nYou have already asked the candidate the following questions in this session:\n${previousAssistantQuestions.map((q, idx) => `${idx + 1}. "${q}"`).join('\n')}\nYOU MUST NEVER REPEAT, REPHRASE, OR ASK SIMILAR QUESTIONS TO ANY OF THE ABOVE. Ask a new, focused question that deepens the technical discussion based on their latest answer.`
+            ? `\n\nSTRICT NO-REPEAT RULE (DO NOT REPEAT PREVIOUS QUESTIONS):\nYou have already asked the candidate the following questions in this session:\n${previousAssistantQuestions.map((q, idx) => `${idx + 1}. "${q}"`).join('\n')}\n${
+                isAmbassadorOrNonTech
+                    ? 'NEVER repeat or rephrase a question already answered above. React naturally to their latest point, ask a sharp follow-up if their pitch/explanation lacked substance, or advance smoothly to the next uncovered question in exact sequence.'
+                    : 'YOU MUST NEVER REPEAT, REPHRASE, OR ASK SIMILAR QUESTIONS TO ANY OF THE ABOVE. Ask a new, focused question that deepens the technical discussion based on their latest answer.'
+              }`
             : '';
 
         // Gemini contents payload
@@ -90,7 +101,7 @@ export class StandardVoiceBrain implements IVoiceBrain {
             const edgePromise = supabase.functions.invoke('interview-chat', {
                 body: { 
                     messages: fullMessages,
-                    interviewType: 'pro_interview',
+                    interviewType: isAmbassadorOrNonTech ? 'ambassador' : 'pro_interview',
                     systemPrompt: finalSysPrompt
                 }
             });
@@ -139,10 +150,11 @@ export class StandardVoiceBrain implements IVoiceBrain {
                     console.log(`[StandardBrain] Local fallback with Dedicated Gemini (${model}, Turn ${turnCount + 1})...`);
 
                     const customMandate = isAmbassadorOrNonTech
-                        ? `\n\nCAMPUS AMBASSADOR INTERVIEW MANDATE:
-1. STRICT LENGTH: Maximum 1 to 2 short sentences (under 35 words total).
-2. ONE DIRECT QUESTION: Ask exactly ONE sharp, realistic question about campus reach, persuasion, event organization, or student leadership.
-3. STRICTLY NON-TECHNICAL: DO NOT ask coding, algorithms, or technical questions.`
+                        ? `\n\nCAMPUS AMBASSADOR REAL HUMAN INTERVIEW MANDATE:
+1. NATURAL INTERVIEWER VOICE: Speak warmly and naturally like a real human interviewer (react briefly to what they just said, never sound like a scripted survey bot).
+2. STRICT SEQUENCE + NATURAL PROBING: Progress through the ORDERED QUESTION PLAN in exact order (#1 -> #2 -> #3...). Probe once naturally if an answer is vague before advancing to the next numbered question.
+3. CONCISE SPOKEN STYLE: 1 to 3 short conversational sentences (under 45 words). End with ONE clear question (unless all topics are done and ending with [INTERVIEW_COMPLETE]).
+4. STRICTLY NON-TECHNICAL: DO NOT ask coding, algorithms, or CS engineering questions.`
                         : `\n\nSTRICT CRISP QUESTION MANDATE:
 1. STRICT LENGTH: Maximum 1 to 2 short sentences (under 35 words total).
 2. ONE DIRECT QUESTION: Ask exactly ONE sharp, focused technical question.

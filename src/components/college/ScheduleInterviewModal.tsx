@@ -10,7 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { 
   Calendar, Clock, Sparkles, Users, Award, Briefcase, Bot, Video, Code, Layers, 
   CheckCircle2, Plus, Trash2, BookOpen, ShieldCheck, FileText, UploadCloud, Check, HelpCircle, 
-  ChevronDown, ChevronUp, FileSpreadsheet, Download, Code2, Filter, Mail, RefreshCw, Search, Pencil
+  ChevronDown, ChevronUp, FileSpreadsheet, Download, Code2, Filter, Mail, RefreshCw, Search, Pencil, ArrowUp, ArrowDown
 } from "lucide-react";
 import { College, CollegeStudent, CollegeCustomQuestion, CollegeScheduledDrive, collegeService } from "@/services/collegeService";
 import { toast } from "sonner";
@@ -282,12 +282,8 @@ export const ScheduleInterviewModal = ({
       
       const basePool = isExistingAmbassador ? AMBASSADOR_PRESET_QUESTIONS : ALL_PRESET_QUESTIONS;
       if (existingDrive.customQuestions && existingDrive.customQuestions.length > 0) {
-        const extraQs = existingDrive.customQuestions.filter(dq => !basePool.some(pq => pq.id === dq.id));
-        const mergedPool = basePool.map(pq => {
-          const updated = existingDrive.customQuestions?.find(dq => dq.id === pq.id);
-          return updated || pq;
-        });
-        setAvailableQuestions([...extraQs, ...mergedPool]);
+        const remainingPresets = basePool.filter(pq => !existingDrive.customQuestions!.some(dq => dq.id === pq.id));
+        setAvailableQuestions([...existingDrive.customQuestions, ...remainingPresets]);
         setSelectedQuestionIds(existingDrive.customQuestions.map(q => q.id));
       } else {
         setAvailableQuestions(basePool);
@@ -537,6 +533,23 @@ export const ScheduleInterviewModal = ({
       setNewQuestionExpected("");
     }
     toast.success("Question removed from list.");
+  };
+
+  const handleMoveQuestion = (id: string, direction: "up" | "down", e: React.MouseEvent) => {
+    e.stopPropagation();
+    const visibleIdx = filteredQuestions.findIndex(q => q.id === id);
+    const targetVisibleIdx = direction === "up" ? visibleIdx - 1 : visibleIdx + 1;
+    if (visibleIdx < 0 || targetVisibleIdx < 0 || targetVisibleIdx >= filteredQuestions.length) return;
+
+    const targetId = filteredQuestions[targetVisibleIdx].id;
+    setAvailableQuestions(prev => {
+      const next = [...prev];
+      const idxA = next.findIndex(q => q.id === id);
+      const idxB = next.findIndex(q => q.id === targetId);
+      if (idxA < 0 || idxB < 0) return prev;
+      [next[idxA], next[idxB]] = [next[idxB], next[idxA]];
+      return next;
+    });
   };
 
   const handleParseBulkQuestions = () => {
@@ -1174,6 +1187,9 @@ export const ScheduleInterviewModal = ({
                     filteredQuestions.map((q, idx) => {
                       const isSelected = selectedQuestionIds.includes(q.id);
                       const isCoding = q.type === "coding";
+                      const activeSequenceNumber = isSelected
+                        ? availableQuestions.filter(aq => selectedQuestionIds.includes(aq.id)).findIndex(aq => aq.id === q.id) + 1
+                        : null;
 
                       return (
                         <div
@@ -1185,12 +1201,17 @@ export const ScheduleInterviewModal = ({
                               : "bg-muted/20 border-border/70 hover:bg-muted/40 text-muted-foreground"
                           }`}
                         >
-                          <div onClick={e => e.stopPropagation()} className="mt-0.5 shrink-0">
+                          <div onClick={e => e.stopPropagation()} className="mt-0.5 shrink-0 flex items-center gap-1.5">
                             <Checkbox
                               checked={isSelected}
                               onCheckedChange={() => toggleQuestionSelection(q.id)}
                               className="data-[state=checked]:bg-blue-600 data-[state=checked]:border-blue-600"
                             />
+                            {activeSequenceNumber !== null && (
+                              <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30">
+                                #{activeSequenceNumber}
+                              </span>
+                            )}
                           </div>
                           <div className="flex-1 min-w-0 space-y-1">
                             <div className="flex items-center gap-2 flex-wrap">
@@ -1227,8 +1248,30 @@ export const ScheduleInterviewModal = ({
                             )}
                           </div>
 
-                          {/* Edit / Remove Question Controls */}
-                          <div className="flex items-center gap-1 shrink-0" onClick={e => e.stopPropagation()}>
+                          {/* Reorder / Edit / Remove Question Controls */}
+                          <div className="flex items-center gap-0.5 shrink-0" onClick={e => e.stopPropagation()}>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              disabled={idx === 0}
+                              onClick={(e) => handleMoveQuestion(q.id, "up", e)}
+                              className="h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-30"
+                              title="Move Up in Sequence"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              disabled={idx === filteredQuestions.length - 1}
+                              onClick={(e) => handleMoveQuestion(q.id, "down", e)}
+                              className="h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-30"
+                              title="Move Down in Sequence"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </Button>
                             <Button
                               type="button"
                               variant="ghost"
