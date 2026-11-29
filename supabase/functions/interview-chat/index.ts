@@ -46,23 +46,35 @@ CRITICAL MANDATES:
     geminiContents.unshift({ role: 'user', parts: [{ text: 'Hello! I am ready to start the interview session.' }] });
   }
 
-  const isAmbassadorNonTech =
+  const isRoleHiring =
+    interviewType === "role_hiring" ||
+    (typeof systemPrompt === "string" && systemPrompt.includes("[INTERVIEW_TRACK:ROLE_HIRING]"));
+
+  const isAmbassadorNonTech = !isRoleHiring && (
     interviewType === "ambassador" ||
     interviewType === "campus_ambassador" ||
     (typeof systemPrompt === "string" && (
       systemPrompt.toLowerCase().includes("ambassador") ||
       systemPrompt.toLowerCase().includes("campus growth")
-    ));
+    ))
+  );
 
   // Only enter strict live coding mandate if specifically designated as a coding assessment round
-  const isCodingRound = !isAmbassadorNonTech && (
+  const isCodingRound = !isAmbassadorNonTech && !isRoleHiring && (
     interviewType === "coding" ||
     interviewType === "round3" ||
     (typeof systemPrompt === 'string' && systemPrompt.includes('[START_CODING]') && !systemPrompt.includes('MANDATORY QUESTION PROGRESSION'))
   ) && interviewType !== "pro_interview" && interviewType !== "behavioral";
 
   let turnDirective = "";
-  if (isAmbassadorNonTech) {
+  if (isRoleHiring) {
+    turnDirective = `CRITICAL ROLE HIRING CONVERSATIONAL MANDATE:
+You are a warm, sharp human Hiring Lead conducting a natural 1-on-1 voice interview (NOT a robotic survey) tailored to the target role in the system prompt.
+1. React briefly and genuinely to what the candidate just said before asking your next question.
+2. Follow the ORDERED QUESTION PLAN strictly in exact numeric sequence (#1 -> #2 -> #3...), allowing 1 natural follow-up probe if an answer lacks practical hands-on depth.
+3. STAY ROLE-ALIGNED: Never ask generic DSA algorithmic puzzles or Campus Ambassador promotion questions unless explicitly in the plan.
+4. Keep replies natural & conversational (1-3 short sentences, under 45 words).`;
+  } else if (isAmbassadorNonTech) {
     turnDirective = `CRITICAL CAMPUS AMBASSADOR CONVERSATIONAL MANDATE:
 You are a warm, sharp human Campus Ambassador Lead conducting a natural 1-on-1 voice interview (NOT a robotic survey).
 1. React briefly and genuinely to what the candidate just said before asking your next question.

@@ -17,11 +17,18 @@ export class StandardVoiceBrain implements IVoiceBrain {
 
         const elapsedMinutes = (Date.now() - this.sessionStartTimeMs) / 60000;
         
-        const isAmbassadorOrNonTech = 
+        const isRoleHiring =
+            sysPrompt.includes("[INTERVIEW_TRACK:ROLE_HIRING]") ||
+            sysPrompt.toLowerCase().includes("role_hiring");
+
+        const isAmbassadorOrNonTech = !isRoleHiring && (
             sysPrompt.toLowerCase().includes("ambassador") ||
             sysPrompt.toLowerCase().includes("campus growth") ||
             sysPrompt.toLowerCase().includes("student community") ||
-            sysPrompt.toLowerCase().includes("marketing lead");
+            sysPrompt.toLowerCase().includes("marketing lead")
+        );
+
+        const isOpenSequential = isAmbassadorOrNonTech || isRoleHiring;
 
         const userTurnCount = fullMessages.filter((m: any) => m.role === 'user').length;
         const targetMatch = sysPrompt.match(/\[TARGET_QUESTIONS:(\d+)\]/);
@@ -29,15 +36,26 @@ export class StandardVoiceBrain implements IVoiceBrain {
         const maxTurnsWithFollowUps = targetQuestionCount + 3;
 
         let timeDirective = "";
-        if (isAmbassadorOrNonTech) {
-            if (userTurnCount >= maxTurnsWithFollowUps || elapsedMinutes >= 14) {
-                timeDirective = `\n\n[SYSTEM NOTE: All topics & follow-ups are complete. End the interview warmly right now: thank the candidate genuinely for their time and thoughts, wish them well, and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' (if genuine, persuasive & practical Tryvoke/Voke promotion) or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' (if weak/unresponsive) at the very end.]`;
+        if (isOpenSequential) {
+            const hardCapMinutes = isRoleHiring ? 18 : 14;
+            const rolePassHint = isRoleHiring
+                ? "(if practical role knowledge, real project depth & communication look strong)"
+                : "(if genuine, persuasive & practical Tryvoke/Voke promotion)";
+
+            if (userTurnCount >= maxTurnsWithFollowUps || elapsedMinutes >= hardCapMinutes) {
+                timeDirective = `\n\n[SYSTEM NOTE: All ${targetQuestionCount} configured topics & follow-ups are complete (turn ${userTurnCount}/${targetQuestionCount}). End the interview warmly right now: thank the candidate genuinely for their time and thoughts, wish them well, and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' ${rolePassHint} or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' (if weak/unresponsive) at the very end.]`;
             } else if (userTurnCount >= targetQuestionCount) {
-                timeDirective = `\n\n[SYSTEM NOTE: Review the conversation above against the ORDERED QUESTION PLAN (${targetQuestionCount} questions total).
+                timeDirective = `\n\n[SYSTEM NOTE: Candidate has completed turn ${userTurnCount} of ${targetQuestionCount} configured topics. Review the conversation against the ORDERED QUESTION PLAN (${targetQuestionCount} questions total).
 - If ALL ${targetQuestionCount} numbered topics from the plan have now been meaningfully discussed, conclude warmly like a real human interviewer (no new question!) and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' at the very end.
-- If a numbered question from the plan has NOT been covered yet (because you asked earlier follow-up probes), briefly react to their last answer naturally and ask the next uncovered numbered question in exact sequence (#1 -> #2 -> #3...). NEVER ask coding or technical CS questions.]`;
+- If a numbered question from the plan has NOT been covered yet (because you asked earlier follow-up probes), briefly react to their last answer naturally and ask the next uncovered numbered question in exact sequence (#1 -> #2 -> #3...). ${isRoleHiring ? 'Stay strictly aligned with the target role & configured questions — NEVER ask generic DSA algorithms.' : 'NEVER ask coding or technical CS questions.'}]`;
+            } else if (isRoleHiring) {
+                timeDirective = `\n\n[SYSTEM NOTE: Progress = turn ${userTurnCount} of ${targetQuestionCount}. Conduct this like a REAL, attentive Lead Interviewer for the target role — NOT a robotic survey bot.
+HOW TO RESPOND THIS TURN:
+1. Briefly react naturally to what the candidate actually just said (show you listened; avoid robotic lines like "Thank you. Next question:").
+2. DEPTH CHECK: If their last answer was vague or buzzword-only without concrete execution details, ask ONE crisp, natural follow-up probe BEFORE advancing — OR if their answer was already clear and grounded, smoothly bridge into the NEXT numbered question in exact sequence (#1 -> #2 -> #3...) from the ORDERED QUESTION PLAN.
+3. Keep response natural & spoken-friendly (1-3 short sentences, max ~45 words). NEVER ask off-topic DSA LeetCode puzzles or Campus Ambassador promotion questions.]`;
             } else {
-                timeDirective = `\n\n[SYSTEM NOTE: Conduct this like a REAL, attentive human Campus Ambassador Lead — NOT a robotic survey bot.
+                timeDirective = `\n\n[SYSTEM NOTE: Progress = turn ${userTurnCount} of ${targetQuestionCount}. Conduct this like a REAL, attentive human Campus Ambassador Lead — NOT a robotic survey bot.
 HOW TO RESPOND THIS TURN:
 1. Briefly react naturally to what the candidate actually just said (show you listened; don't say robotic lines like "Thank you. Next question:").
 2. FOLLOW-UP / REALITY CHECK: If their last answer was vague, generic (e.g. "I'll post on WhatsApp" without details), or you asked about Voke/Tryvoke and they seemed unsure:
@@ -70,8 +88,8 @@ HOW TO RESPOND THIS TURN:
 
         const antiRepetitionRule = previousAssistantQuestions.length > 0
             ? `\n\nSTRICT NO-REPEAT RULE (DO NOT REPEAT PREVIOUS QUESTIONS):\nYou have already asked the candidate the following questions in this session:\n${previousAssistantQuestions.map((q, idx) => `${idx + 1}. "${q}"`).join('\n')}\n${
-                isAmbassadorOrNonTech
-                    ? 'NEVER repeat or rephrase a question already answered above. React naturally to their latest point, ask a sharp follow-up if their pitch/explanation lacked substance, or advance smoothly to the next uncovered question in exact sequence.'
+                isOpenSequential
+                    ? 'NEVER repeat or rephrase a question already answered above. React naturally to their latest point, ask a sharp follow-up if their explanation lacked practical depth, or advance smoothly to the next uncovered question in exact sequence.'
                     : 'YOU MUST NEVER REPEAT, REPHRASE, OR ASK SIMILAR QUESTIONS TO ANY OF THE ABOVE. Ask a new, focused question that deepens the technical discussion based on their latest answer.'
               }`
             : '';
@@ -101,7 +119,7 @@ HOW TO RESPOND THIS TURN:
             const edgePromise = supabase.functions.invoke('interview-chat', {
                 body: { 
                     messages: fullMessages,
-                    interviewType: isAmbassadorOrNonTech ? 'ambassador' : 'pro_interview',
+                    interviewType: isRoleHiring ? 'role_hiring' : (isAmbassadorOrNonTech ? 'ambassador' : 'pro_interview'),
                     systemPrompt: finalSysPrompt
                 }
             });
@@ -149,7 +167,13 @@ HOW TO RESPOND THIS TURN:
                 try {
                     console.log(`[StandardBrain] Local fallback with Dedicated Gemini (${model}, Turn ${turnCount + 1})...`);
 
-                    const customMandate = isAmbassadorOrNonTech
+                    const customMandate = isRoleHiring
+                        ? `\n\nROLE HIRING REAL HUMAN INTERVIEW MANDATE:
+1. NATURAL INTERVIEWER VOICE: Speak warmly and naturally like a real human Hiring Lead (react briefly to what they just said, never sound like a scripted survey bot).
+2. STRICT SEQUENCE + NATURAL PROBING: Progress through the ORDERED QUESTION PLAN in exact order (#1 -> #2 -> #3...). Probe once naturally if an answer is vague before advancing to the next numbered question.
+3. CONCISE SPOKEN STYLE: 1 to 3 short conversational sentences (under 45 words). End with ONE clear question (unless all topics are done and ending with [INTERVIEW_COMPLETE]).
+4. ROLE ALIGNED: Stay strictly aligned with the target role and configured questions (no off-topic DSA LeetCode puzzles or Campus Ambassador promotion questions).`
+                        : isAmbassadorOrNonTech
                         ? `\n\nCAMPUS AMBASSADOR REAL HUMAN INTERVIEW MANDATE:
 1. NATURAL INTERVIEWER VOICE: Speak warmly and naturally like a real human interviewer (react briefly to what they just said, never sound like a scripted survey bot).
 2. STRICT SEQUENCE + NATURAL PROBING: Progress through the ORDERED QUESTION PLAN in exact order (#1 -> #2 -> #3...). Probe once naturally if an answer is vague before advancing to the next numbered question.
@@ -242,7 +266,20 @@ HOW TO RESPOND THIS TURN:
         // ================= ENGINE 4: DYNAMIC NON-REPEATING PROGRESSION FALLBACK =================
         if (!aiText) {
             console.warn('[StandardBrain] Using non-repeating progressive question fallback.');
-            if (isAmbassadorOrNonTech) {
+            if (isRoleHiring) {
+                if (userTurnCount >= targetQuestionCount || elapsedMinutes >= 16) {
+                    aiText = "Thank you so much for sharing your experience and walkthroughs with me today! All questions are complete—our team will follow up with you soon. [INTERVIEW_COMPLETE] [VERDICT:PASS]";
+                } else {
+                    const roleFallbackQuestions = [
+                        "Walk me through your core hands-on workflow and how you apply your primary skills on a day-to-day project.",
+                        "Tell me about a real project or deliverable you owned from start to finish — what trade-offs or improvements did you make?",
+                        "How do you handle review feedback from teammates or stakeholders and iterate quickly when requirements change?",
+                        "How do you document your work, share decisions clearly with collaborators, and stay consistent with deadlines?"
+                    ];
+                    const unusedRoleQ = roleFallbackQuestions.find(q => !previousAssistantQuestions.includes(q));
+                    aiText = unusedRoleQ || "Thank you so much for your time today! All interview questions are complete. [INTERVIEW_COMPLETE] [VERDICT:PASS]";
+                }
+            } else if (isAmbassadorOrNonTech) {
                 if (userTurnCount >= targetQuestionCount || elapsedMinutes >= 12) {
                     aiText = "Thank you so much for sharing your ideas and enthusiasm for representing Tryvoke on campus! All questions are complete—have a great day ahead. [INTERVIEW_COMPLETE] [VERDICT:PASS]";
                 } else {

@@ -16,6 +16,9 @@ import {
   Trash2,
   Code2,
   Sparkles,
+  Video,
+  ShieldCheck,
+  ExternalLink,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -43,6 +46,7 @@ import {
 } from "@/components/ui/table";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { ScheduleInterviewModal } from "@/components/college/ScheduleInterviewModal";
+import { NonVerbalScorecard } from "@/components/vision/NonVerbalScorecard";
 
 const DriveHeader = () => (
   <header className="sticky top-0 z-40 bg-white/40 dark:bg-gray-950/40 backdrop-blur-xl border-b border-gray-200/50 dark:border-gray-800/50 px-4 md:px-8 py-3.5 transition-colors duration-300">
@@ -100,33 +104,62 @@ const CollegeDriveDetails: React.FC = () => {
     }
   };
 
-  const refreshDrive = () => {
-    if (driveId) {
-      const foundDrive = collegeService.getCollegeDriveById(driveId);
-      if (foundDrive) {
-        setDrive(foundDrive);
-      }
+  const refreshDrive = async () => {
+    if (!driveId) return;
+    const foundDrive = collegeService.getCollegeDriveById(driveId);
+    if (foundDrive) {
+      setDrive(foundDrive);
+    }
+    const targetCollegeId = college?.id || foundDrive?.collegeId;
+    if (targetCollegeId) {
+      try {
+        const remoteDrives = await collegeService.getCollegeDrivesAsync(targetCollegeId);
+        const synced = remoteDrives.find((d) => d.id === driveId);
+        if (synced) setDrive(synced);
+      } catch { }
     }
   };
 
   useEffect(() => {
-    if (driveId) {
-      const foundDrive = collegeService.getCollegeDriveById(driveId);
-      if (foundDrive) {
-        setDrive(foundDrive);
-        let col = collegeService.getCollegeById(foundDrive.collegeId);
-        if (!col) {
-          col = collegeService.getColleges()[0];
-        }
-        if (col) {
-          const sanitized = sanitizeAndRenameCollege(col);
+    if (!driveId) return;
+    const foundDrive = collegeService.getCollegeDriveById(driveId);
+    if (foundDrive) {
+      setDrive(foundDrive);
+      const col = sanitizeAndRenameCollege(
+        collegeService.getCollegeById(foundDrive.collegeId) || collegeService.getColleges()[0]
+      );
+      if (col) {
+        setCollege(col);
+        collegeService.getCollegeStudents(col.id).then(setStudents);
+        collegeService.getCollegeDrivesAsync(col.id).then((remoteDrives) => {
+          const synced = remoteDrives.find((d) => d.id === driveId);
+          if (synced) setDrive(synced);
+        }).catch(() => { });
+      }
+      return;
+    }
+
+    // Fallback: look up drive directly from Supabase across colleges (cross-device link)
+    const sessionCol = collegeService.getCollegeSession() || collegeService.getColleges()[0];
+    if (sessionCol) {
+      const sanitized = sanitizeAndRenameCollege(sessionCol);
+      collegeService.getCollegeDrivesAsync(sanitized.id).then((remoteDrives) => {
+        const synced = remoteDrives.find((d) => d.id === driveId);
+        if (synced) {
+          setDrive(synced);
           setCollege(sanitized);
           collegeService.getCollegeStudents(sanitized.id).then(setStudents);
+        } else {
+          toast.error("Drive not found.");
+          navigate("/college/dashboard");
         }
-      } else {
+      }).catch(() => {
         toast.error("Drive not found.");
         navigate("/college/dashboard");
-      }
+      });
+    } else {
+      toast.error("Drive not found.");
+      navigate("/college/dashboard");
     }
   }, [driveId, navigate]);
 
@@ -474,20 +507,31 @@ const CollegeDriveDetails: React.FC = () => {
                           </TableCell>
                           <TableCell className="text-right">
                             {hasAttempted ? (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() =>
-                                  setSelectedCandidateForReport({
-                                    candidate,
-                                    drive,
-                                  })
-                                }
-                                className="border-blue-500/30 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/40 text-xs h-8 px-3"
-                              >
-                                <FileText className="w-3 h-3 mr-1.5" /> AI
-                                Report
-                              </Button>
+                              <div className="inline-flex items-center gap-2 justify-end">
+                                {candidate.videoUrl && (
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[10px] border-blue-500/30 bg-blue-500/10 text-blue-600 dark:text-blue-400"
+                                  >
+                                    <Video className="w-3 h-3 mr-1" />
+                                    Video
+                                  </Badge>
+                                )}
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() =>
+                                    setSelectedCandidateForReport({
+                                      candidate,
+                                      drive,
+                                    })
+                                  }
+                                  className="border-blue-500/30 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/40 text-xs h-8 px-3"
+                                >
+                                  <FileText className="w-3 h-3 mr-1.5" /> AI
+                                  Report
+                                </Button>
+                              </div>
                             ) : (
                               <span className="text-muted-foreground/50 text-xs">
                                 -
@@ -603,6 +647,63 @@ const CollegeDriveDetails: React.FC = () => {
                   {selectedCandidateForReport.candidate.feedback}
                 </p>
               </div>
+
+              {/* Proctoring & Anti-Cheat Integrity Report */}
+              {typeof selectedCandidateForReport.candidate.antiCheatViolations === "number" && (
+                <div className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${
+                  selectedCandidateForReport.candidate.antiCheatViolations === 0
+                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+                    : "bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300"
+                }`}>
+                  <span className="font-semibold flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4" />
+                    Proctoring &amp; Tab-Focus Integrity
+                  </span>
+                  <span className="font-mono font-bold">
+                    {selectedCandidateForReport.candidate.antiCheatViolations === 0
+                      ? "Clean (0 Tab-Switch Violations)"
+                      : `${selectedCandidateForReport.candidate.antiCheatViolations} Violation${selectedCandidateForReport.candidate.antiCheatViolations > 1 ? "s" : ""} Flagged`}
+                  </span>
+                </div>
+              )}
+
+              {/* Recorded Candidate Interview Video (Stored in Supabase Storage) */}
+              {selectedCandidateForReport.candidate.videoUrl ? (
+                <div className="p-3.5 rounded-xl bg-muted/40 dark:bg-muted/20 border border-border space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-foreground flex items-center gap-1.5">
+                      <Video className="w-4 h-4 text-blue-500" />
+                      Recorded Candidate Interview Video
+                    </span>
+                    <a
+                      href={selectedCandidateForReport.candidate.videoUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1"
+                    >
+                      Open Video URL <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                  <video
+                    src={selectedCandidateForReport.candidate.videoUrl}
+                    controls
+                    playsInline
+                    className="w-full rounded-lg border border-border bg-black aspect-video object-cover max-h-64"
+                  />
+                </div>
+              ) : (
+                <div className="p-3 rounded-xl bg-muted/30 border border-border/70 text-xs text-muted-foreground flex items-center gap-2">
+                  <Video className="w-4 h-4 shrink-0 text-muted-foreground/70" />
+                  <span>
+                    No recorded video attached for this attempt (completed before Supabase video recording was deployed or camera stream was unavailable).
+                  </span>
+                </div>
+              )}
+
+              {/* Full AI Vision & Non-Verbal Telemetry Scorecard */}
+              {selectedCandidateForReport.candidate.visionReport && (
+                <NonVerbalScorecard report={selectedCandidateForReport.candidate.visionReport} />
+              )}
 
               {/* Question-by-Question breakdown */}
               {selectedCandidateForReport.candidate.answers &&

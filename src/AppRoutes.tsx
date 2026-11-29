@@ -13,28 +13,42 @@ const CollegeAssessmentRoute: React.FC = () => {
   const engine = searchParams.get("engine") || "";
   const mode = searchParams.get("mode") || "";
 
-  // Check if this drive is explicitly for Campus Ambassador or Pro Voice engine
-  let isAmbassadorOrPro = 
-    role.toLowerCase().includes("ambassador") || 
-    type.toLowerCase().includes("ambassador") ||
+  // Check if this drive is explicitly for Campus Ambassador, Open Role Hiring, or Pro Voice engine
+  let isAmbassador =
+    role.toLowerCase().includes("ambassador") ||
+    type.toLowerCase().includes("ambassador");
+
+  let isRoleHiring =
+    type.toLowerCase() === "role_hiring" ||
+    type.toLowerCase() === "hiring";
+
+  let isProEngine =
+    isAmbassador ||
+    isRoleHiring ||
     engine.toLowerCase() === "pro" ||
     mode.toLowerCase() === "pro";
 
   // Check stored drive metadata if available in localStorage/cache
-  if (!isAmbassadorOrPro && id) {
+  if (id && (!isProEngine || (!isAmbassador && !isRoleHiring))) {
     try {
-      const stored = localStorage.getItem("voke_college_scheduled_drives");
+      const stored =
+        localStorage.getItem("voke_college_drives") ||
+        localStorage.getItem("voke_college_scheduled_drives");
       if (stored) {
         const drives = JSON.parse(stored);
         const matched = drives.find((d: any) => d.id === id);
-        if (
-          matched && (
+        if (matched) {
+          if (
             matched.interviewType === "campus_ambassador" ||
             matched.targetRole?.toLowerCase().includes("ambassador") ||
             matched.title?.toLowerCase().includes("ambassador")
-          )
-        ) {
-          isAmbassadorOrPro = true;
+          ) {
+            isAmbassador = true;
+            isProEngine = true;
+          } else if (matched.interviewType === "role_hiring") {
+            isRoleHiring = true;
+            isProEngine = true;
+          }
         }
       }
     } catch {
@@ -42,14 +56,16 @@ const CollegeAssessmentRoute: React.FC = () => {
     }
   }
 
-  if (isAmbassadorOrPro) {
+  if (isProEngine) {
+    const resolvedType = isRoleHiring && !isAmbassador ? "role_hiring" : "ambassador";
+    const resolvedRole = role || (isRoleHiring ? "Open Role" : "Campus Ambassador");
     const query = [
       id ? `driveId=${id}` : "",
-      role ? `role=${encodeURIComponent(role)}` : "role=Campus%20Ambassador",
-      "type=ambassador",
+      `role=${encodeURIComponent(resolvedRole)}`,
+      `type=${resolvedType}`,
       "engine=pro"
     ].filter(Boolean).join("&");
-    
+
     return <Navigate to={`/voice-assistant?${query}`} replace />;
   }
 

@@ -111,6 +111,14 @@ const VoiceAssistant: React.FC = () => {
     searchParams.get("type")?.toLowerCase().includes("ambassador") ||
     searchParams.get("role")?.toLowerCase().includes("ambassador");
 
+  const isRoleHiringDrive =
+    !isAmbassadorRole && (
+      (collegeDrive?.interviewType as string) === "role_hiring" ||
+      searchParams.get("type")?.toLowerCase() === "role_hiring"
+    );
+
+  const isOpenSequentialProDrive = isAmbassadorRole || isRoleHiringDrive;
+
   // Video & Camera state
   const videoRef = useRef<HTMLVideoElement>(null);
   const miniVideoRef = useRef<HTMLVideoElement>(null);
@@ -365,8 +373,12 @@ const VoiceAssistant: React.FC = () => {
   // Dev Tool override
   useEffect(() => {
     const handleForceOpenEditor = () => {
-      if (isAmbassadorRole) {
-        toast.info("Campus Ambassador interviews are non-technical (No coding required).");
+      if (isOpenSequentialProDrive) {
+        toast.info(
+          isAmbassadorRole
+            ? "Campus Ambassador interviews are non-technical (No coding required)."
+            : "This open-link hiring interview uses conversational voice evaluation (No coding editor)."
+        );
         return;
       }
       console.log("Dev Tool: Forcing Code Editor Open");
@@ -376,7 +388,7 @@ const VoiceAssistant: React.FC = () => {
     };
     window.addEventListener('dev:force-open-editor', handleForceOpenEditor);
     return () => window.removeEventListener('dev:force-open-editor', handleForceOpenEditor);
-  }, [isAmbassadorRole]);
+  }, [isOpenSequentialProDrive, isAmbassadorRole]);
 
   // Monitor logs for transition tokens and feedback
   useEffect(() => {
@@ -384,9 +396,9 @@ const VoiceAssistant: React.FC = () => {
       const lastMsg = logs[logs.length - 1];
       if (lastMsg.role === 'assistant') {
 
-        // Handle START_CODING or explicit coding tags to transition to coding mode (suppressed for Ambassador)
+        // Handle START_CODING or explicit coding tags to transition to coding mode (suppressed for open-link sequential drives)
         const isCodingTrigger = 
-          !isAmbassadorRole && (
+          !isOpenSequentialProDrive && (
             lastMsg.text.includes('[START_CODING]') ||
             lastMsg.text.includes('[Coding Challenge') ||
             lastMsg.text.includes('[Coding Question')
@@ -630,6 +642,52 @@ HOW TO INTERVIEW LIKE A REAL HUMAN:
         return;
       }
 
+      if (isRoleHiringDrive) {
+        const orderedQuestions = (collegeDrive.customQuestions || [])
+          .filter((q: any) => q.question?.trim())
+          .map((q: any) => q.question.trim());
+
+        const roleLabel = collegeDrive.targetRole || activeRole || "this role";
+        const hiringQuestions = orderedQuestions.length > 0
+          ? orderedQuestions
+          : [
+              `First, introduce yourself briefly and tell me what draws you to the ${roleLabel} role at ${collegeDrive.collegeName}.`,
+              `Walk me through your core hands-on skills relevant to ${roleLabel} and how you apply them in real work.`,
+              `Tell me about a real project or task you owned from start to finish — what problem did you solve and how did you iterate after feedback?`,
+              `How do you document your decisions, collaborate with teammates, and stay consistent with weekly deadlines?`
+            ];
+
+        const greeting = `Hi ${candidateProfileName}, thanks for joining the ${roleLabel} interview for ${collegeDrive.collegeName}! I'm excited to chat with you today. To kick things off — ${hiringQuestions[0]}`;
+
+        const roleHiringPrompt = `You are a warm, sharp Lead Interviewer conducting a realistic 1-on-1 Pro voice interview (NOT a robotic survey) for ${candidateProfileName} applying for ${roleLabel} at ${collegeDrive.collegeName}.
+[INTERVIEW_TRACK:ROLE_HIRING]
+[TARGET_ROLE:${roleLabel}]
+[TARGET_QUESTIONS:${hiringQuestions.length}]
+${collegeDrive.instructions ? `ROLE BRIEF & FOCUS: ${collegeDrive.instructions}\n` : ''}
+ORDERED QUESTION PLAN (Follow STRICTLY in exact sequence #1 -> #2 -> #3..., without skipping or shuffling — Question #1 was just asked in the greeting):
+${hiringQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n')}
+
+HOW TO INTERVIEW LIKE A REAL HUMAN:
+1. CONVERSATIONAL & REACTIVE: React naturally in a few words to what the candidate actually shared before moving forward. Avoid robotic lines like "Thank you. Next question:".
+2. PROBE FOR REAL HANDS-ON DEPTH: If an answer is vague or buzzword-only without concrete execution details, ask ONE crisp follow-up question to check genuine hands-on experience BEFORE moving to the next numbered question.
+3. STRICT TOPIC SEQUENCE: Move sequentially through #1 -> #2 -> #3... without jumping ahead out of order.
+4. ROLE-SPECIFIC (NO CODE EDITOR): Stay strictly focused on ${roleLabel} and the configured questions above. NEVER trigger algorithmic DSA coding editor challenges or Campus Ambassador promotion questions.
+5. SPOKEN LENGTH: Keep each reply natural and conversational (1-3 short sentences, max ~45 words) ending with ONE question.
+6. AUTOMATIC COMPLETION: Once ALL ${hiringQuestions.length} numbered topics have been genuinely discussed, thank the candidate warmly like a real interviewer and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' at the very end.`;
+
+        setUserContext(roleHiringPrompt);
+
+        if (!hasCameraPermission) {
+          await startCamera();
+        }
+
+        connect({
+          systemPrompt: roleHiringPrompt,
+          initialGreeting: greeting
+        });
+        return;
+      }
+
       const activeUserEmail = userEmail || currentUser?.email || (collegeDrive?.targetEmails && collegeDrive.targetEmails[0]) || "student@voke.in";
       const sampledCustom = collegeService.sampleQuestionsForCandidate(collegeDrive, activeUserEmail);
 
@@ -722,11 +780,13 @@ CRITICAL INTERVIEW GUIDELINES:
   };
 
   const handleEndInterview = async () => {
+    if (isSaving) return;
     if (logs.length === 0) {
       toast.error("No conversation recorded to analyze yet.");
       return;
     }
 
+    isEndingRef.current = true;
     disconnect();
     setIsSaving(true);
     setEvaluationStage("Uploading compressed interview video & analyzing responses...");
@@ -1016,8 +1076,8 @@ CRITICAL INTERVIEW GUIDELINES:
             }
           } catch (e) { }
 
-          // For Campus Ambassador: NEVER show score/evaluation to candidate (stored silently in Supabase)
-          if (!isAmbassadorRole) {
+          // For open-link sequential drives (Ambassador / Role Hiring): NEVER show score/evaluation to candidate (stored silently in Supabase)
+          if (!isOpenSequentialProDrive) {
             toast.success(`Assessment Submitted! Recorded Score: ${finalScore}%. Your evaluation scorecard is ready.`, { duration: 6000 });
           }
         } catch (colSyncErr) {
@@ -1035,7 +1095,7 @@ CRITICAL INTERVIEW GUIDELINES:
       setIsSaving(false);
       stopCamera();
       setCompletedSessionId(sessionId);
-      if (isAmbassadorRole) {
+      if (isOpenSequentialProDrive) {
         toast.success("Interview completed! Please fill out the compulsory feedback form to finalize your submission.");
       } else {
         toast.success("Interview completed! Please submit feedback to view your official evaluation scorecard.");
@@ -1148,18 +1208,16 @@ CRITICAL INTERVIEW GUIDELINES:
                   <span>Cancel</span>
                 </Button>
               )}
-              {!isAmbassadorRole && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={handleEndInterview}
-                  disabled={isSaving}
-                  className="rounded-xl text-xs font-semibold bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border-red-500/30 shadow-xs transition-all flex items-center gap-1.5 h-8.5 px-3.5"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>End & Score</span>
-                </Button>
-              )}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleEndInterview}
+                disabled={isSaving}
+                className="rounded-xl text-xs font-semibold bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border-red-500/30 shadow-xs transition-all flex items-center gap-1.5 h-8.5 px-3.5"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>{isOpenSequentialProDrive ? "End Interview" : "End & Score"}</span>
+              </Button>
             </>
           )}
 
@@ -1191,8 +1249,8 @@ CRITICAL INTERVIEW GUIDELINES:
                 </Badge>
                 <h2 className="text-2xl font-bold text-foreground">Thank You for Your Interview!</h2>
                 <p className="text-sm text-muted-foreground leading-relaxed">
-                  Your Campus Ambassador interview recording and compulsory feedback for{" "}
-                  <span className="font-semibold text-foreground">{collegeDrive?.collegeName || targetCompany}</span> have been submitted successfully. Our placement &amp; campus team will review your responses and reach out shortly.
+                  Your {isAmbassadorRole ? "Campus Ambassador" : (collegeDrive?.targetRole || targetRole)} interview recording and compulsory feedback for{" "}
+                  <span className="font-semibold text-foreground">{collegeDrive?.collegeName || targetCompany}</span> have been submitted successfully. Our placement &amp; hiring team will review your responses and reach out shortly.
                 </p>
               </div>
               <Button
@@ -1222,7 +1280,7 @@ CRITICAL INTERVIEW GUIDELINES:
                   Re-taking the interview from the same drive link is not permitted.
                 </p>
               </div>
-              {!isAmbassadorRole && typeof alreadyCompletedRecord.score === "number" && (
+              {!isOpenSequentialProDrive && typeof alreadyCompletedRecord.score === "number" && (
                 <div className="bg-muted/50 border border-border rounded-2xl p-4 flex items-center justify-around text-sm">
                   <div>
                     <div className="text-xs text-muted-foreground">Recorded Score</div>
@@ -1274,11 +1332,15 @@ CRITICAL INTERVIEW GUIDELINES:
                       Passing Benchmark: {collegeDrive.passingScore || 75}%
                     </Badge>
                   )}
-                  {isAmbassadorRole && (
+                  {isAmbassadorRole ? (
                     <Badge className="bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30 text-xs px-2.5 py-1">
                       Campus Ambassador Track (Non-Technical)
                     </Badge>
-                  )}
+                  ) : isRoleHiringDrive ? (
+                    <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 text-xs px-2.5 py-1">
+                      {collegeDrive?.targetRole || targetRole} • Open Hiring Track
+                    </Badge>
+                  ) : null}
                 </div>
 
                 {/* 1-on-1 Video Grid (Interviewer vs Candidate) */}
@@ -1290,7 +1352,13 @@ CRITICAL INTERVIEW GUIDELINES:
                     {/* Top Status Header Pill */}
                     <div className="absolute top-4 left-4 z-20 flex items-center gap-2 bg-background/90 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-border/80 text-xs font-bold text-foreground shadow-xs">
                       <div className="w-2 h-2 rounded-full bg-[#0F6B38] animate-pulse" />
-                      <span>{isAmbassadorRole ? "Campus Ambassador Lead" : "AI Lead Interviewer"}</span>
+                      <span>
+                        {isAmbassadorRole
+                          ? "Campus Ambassador Lead"
+                          : isRoleHiringDrive
+                            ? `${collegeDrive?.targetRole || targetRole} Hiring Lead`
+                            : "AI Lead Interviewer"}
+                      </span>
                     </div>
 
                     {/* Connecting State */}
@@ -1452,8 +1520,8 @@ CRITICAL INTERVIEW GUIDELINES:
                         <span className="hidden sm:inline">{isCameraOn ? "Camera On" : "Camera Off"}</span>
                       </Button>
 
-                      {/* 3. Code Editor Toggle (Hidden for non-technical Campus Ambassador) */}
-                      {!isAmbassadorRole && (
+                      {/* 3. Code Editor Toggle (Hidden for open-link sequential drives) */}
+                      {!isOpenSequentialProDrive && (
                         <Button
                           onClick={() => {
                             const nextMode = interviewMode === 'coding' ? 'voice' : 'coding';
@@ -1820,7 +1888,7 @@ CRITICAL INTERVIEW GUIDELINES:
         onOpenChange={(open) => {
           if (!open) {
             setShowMandatoryFeedback(false);
-            if (isAmbassadorRole) {
+            if (isOpenSequentialProDrive) {
               setAmbassadorSubmissionComplete(true);
             } else if (completedSessionId) {
               navigate(`/voice-interview/results/${completedSessionId}`);
@@ -1831,8 +1899,8 @@ CRITICAL INTERVIEW GUIDELINES:
         }}
         compulsory={true}
         compulsoryNotice={
-          isAmbassadorRole
-            ? "Feedback is compulsory • Without submitting this form, your Campus Ambassador interview submission is not completed."
+          isOpenSequentialProDrive
+            ? `Feedback is compulsory • Without submitting this form, your ${isAmbassadorRole ? "Campus Ambassador" : (collegeDrive?.targetRole || "interview")} submission is not completed.`
             : undefined
         }
         collegeContext={{
@@ -1844,9 +1912,13 @@ CRITICAL INTERVIEW GUIDELINES:
         onSuccess={() => {
           setHasCompletedFeedback(true);
           setShowMandatoryFeedback(false);
-          if (isAmbassadorRole) {
+          if (isOpenSequentialProDrive) {
             setAmbassadorSubmissionComplete(true);
-            toast.success("Thank you! Your Campus Ambassador interview and feedback have been submitted.");
+            toast.success(
+              isAmbassadorRole
+                ? "Thank you! Your Campus Ambassador interview and feedback have been submitted."
+                : `Thank you! Your ${collegeDrive?.targetRole || targetRole} interview and feedback have been submitted.`
+            );
           } else if (completedSessionId) {
             navigate(`/voice-interview/results/${completedSessionId}`);
           } else {

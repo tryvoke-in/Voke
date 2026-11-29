@@ -105,7 +105,7 @@ export interface CollegeScheduledDrive {
   collegeName: string;
   title: string;
   targetRole: string;
-  interviewType: "technical_ai" | "video_interview" | "dsa_coding" | "system_design" | "behavioral_hr" | "campus_ambassador";
+  interviewType: "technical_ai" | "video_interview" | "dsa_coding" | "system_design" | "behavioral_hr" | "campus_ambassador" | "role_hiring";
   targetAudience: "all" | "branch" | "selected_emails";
   targetBatch?: string;
   targetBranch?: string;
@@ -1816,6 +1816,8 @@ export const collegeService = {
     let interviewPath = `/college/assessment/${driveId}?role=${encodeURIComponent(driveData.targetRole)}`;
     if (driveData.interviewType === "campus_ambassador" || driveData.targetRole?.toLowerCase().includes("ambassador")) {
       interviewPath = `/college/assessment/${driveId}?type=ambassador&role=${encodeURIComponent(driveData.targetRole || "Campus Ambassador")}&engine=pro`;
+    } else if (driveData.interviewType === "role_hiring") {
+      interviewPath = `/college/assessment/${driveId}?type=role_hiring&role=${encodeURIComponent(driveData.targetRole || "Open Role")}&engine=pro`;
     } else if (driveData.interviewType === "video_interview") {
       interviewPath = `/college/assessment/${driveId}?type=video&role=${encodeURIComponent(driveData.targetRole)}`;
     } else if (driveData.interviewType === "dsa_coding") {
@@ -1888,10 +1890,27 @@ export const collegeService = {
         ...updates
       };
 
+      const origin = typeof window !== "undefined" ? window.location.origin : "https://tryvoke.in";
+      if (updatedDrive.interviewType === "role_hiring") {
+        updatedDrive.interviewUrl = `${origin}/college/assessment/${driveId}?type=role_hiring&role=${encodeURIComponent(updatedDrive.targetRole || "Open Role")}&engine=pro`;
+      } else if (updatedDrive.interviewType === "campus_ambassador" || updatedDrive.targetRole?.toLowerCase().includes("ambassador")) {
+        updatedDrive.interviewUrl = `${origin}/college/assessment/${driveId}?type=ambassador&role=${encodeURIComponent(updatedDrive.targetRole || "Campus Ambassador")}&engine=pro`;
+      }
+
       existing[index] = updatedDrive;
       localStorage.setItem(STORAGE_KEYS.COLLEGE_DRIVES, JSON.stringify(existing));
 
-      // Also update in API/Supabase if needed (omitted here for brevity, matching delete logic)
+      try {
+        supabase.from('waitlist').upsert({
+          email: `${updatedDrive.id}@drives.voke.internal`,
+          college_name: updatedDrive.collegeName,
+          phone_number: JSON.stringify(updatedDrive),
+          status: 'college_drive_record'
+        }, { onConflict: 'email' }).then(({ error }) => {
+          if (error) console.warn('Drive update upsert error:', error);
+        });
+      } catch { }
+
       this.broadcastCollegeEvent("college_drive_updated", { drive: updatedDrive });
 
       return updatedDrive;

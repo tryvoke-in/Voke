@@ -144,6 +144,44 @@ const AMBASSADOR_PRESET_QUESTIONS: CollegeCustomQuestion[] = [
   }
 ];
 
+const OPEN_ROLE_HIRING_PRESET_QUESTIONS: CollegeCustomQuestion[] = [
+  {
+    id: "role-q1",
+    question: "First, introduce yourself briefly and tell me what draws you to this role and what you know about our organization.",
+    type: "theoretical",
+    difficulty: "Easy",
+    expectedAnswerOrKeyPoints: "Clear introduction, genuine interest in the opening, and basic understanding of what the company/platform does."
+  },
+  {
+    id: "role-q2",
+    question: "Walk me through the core skills and hands-on tools you bring for this role — how do you apply them in a real project from start to finish?",
+    type: "theoretical",
+    difficulty: "Medium",
+    expectedAnswerOrKeyPoints: "Demonstrates practical ownership of core role skills, workflow clarity, and concrete execution steps rather than buzzwords."
+  },
+  {
+    id: "role-q3",
+    question: "Tell me about one real project, portfolio piece, or task you worked on recently — what problem did you solve and what measurable result or improvement did you achieve?",
+    type: "theoretical",
+    difficulty: "Medium",
+    expectedAnswerOrKeyPoints: "Clear problem statement, individual contribution, trade-offs made, and tangible outcome."
+  },
+  {
+    id: "role-q4",
+    question: "When working with a team, how do you review existing work, spot quality or usability gaps, and collaborate to refine things as requirements evolve?",
+    type: "theoretical",
+    difficulty: "Medium",
+    expectedAnswerOrKeyPoints: "Constructive review mindset, structured prioritization, smooth collaboration, and openness to iteration."
+  },
+  {
+    id: "role-q5",
+    question: "How do you document your work, share decisions clearly with collaborators, and stay consistent with weekly deadlines?",
+    type: "theoretical",
+    difficulty: "Easy",
+    expectedAnswerOrKeyPoints: "Organized handoff/documentation habits, proactive communication, and reliable time management."
+  }
+];
+
 const EMPTY_EMAILS: string[] = [];
 
 export const ScheduleInterviewModal = ({
@@ -155,19 +193,23 @@ export const ScheduleInterviewModal = ({
   onDriveCreated,
   existingDrive
 }: ScheduleInterviewModalProps) => {
-  const [driveTrack, setDriveTrack] = useState<"technical" | "ambassador">(() => {
+  const [driveTrack, setDriveTrack] = useState<"technical" | "role_hiring" | "ambassador">(() => {
     if (existingDrive) {
       if (existingDrive.interviewType === "campus_ambassador" || existingDrive.targetRole?.toLowerCase().includes("ambassador")) {
         return "ambassador";
       }
+      if ((existingDrive.interviewType as string) === "role_hiring") {
+        return "role_hiring";
+      }
     }
     return "technical";
   });
+  const isSequentialProTrack = driveTrack === "ambassador" || driveTrack === "role_hiring";
   const [title, setTitle] = useState("Campus Placement Mock Drive 2025");
   const [targetRole, setTargetRole] = useState("Software Development Engineer (SDE-1)");
-  const [interviewType, setInterviewType] = useState<"technical_ai" | "video_interview" | "dsa_coding" | "system_design" | "behavioral_hr" | "campus_ambassador">("technical_ai");
+  const [interviewType, setInterviewType] = useState<"technical_ai" | "video_interview" | "dsa_coding" | "system_design" | "behavioral_hr" | "campus_ambassador" | "role_hiring">("technical_ai");
 
-  const handleTrackChange = (track: "technical" | "ambassador") => {
+  const handleTrackChange = (track: "technical" | "role_hiring" | "ambassador") => {
     setDriveTrack(track);
     if (track === "ambassador") {
       setTitle("Campus Ambassador Hiring Drive 2025");
@@ -181,6 +223,19 @@ export const ScheduleInterviewModal = ({
       setSelectedQuestionIds(AMBASSADOR_PRESET_QUESTIONS.map(q => q.id));
       setNewQuestionType("theoretical");
       setTheoreticalQuota(AMBASSADOR_PRESET_QUESTIONS.length);
+      setCodingQuota(0);
+    } else if (track === "role_hiring") {
+      setTitle("Open Role Hiring Drive");
+      setTargetRole("");
+      setInterviewType("role_hiring");
+      setDurationMinutes(20);
+      setPassingScore(70);
+      setPassingCriteriaDescription("Candidate must achieve >= 70% across core role fundamentals, practical problem solving, collaboration, and communication.");
+      setInstructions("Evaluate candidate's hands-on skills for this opening, real project/portfolio ownership, problem-solving clarity, and team communication.");
+      setAvailableQuestions(OPEN_ROLE_HIRING_PRESET_QUESTIONS);
+      setSelectedQuestionIds(OPEN_ROLE_HIRING_PRESET_QUESTIONS.map(q => q.id));
+      setNewQuestionType("theoretical");
+      setTheoreticalQuota(OPEN_ROLE_HIRING_PRESET_QUESTIONS.length);
       setCodingQuota(0);
     } else {
       setTitle("Campus Placement Mock Drive 2025");
@@ -267,20 +322,31 @@ export const ScheduleInterviewModal = ({
       const isExistingAmbassador =
         existingDrive.interviewType === "campus_ambassador" ||
         existingDrive.targetRole?.toLowerCase().includes("ambassador");
+      const isExistingRoleHiring = (existingDrive.interviewType as string) === "role_hiring";
+      const isExistingSequential = isExistingAmbassador || isExistingRoleHiring;
 
       setTitle(existingDrive.title);
       if (existingDrive.targetRole) setTargetRole(existingDrive.targetRole);
       if (existingDrive.interviewType) setInterviewType(existingDrive.interviewType);
-      setDriveTrack(isExistingAmbassador ? "ambassador" : "technical");
+      setDriveTrack(isExistingAmbassador ? "ambassador" : isExistingRoleHiring ? "role_hiring" : "technical");
       if (existingDrive.scheduledDate) setScheduledDate(existingDrive.scheduledDate.split("T")[0]);
       if (existingDrive.deadlineDate) setDeadlineDate(existingDrive.deadlineDate.split("T")[0]);
       if (existingDrive.durationMinutes) setDurationMinutes(existingDrive.durationMinutes);
       if (existingDrive.passingScore) setPassingScore(existingDrive.passingScore);
       if (existingDrive.instructions) setInstructions(existingDrive.instructions);
-      if (typeof existingDrive.theoreticalQuestionCount === "number") setTheoreticalQuota(existingDrive.theoreticalQuestionCount);
-      if (typeof existingDrive.codingQuestionCount === "number") setCodingQuota(existingDrive.codingQuestionCount);
+      const basePool = isExistingAmbassador
+        ? AMBASSADOR_PRESET_QUESTIONS
+        : isExistingRoleHiring
+          ? OPEN_ROLE_HIRING_PRESET_QUESTIONS
+          : ALL_PRESET_QUESTIONS;
+      if (isExistingSequential) {
+        setTheoreticalQuota(existingDrive.customQuestions?.length || basePool.length);
+        setCodingQuota(0);
+      } else {
+        if (typeof existingDrive.theoreticalQuestionCount === "number") setTheoreticalQuota(existingDrive.theoreticalQuestionCount);
+        if (typeof existingDrive.codingQuestionCount === "number") setCodingQuota(existingDrive.codingQuestionCount);
+      }
       
-      const basePool = isExistingAmbassador ? AMBASSADOR_PRESET_QUESTIONS : ALL_PRESET_QUESTIONS;
       if (existingDrive.customQuestions && existingDrive.customQuestions.length > 0) {
         const remainingPresets = basePool.filter(pq => !existingDrive.customQuestions!.some(dq => dq.id === pq.id));
         setAvailableQuestions([...existingDrive.customQuestions, ...remainingPresets]);
@@ -515,7 +581,7 @@ export const ScheduleInterviewModal = ({
     e.stopPropagation();
     setEditingQuestionId(q.id);
     setNewQuestionText(q.question);
-    setNewQuestionType(driveTrack === "ambassador" ? "theoretical" : (q.type === "coding" ? "coding" : "theoretical"));
+    setNewQuestionType(isSequentialProTrack ? "theoretical" : (q.type === "coding" ? "coding" : "theoretical"));
     setNewQuestionDifficulty((q.difficulty as "Easy" | "Medium" | "Hard") || "Medium");
     setNewQuestionExpected(q.expectedAnswerOrKeyPoints || "");
     setIsBulkMode(false);
@@ -592,7 +658,7 @@ export const ScheduleInterviewModal = ({
     }
 
     const newQuestions: CollegeCustomQuestion[] = lines.map((q, idx) => {
-      const isCoding = driveTrack !== "ambassador" && (q.toLowerCase().includes("code") || q.toLowerCase().includes("algorithm") || q.toLowerCase().includes("implement") || q.toLowerCase().includes("function"));
+      const isCoding = !isSequentialProTrack && (q.toLowerCase().includes("code") || q.toLowerCase().includes("algorithm") || q.toLowerCase().includes("implement") || q.toLowerCase().includes("function"));
       return {
         id: `cq-${Date.now()}-${idx}`,
         question: q,
@@ -675,7 +741,7 @@ export const ScheduleInterviewModal = ({
     }
 
     const finalEmails = computedTargetEmails();
-    if (finalEmails.length === 0 && driveTrack !== 'ambassador') {
+    if (finalEmails.length === 0 && !isSequentialProTrack) {
       toast.error("Please select or paste at least one candidate email for this interview drive.");
       return;
     }
@@ -711,9 +777,9 @@ export const ScheduleInterviewModal = ({
         passingCriteriaDescription: passingCriteriaDescription.trim(),
         customQuestions: finalQuestions,
         customQuestionsOnly: true,
-        theoreticalQuestionCount: Number(theoreticalQuota),
-        codingQuestionCount: Number(codingQuota),
-        questionCountLimit: Number(theoreticalQuota) + Number(codingQuota),
+        theoreticalQuestionCount: isSequentialProTrack ? finalQuestions.length : Number(theoreticalQuota),
+        codingQuestionCount: isSequentialProTrack ? 0 : Number(codingQuota),
+        questionCountLimit: isSequentialProTrack ? finalQuestions.length : Number(theoreticalQuota) + Number(codingQuota),
         instructions: instructions.trim(),
         targetCompanies: companies,
         status: "active" as const
@@ -730,9 +796,9 @@ export const ScheduleInterviewModal = ({
           completedCount: 0,
           avgScore: 0
         });
-        if (driveTrack === 'ambassador') {
-          toast.success(`Campus Ambassador Drive created! Share the link with candidates.`, {
-            description: `Open link-based drive — anyone with the link can join the interview.`,
+        if (isSequentialProTrack) {
+          toast.success(`${title.trim()} created! Share the link with candidates.`, {
+            description: `Open link-based Pro interview — anyone with the link can join directly.`,
             action: {
               label: "Copy Link",
               onClick: () => {
@@ -807,11 +873,17 @@ export const ScheduleInterviewModal = ({
               <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Interview Track & Engine
               </Label>
-              <Badge variant="outline" className={`text-[10px] ${driveTrack === 'ambassador' ? 'border-purple-500/40 text-purple-700 dark:text-purple-300 bg-purple-500/10' : 'border-blue-500/40 text-blue-700 dark:text-blue-300 bg-blue-500/10'}`}>
-                {driveTrack === "ambassador" ? "Pro Conversational AI Studio (Zero Coding)" : "College Assessment Engine"}
+              <Badge variant="outline" className={`text-[10px] ${
+                driveTrack === 'ambassador'
+                  ? 'border-purple-500/40 text-purple-700 dark:text-purple-300 bg-purple-500/10'
+                  : driveTrack === 'role_hiring'
+                    ? 'border-emerald-500/40 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10'
+                    : 'border-blue-500/40 text-blue-700 dark:text-blue-300 bg-blue-500/10'
+              }`}>
+                {isSequentialProTrack ? "Pro Conversational AI Studio (Open Link • No DSA Coding)" : "College Assessment Engine"}
               </Badge>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <button
                 type="button"
                 onClick={() => handleTrackChange("technical")}
@@ -827,6 +899,24 @@ export const ScheduleInterviewModal = ({
                 </div>
                 <div className="text-[11px] text-muted-foreground mt-1">
                   SDE-1, CSE, Coding & Theoretical questions via College Assessment Session.
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleTrackChange("role_hiring")}
+                className={`p-3 rounded-xl border text-left transition-all ${
+                  driveTrack === "role_hiring"
+                    ? "border-emerald-500 bg-emerald-500/10 dark:bg-emerald-500/20 text-foreground"
+                    : "border-border bg-card/50 hover:bg-card text-muted-foreground"
+                }`}
+              >
+                <div className="font-semibold text-xs text-foreground flex items-center gap-1.5">
+                  <Briefcase className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  Open Role Hiring (Link-Based)
+                </div>
+                <div className="text-[11px] text-muted-foreground mt-1">
+                  Open link hiring for any role or campaign (Unstop / Internships / Jobs) — same 1-click Pro Voice flow.
                 </div>
               </button>
 
@@ -873,7 +963,7 @@ export const ScheduleInterviewModal = ({
                 id="targetRole"
                 value={targetRole}
                 onChange={e => setTargetRole(e.target.value)}
-                placeholder="e.g. Software Development Engineer (SDE-1) or Campus Ambassador"
+                placeholder={driveTrack === "role_hiring" ? "e.g. UI/UX Intern, React Developer, Content Lead, Marketing Intern" : "e.g. Software Development Engineer (SDE-1) or Campus Ambassador"}
                 className="bg-card border-border text-foreground placeholder:text-muted-foreground focus:border-blue-500 text-sm h-10"
                 required
               />
@@ -1118,9 +1208,9 @@ export const ScheduleInterviewModal = ({
                             }`}
                           >
                             <BookOpen className="w-3 h-3" />
-                            {driveTrack === "ambassador" ? "Non-Technical / Conversational" : "Theoretical"}
+                            {isSequentialProTrack ? "Role / Conversational" : "Theoretical"}
                           </button>
-                          {driveTrack !== "ambassador" && (
+                          {!isSequentialProTrack && (
                             <button
                               type="button"
                               onClick={() => setNewQuestionType("coding")}
@@ -1222,7 +1312,7 @@ export const ScheduleInterviewModal = ({
                                   : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
                               }`}>
                                 {isCoding ? <Code2 className="w-2.5 h-2.5 mr-0.5" /> : <BookOpen className="w-2.5 h-2.5 mr-0.5" />}
-                                {isCoding ? "Coding" : (driveTrack === "ambassador" ? "Conversational" : "Theoretical")}
+                                {isCoding ? "Coding" : (isSequentialProTrack ? "Conversational" : "Theoretical")}
                               </Badge>
 
                               {/* Difficulty Badge */}
@@ -1302,57 +1392,77 @@ export const ScheduleInterviewModal = ({
             )}
           </div>
 
-          {/* Section 2.5: Randomized Question Sampling Quota (Anti-Cheating) */}
-          <div className="p-4 rounded-xl bg-gradient-to-r from-blue-500/5 via-indigo-500/5 to-transparent border border-border space-y-3.5 shadow-xs">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/70 pb-2.5">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-blue-500/15 flex items-center justify-center text-blue-600 dark:text-blue-400">
+          {/* Section 2.5: Question Delivery Mode (Sequential for Open Link / Ambassador, Randomized Quota for Technical) */}
+          {isSequentialProTrack ? (
+            <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-500/10 via-blue-500/5 to-transparent border border-emerald-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+              <div className="flex items-start sm:items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-emerald-500/15 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
                   <Sparkles className="w-4 h-4" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold text-foreground flex items-center gap-2">
-                    Randomized Question Quota per Student (Anti-Cheating)
+                  <h4 className="text-sm font-bold text-foreground">
+                    Fixed Sequential Order (No Randomization)
                   </h4>
                   <p className="text-[11px] text-muted-foreground">
-                    Each student gets a randomized subset drawn from your master {selectedQuestionsCount}-question bank.
+                    Every candidate is asked all {selectedQuestionsCount} selected question{selectedQuestionsCount !== 1 ? "s" : ""} strictly in your exact #1 → #2 → #3 sequence above. Use Up/Down in the Question Bank to reorder.
                   </p>
                 </div>
               </div>
 
-              <Badge className="bg-blue-600 text-white text-xs px-2.5 py-1 font-mono font-semibold self-start sm:self-auto">
-                {Number(theoreticalQuota) + Number(codingQuota)} Questions / Candidate
+              <Badge className="bg-emerald-600 text-white text-xs px-2.5 py-1 font-mono font-semibold self-start sm:self-auto shrink-0">
+                {selectedQuestionsCount} Sequential Question{selectedQuestionsCount !== 1 ? "s" : ""}
               </Badge>
             </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-              <div className="space-y-1.5 bg-card p-3.5 rounded-xl border border-emerald-500/30">
-                <div className="flex items-center justify-between">
-                  <Label className="text-xs text-foreground font-semibold flex items-center gap-1.5">
-                    <BookOpen className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    Theoretical Questions per Student
-                  </Label>
-                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono font-medium">
-                    ({selectedTheoreticalCount} available in pool)
-                  </span>
-                </div>
+          ) : (
+            <div className="p-4 rounded-xl bg-gradient-to-r from-blue-500/5 via-indigo-500/5 to-transparent border border-border space-y-3.5 shadow-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/70 pb-2.5">
                 <div className="flex items-center gap-2">
-                  <Input
-                    type="number"
-                    min="0"
-                    max={selectedTheoreticalCount || 200}
-                    value={theoreticalQuota}
-                    onChange={e => setTheoreticalQuota(Math.max(0, Number(e.target.value)))}
-                    className="bg-background border-border text-foreground font-bold h-9 text-xs"
-                    required
-                  />
-                  <span className="text-xs text-muted-foreground shrink-0 font-medium">questions</span>
+                  <div className="w-8 h-8 rounded-lg bg-blue-500/15 flex items-center justify-center text-blue-600 dark:text-blue-400">
+                    <Sparkles className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-bold text-foreground flex items-center gap-2">
+                      Randomized Question Quota per Student (Anti-Cheating)
+                    </h4>
+                    <p className="text-[11px] text-muted-foreground">
+                      Each student gets a randomized subset drawn from your master {selectedQuestionsCount}-question bank.
+                    </p>
+                  </div>
                 </div>
-                <p className="text-[10px] text-muted-foreground">
-                  AI randomly draws {theoreticalQuota} theoretical questions for each candidate to test conceptual depth.
-                </p>
+
+                <Badge className="bg-blue-600 text-white text-xs px-2.5 py-1 font-mono font-semibold self-start sm:self-auto">
+                  {Number(theoreticalQuota) + Number(codingQuota)} Questions / Candidate
+                </Badge>
               </div>
 
-              {driveTrack !== "ambassador" && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div className="space-y-1.5 bg-card p-3.5 rounded-xl border border-emerald-500/30">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs text-foreground font-semibold flex items-center gap-1.5">
+                      <BookOpen className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      Theoretical Questions per Student
+                    </Label>
+                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono font-medium">
+                      ({selectedTheoreticalCount} available in pool)
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type="number"
+                      min="0"
+                      max={selectedTheoreticalCount || 200}
+                      value={theoreticalQuota}
+                      onChange={e => setTheoreticalQuota(Math.max(0, Number(e.target.value)))}
+                      className="bg-background border-border text-foreground font-bold h-9 text-xs"
+                      required
+                    />
+                    <span className="text-xs text-muted-foreground shrink-0 font-medium">questions</span>
+                  </div>
+                  <p className="text-[10px] text-muted-foreground">
+                    AI randomly draws {theoreticalQuota} theoretical questions for each candidate to test conceptual depth.
+                  </p>
+                </div>
+
                 <div className="space-y-1.5 bg-card p-3.5 rounded-xl border border-indigo-500/30">
                   <div className="flex items-center justify-between">
                     <Label className="text-xs text-foreground font-semibold flex items-center gap-1.5">
@@ -1379,9 +1489,9 @@ export const ScheduleInterviewModal = ({
                     AI randomly draws {codingQuota} live coding challenge{codingQuota !== 1 ? "s" : ""} opening the code editor.
                   </p>
                 </div>
-              )}
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Section 3: Passing Criteria & Benchmark */}
           <div className="p-4 rounded-xl bg-card border border-border space-y-3 shadow-xs">
@@ -1716,6 +1826,8 @@ export const ScheduleInterviewModal = ({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="bg-popover border-border text-foreground text-xs">
+                    <SelectItem value="15">15 minutes</SelectItem>
+                    <SelectItem value="20">20 minutes</SelectItem>
                     <SelectItem value="30">30 minutes</SelectItem>
                     <SelectItem value="45">45 minutes</SelectItem>
                     <SelectItem value="60">60 minutes</SelectItem>
@@ -1737,7 +1849,7 @@ export const ScheduleInterviewModal = ({
             </Button>
             <Button
               type="submit"
-              disabled={isSubmitting || (driveTrack !== 'ambassador' && targetEmailsCount === 0) || selectedQuestionsCount === 0}
+              disabled={isSubmitting || (!isSequentialProTrack && targetEmailsCount === 0) || selectedQuestionsCount === 0}
               className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-semibold shadow-lg shadow-blue-600/20 px-6 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isSubmitting ? (
@@ -1746,6 +1858,11 @@ export const ScheduleInterviewModal = ({
                 <>
                   <CheckCircle2 className="w-4 h-4 mr-2" />
                   {existingDrive ? "Update" : "Create"} Ambassador Drive (Link-Based — Open to All)
+                </>
+              ) : driveTrack === 'role_hiring' ? (
+                <>
+                  <CheckCircle2 className="w-4 h-4 mr-2" />
+                  {existingDrive ? "Update" : "Create"} Role Hiring Drive (Link-Based — Open to All)
                 </>
               ) : targetEmailsCount === 0 ? (
                 "Select at least 1 student"
