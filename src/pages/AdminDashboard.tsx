@@ -163,12 +163,13 @@ const AdminDashboard = () => {
       (userId && u.id === userId) || 
       (userEmail && u.email === userEmail)
     );
-    if (!foundUser) return false;
-    const joinedDate = new Date(foundUser.created_at);
-    const diffTime = Math.abs(Date.now() - joinedDate.getTime());
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-    return diffDays <= 7;
+    if (!foundUser || !foundUser.created_at) return false;
+    const joinedMs = new Date(foundUser.created_at).getTime();
+    if (isNaN(joinedMs)) return false;
+    const diffMs = Date.now() - joinedMs;
+    return diffMs >= 0 && diffMs <= 7 * 24 * 60 * 60 * 1000;
   };
+  const [analyticsRange, setAnalyticsRange] = useState<"7d" | "30d" | "all">("all");
   const [analyticsSearchQuery, setAnalyticsSearchQuery] = useState("");
   const [analyticsFilterEvent, setAnalyticsFilterEvent] = useState("all");
   const [expandedActivityId, setExpandedActivityId] = useState<string | null>(null);
@@ -561,14 +562,24 @@ const AdminDashboard = () => {
   const fetchAnalytics = async () => {
     setIsLoadingAnalytics(true);
     try {
-      const { data, error } = await supabase
-        .from('user_activities')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(10000);
-      
-      if (error) throw error;
-      setActivities(data || []);
+      // Paginate past PostgREST's 1,000-row single-query limit so all historical activities load
+      const allActivities: any[] = [];
+      const pageSize = 1000;
+      let from = 0;
+      while (true) {
+        const { data, error } = await supabase
+          .from('user_activities')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .range(from, from + pageSize - 1);
+
+        if (error) throw error;
+        if (!data || data.length === 0) break;
+        allActivities.push(...data);
+        if (data.length < pageSize) break;
+        from += pageSize;
+      }
+      setActivities(allActivities);
     } catch (error) {
       console.error('Error fetching analytics:', error);
       toast.error("Failed to fetch analytics logs");
@@ -1464,10 +1475,38 @@ const AdminDashboard = () => {
             )}
 
             {activeTab === "analytics" && ((allActivities) => {
+              const todayKey = getISTDateKey(new Date());
+              const cutoffKey = (() => {
+                if (analyticsRange === "all") return null;
+                const d = new Date();
+                d.setDate(d.getDate() - (analyticsRange === "7d" ? 6 : 29));
+                return getISTDateKey(d);
+              })();
+
               const activities = allActivities.filter(activity => {
+                if (cutoffKey && activity.created_at) {
+                  if (getISTDateKey(activity.created_at) < cutoffKey) return false;
+                }
                 if (!newUsersOnly) return true;
                 return isNewUser(activity.user_email, activity.user_id);
               });
+
+              const scopedUsers = users.filter(u => {
+                if (cutoffKey && u.created_at && getISTDateKey(u.created_at) < cutoffKey) return false;
+                if (!newUsersOnly) return true;
+                return isNewUser(u.email, u.id);
+              });
+
+              const pageViewsCount = activities.filter(a => a.event_type === 'page_view').length;
+              const visitsCount = new Set(activities.map(a => a.session_id).filter(Boolean)).size;
+              const uniqueUsersSet = new Set<string>();
+              activities.forEach(a => {
+                if (a.user_email) uniqueUsersSet.add(a.user_email.toLowerCase());
+                else if (a.user_id) uniqueUsersSet.add(a.user_id);
+              });
+              const totalInterviewsInRange = Object.entries(interviewDailyCounts)
+                .filter(([k]) => !cutoffKey || k >= cutoffKey)
+                .reduce((sum, [, c]) => sum + c, 0);
 
               return (
                 <motion.div
@@ -1479,56 +1518,89 @@ const AdminDashboard = () => {
                   className="space-y-8 animate-in fade-in duration-300"
                 >
                   {/* Analytics Control Bar */}
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white/5 border border-white/10 p-4 rounded-2xl">
+                  <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 bg-white/5 border border-white/10 p-4 rounded-2xl">
                     <div>
                       <h3 className="text-sm font-semibold text-gray-200">Analytics Scope</h3>
-                      <p className="text-xs text-gray-400">Toggle whether to show overall system activity or new signups only</p>
+                      <p className="text-xs text-gray-400">Real database telemetry across all tracked visits, signups, and interviews</p>
                     </div>
-                    <div className="flex items-center gap-3 bg-black/30 px-4 py-2 rounded-xl border border-white/5">
-                      <Label htmlFor="new-users-toggle" className="text-xs font-semibold text-gray-300 cursor-pointer">
-                        New Users Only (Registered ≤ 7 Days)
-                      </Label>
-                      <Switch
-                        id="new-users-toggle"
-                        checked={newUsersOnly}
-                        onCheckedChange={setNewUsersOnly}
-                        className="data-[state=checked]:bg-sky-600"
-                      />
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div className="flex items-center gap-1 bg-black/40 p-1 rounded-xl border border-white/10">
+                        {([
+                          { id: "7d", label: "7 Days" },
+                          { id: "30d", label: "30 Days" },
+                          { id: "all", label: "All Time" },
+                        ] as const).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setAnalyticsRange(opt.id)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                              analyticsRange === opt.id
+                                ? "bg-sky-600 text-white shadow-sm"
+                                : "text-gray-400 hover:text-white"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-3 bg-black/30 px-4 py-2 rounded-xl border border-white/5">
+                        <Label htmlFor="new-users-toggle" className="text-xs font-semibold text-gray-300 cursor-pointer">
+                          New Users Only (Registered ≤ 7 Days)
+                        </Label>
+                        <Switch
+                          id="new-users-toggle"
+                          checked={newUsersOnly}
+                          onCheckedChange={setNewUsersOnly}
+                          className="data-[state=checked]:bg-sky-600"
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => { fetchAnalytics(); fetchUsers(); fetchSessionStats(); }}
+                        className="border-white/10 bg-white/5 hover:bg-white/10 text-gray-200 h-9 rounded-xl text-xs gap-1.5"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${isLoadingAnalytics ? 'animate-spin' : ''}`} />
+                        Refresh
+                      </Button>
                     </div>
                   </div>
                 {/* Metrics Summary Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
                   {[
                     {
                       title: "Total Page Views",
-                      value: activities.filter(a => a.event_type === 'page_view').length,
-                      desc: "Accumulated page views",
+                      value: pageViewsCount,
+                      desc: `${activities.length} total tracked events in DB`,
                       icon: Activity,
                       color: "text-sky-400",
                       bg: "bg-sky-500/10"
                     },
                     {
                       title: "Total Visits",
-                      value: new Set(activities.map(a => a.session_id)).size,
-                      desc: "Unique browsing sessions",
+                      value: visitsCount,
+                      desc: "Unique browsing sessions recorded",
                       icon: Database,
                       color: "text-blue-400",
                       bg: "bg-blue-500/10"
                     },
                     {
-                      title: "Unique Users",
-                      value: (() => {
-                        const set = new Set();
-                        activities.forEach(a => {
-                          if (a.user_email) set.add(a.user_email);
-                          else if (a.user_id) set.add(a.user_id);
-                        });
-                        return set.size;
-                      })(),
-                      desc: "Identified distinct users",
+                      title: "Unique Tracked Users",
+                      value: uniqueUsersSet.size,
+                      desc: `${scopedUsers.length} registered in profiles (${users.length} total)`,
                       icon: Users,
                       color: "text-emerald-400",
                       bg: "bg-emerald-500/10"
+                    },
+                    {
+                      title: "Interviews (Period)",
+                      value: totalInterviewsInRange,
+                      desc: `${totalSessions} total conducted across all modules`,
+                      icon: Award,
+                      color: "text-amber-400",
+                      bg: "bg-amber-500/10"
                     }
                   ].map((card, i) => (
                     <Card key={i} className="bg-white/5 border-white/10 shadow-xl overflow-hidden group hover:bg-white/10 transition-all duration-300">
@@ -1555,31 +1627,69 @@ const AdminDashboard = () => {
                       <TrendingUp className="w-5 h-5 text-sky-400 animate-pulse" />
                       Web Activity Trends
                     </CardTitle>
-                    <p className="text-xs text-gray-400">Daily breakdown of unique visits and page views</p>
+                    <p className="text-xs text-gray-400">Daily IST breakdown of page views, unique visits, signups, and interviews</p>
                   </CardHeader>
                   <CardContent className="h-80">
                     <ResponsiveContainer width="100%" height="100%">
                       <AreaChart data={(() => {
-                        const last7Days: Record<string, { dateStr: string; visits: Set<string>; pageViews: number }> = {};
-                        for (let i = 6; i >= 0; i--) {
-                          const d = new Date();
-                          d.setDate(d.getDate() - i);
-                          const dateStr = d.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' });
-                          const isoDate = d.toISOString().split('T')[0];
-                          last7Days[isoDate] = { dateStr, visits: new Set(), pageViews: 0 };
-                        }
-                        activities.forEach(a => {
-                          const dKey = new Date(a.created_at).toISOString().split('T')[0];
-                          if (last7Days[dKey]) {
-                            last7Days[dKey].visits.add(a.session_id);
-                            if (a.event_type === 'page_view') last7Days[dKey].pageViews += 1;
+                        const buckets: Record<string, { dateStr: string; visits: Set<string>; pageViews: number; interviews: number; signups: number }> = {};
+                        const addBucket = (key: string) => {
+                          if (!buckets[key]) {
+                            const [y, m, d] = key.split('-');
+                            buckets[key] = {
+                              dateStr: `${d}/${m}`,
+                              visits: new Set(),
+                              pageViews: 0,
+                              interviews: 0,
+                              signups: 0
+                            };
                           }
+                        };
+
+                        if (cutoffKey) {
+                          const daysBack = analyticsRange === "7d" ? 6 : 29;
+                          for (let i = daysBack; i >= 0; i--) {
+                            const dt = new Date();
+                            dt.setDate(dt.getDate() - i);
+                            addBucket(getISTDateKey(dt));
+                          }
+                        }
+
+                        activities.forEach(a => {
+                          if (!a.created_at) return;
+                          const dKey = getISTDateKey(a.created_at);
+                          if (cutoffKey && dKey < cutoffKey) return;
+                          addBucket(dKey);
+                          if (a.session_id) buckets[dKey].visits.add(a.session_id);
+                          if (a.event_type === 'page_view') buckets[dKey].pageViews += 1;
                         });
-                        return Object.values(last7Days).map(day => ({
-                          date: day.dateStr,
-                          "Page Views": day.pageViews,
-                          "Unique Visits": day.visits.size
-                        }));
+
+                        Object.entries(interviewDailyCounts).forEach(([dKey, count]) => {
+                          if (cutoffKey && dKey < cutoffKey) return;
+                          addBucket(dKey);
+                          buckets[dKey].interviews += count;
+                        });
+
+                        scopedUsers.forEach(u => {
+                          if (!u.created_at) return;
+                          const dKey = getISTDateKey(u.created_at);
+                          if (cutoffKey && dKey < cutoffKey) return;
+                          addBucket(dKey);
+                          buckets[dKey].signups += 1;
+                        });
+
+                        // Ensure today is always represented
+                        addBucket(todayKey);
+
+                        return Object.keys(buckets)
+                          .sort()
+                          .map(key => ({
+                            date: buckets[key].dateStr,
+                            "Page Views": buckets[key].pageViews,
+                            "Unique Visits": buckets[key].visits.size,
+                            "Signups": buckets[key].signups,
+                            "Interviews": buckets[key].interviews
+                          }));
                       })()}>
                         <defs>
                           <linearGradient id="colorPageViews" x1="0" y1="0" x2="0" y2="1">
@@ -1590,6 +1700,10 @@ const AdminDashboard = () => {
                             <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3}/>
                             <stop offset="95%" stopColor="#3b82f6" stopOpacity={0}/>
                           </linearGradient>
+                          <linearGradient id="colorInterviewsTrend" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#10b981" stopOpacity={0.3}/>
+                            <stop offset="95%" stopColor="#10b981" stopOpacity={0}/>
+                          </linearGradient>
                         </defs>
                         <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
                         <XAxis dataKey="date" stroke="#6b7280" fontSize={11} tickLine={false} />
@@ -1597,6 +1711,7 @@ const AdminDashboard = () => {
                         <Tooltip contentStyle={{ backgroundColor: '#09090b', borderColor: 'rgba(255,255,255,0.1)', color: '#fff', borderRadius: '12px' }} />
                         <Area type="monotone" dataKey="Page Views" stroke="#8b5cf6" fillOpacity={1} fill="url(#colorPageViews)" strokeWidth={2} />
                         <Area type="monotone" dataKey="Unique Visits" stroke="#3b82f6" fillOpacity={1} fill="url(#colorVisits)" strokeWidth={2} />
+                        <Area type="monotone" dataKey="Interviews" stroke="#10b981" fillOpacity={1} fill="url(#colorInterviewsTrend)" strokeWidth={2} />
                       </AreaChart>
                     </ResponsiveContainer>
                   </CardContent>
@@ -1743,8 +1858,8 @@ const AdminDashboard = () => {
                                 isRegistered: boolean;
                               }> = {};
 
-                              // 1. Seed all registered users from profiles table
-                              users.forEach(u => {
+                              // 1. Seed registered users matching the active scope
+                              scopedUsers.forEach(u => {
                                 const email = u.email || `User #${u.id.slice(0, 6)}`;
                                 userStats[email] = {
                                   name: u.full_name || null,
@@ -1818,8 +1933,8 @@ const AdminDashboard = () => {
                                 name: stat.name,
                                 email: stat.email,
                                 userId: stat.userId,
-                                visitCount: stat.sessions.size > 0 ? stat.sessions.size : (stat.isRegistered ? 1 : 0),
-                                pageViews: stat.pageViews > 0 ? stat.pageViews : (stat.isRegistered ? 1 : 0),
+                                visitCount: stat.sessions.size,
+                                pageViews: stat.pageViews,
                                 totalDuration: stat.totalDuration,
                                 lastActive: stat.lastActive,
                                 location: stat.location,

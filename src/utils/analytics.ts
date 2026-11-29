@@ -14,26 +14,31 @@ const getSessionId = (): string => {
   return memorySessionId;
 };
 
-const getUserLocation = async () => {
+const getCachedLocation = (): { city: string; country: string } | null => {
   try {
     const cached = localStorage.getItem('voke_user_location');
     if (cached) return JSON.parse(cached);
-    
-    // Using ipapi.co for free IP geolocation (city, country_name)
-    const res = await fetch('https://ipapi.co/json/');
-    if (!res.ok) return null;
-    const data = await res.json();
-    
-    if (data && data.city && data.country_name) {
-      const loc = { city: data.city, country: data.country_name };
-      localStorage.setItem('voke_user_location', JSON.stringify(loc));
-      return loc;
-    }
-    return null;
-  } catch (e) {
-    console.warn('Could not fetch user location:', e);
-    return null;
-  }
+  } catch { }
+  return null;
+};
+
+let geoLookupStarted = false;
+const warmUserLocationCache = () => {
+  if (geoLookupStarted || getCachedLocation()) return;
+  geoLookupStarted = true;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1800);
+  fetch('https://ipapi.co/json/', { signal: controller.signal })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((data) => {
+      if (data && data.city && data.country_name) {
+        try {
+          localStorage.setItem('voke_user_location', JSON.stringify({ city: data.city, country: data.country_name }));
+        } catch { }
+      }
+    })
+    .catch(() => { })
+    .finally(() => clearTimeout(timer));
 };
 
 /**
@@ -54,8 +59,9 @@ export const trackEvent = async (
     const userEmail = session?.user?.email || null;
     const sessionId = getSessionId();
     const userAgent = navigator.userAgent;
-    
-    const location = await getUserLocation();
+
+    const location = getCachedLocation();
+    if (!location) warmUserLocationCache();
     const storedUtm = getStoredUTM();
     const utmDetails = storedUtm ? {
       utm_source: storedUtm.utm_source,
