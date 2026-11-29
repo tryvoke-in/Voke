@@ -1501,6 +1501,18 @@ export const collegeService = {
       return matchId || matchName;
     };
 
+    const isInternalSyntheticEmail = (email?: string): boolean => {
+      if (!email) return true;
+      const lower = email.toLowerCase().trim();
+      return (
+        !lower.includes("@") ||
+        lower.includes("@candidate.voke.internal") ||
+        lower.includes("@drives.voke.internal") ||
+        lower.includes("@voke.internal") ||
+        lower.includes("#removed#")
+      );
+    };
+
     let registeredList: CollegeStudent[] = [];
 
     // 1. Fetch dynamically registered students from local registry
@@ -1508,8 +1520,13 @@ export const collegeService = {
       const stored = localStorage.getItem(STORAGE_KEYS.REGISTERED_STUDENTS);
       if (stored) {
         const allRegistered: CollegeStudent[] = JSON.parse(stored);
-        const filtered = allRegistered.filter(s => {
-          if (!s.email) return false;
+        // Clean out any legacy internal synthetic candidate records from local cache
+        const sanitized = allRegistered.filter(s => s?.email && !isInternalSyntheticEmail(s.email));
+        if (sanitized.length !== allRegistered.length) {
+          try { localStorage.setItem(STORAGE_KEYS.REGISTERED_STUDENTS, JSON.stringify(sanitized)); } catch { }
+        }
+        const filtered = sanitized.filter(s => {
+          if (!s.email || isInternalSyntheticEmail(s.email)) return false;
           const clean = s.email.toLowerCase().trim();
           
           const directMatch = isDirectCollegeMatch(s.collegeId, s.collegeName);
@@ -1540,10 +1557,14 @@ export const collegeService = {
       if (waitlistRows && waitlistRows.length > 0) {
         for (const row of waitlistRows) {
           if (!row.email) continue;
-          // Skip college drive internal records, college registrations, and removed students
-          if (row.status === 'college_drive_record' || row.status === 'college_registration' || row.status === 'college_removed_student') continue;
+          const rowStatus = (row.status || "").toLowerCase().trim();
+          // Skip ALL internal/synthetic waitlist records (drives, per-candidate results, feedback, removed markers)
+          if (
+            rowStatus === 'interview_feedback' ||
+            rowStatus.startsWith('college_')
+          ) continue;
           const cleanEmail = row.email.toLowerCase().trim();
-          if (cleanEmail.includes('@drives.voke.internal') || cleanEmail.includes('#removed#')) continue;
+          if (isInternalSyntheticEmail(cleanEmail)) continue;
 
           let parsedStudent: Partial<CollegeStudent> | null = null;
           if (row.phone_number) {
@@ -1600,7 +1621,7 @@ export const collegeService = {
         for (const _prof of dbProfiles) {
           const prof = _prof as any;
           const profEmail = (prof.email || "").toLowerCase().trim();
-          if (!profEmail || removedSet.has(profEmail)) continue;
+          if (!profEmail || isInternalSyntheticEmail(profEmail) || removedSet.has(profEmail)) continue;
 
           const matchesDirectly = isDirectCollegeMatch(prof.college_id, prof.college);
           const matchesDomain = this.isEmailMatchingCollege(profEmail, college);
@@ -1641,7 +1662,7 @@ export const collegeService = {
           for (const cand of drive.candidates) {
             if (cand.studentEmail) {
               const cleanEmail = cand.studentEmail.toLowerCase().trim();
-              if (removedSet.has(cleanEmail)) continue;
+              if (isInternalSyntheticEmail(cleanEmail) || removedSet.has(cleanEmail)) continue;
 
               registeredList.push({
                 id: `cand-${cleanEmail.replace(/[^a-z0-9]/g, "-")}`,
@@ -1669,9 +1690,10 @@ export const collegeService = {
     }
 
     // Strict deduplication by unique student email
+    const isGenericRole = (role?: string) => !role || role === "Software Development Engineer (SDE-1)";
     const uniqueMap = new Map<string, CollegeStudent>();
     for (const student of registeredList) {
-      if (student.email) {
+      if (student.email && !isInternalSyntheticEmail(student.email)) {
         const clean = student.email.toLowerCase().trim();
         if (removedSet.has(clean) && student.enrollmentType !== "manual") continue;
 
@@ -1683,12 +1705,30 @@ export const collegeService = {
           if (!uniqueMap.has(clean)) {
             uniqueMap.set(clean, student);
           } else {
-            // Merge details (preserve highest score and interviews completed)
+            // Merge details while preserving completed drive roles & explicit roles over uncompleted/generic ones
             const prev = uniqueMap.get(clean)!;
+            const studentCompleted = (student.interviewsCompleted || 0) > 0;
+            const prevCompleted = (prev.interviewsCompleted || 0) > 0;
+            const preferPrevOverUncompleted = prevCompleted && !studentCompleted;
+            const resolvedRole = (preferPrevOverUncompleted && !isGenericRole(prev.targetRole))
+              ? prev.targetRole
+              : !isGenericRole(student.targetRole)
+                ? student.targetRole
+                : !isGenericRole(prev.targetRole)
+                  ? prev.targetRole
+                  : (student.targetRole || prev.targetRole);
+            const resolvedBranch = (preferPrevOverUncompleted && prev.branch)
+              ? prev.branch
+              : (student.branch && student.branch !== "Computer Science & AI")
+                ? student.branch
+                : (prev.branch || student.branch);
             uniqueMap.set(clean, {
               ...prev,
               ...student,
               fullName: prev.fullName || student.fullName,
+              targetRole: resolvedRole,
+              branch: resolvedBranch,
+              lastActive: preferPrevOverUncompleted ? prev.lastActive : (student.lastActive || prev.lastActive),
               interviewsCompleted: Math.max(prev.interviewsCompleted, student.interviewsCompleted),
               averageScore: Math.max(prev.averageScore, student.averageScore),
               readinessStatus: Math.max(prev.averageScore, student.averageScore) >= 75 ? "Placement Ready" : "Needs Practice",
@@ -1757,34 +1797,7 @@ export const collegeService = {
       console.warn("Failed to load drives from localStorage", e);
     }
 
-    if (college) {
-      const defaultDrive: CollegeScheduledDrive = {
-        id: `drive-${college.slug || 'nst'}-sde1-2025`,
-        collegeId: college.id,
-        collegeName: college.name,
-        title: "Campus SDE-1 Technical & Coding Placement Drive 2025",
-        targetRole: "Full Stack Developer",
-        interviewType: "technical_ai",
-        targetAudience: "all",
-        targetBatch: "Batch 2025",
-        targetBranch: "Computer Science & AI",
-        targetEmails: [],
-        scheduledDate: new Date(Date.now() + 86400000 * 2).toISOString().split("T")[0],
-        deadlineDate: new Date(Date.now() + 86400000 * 9).toISOString().split("T")[0],
-        durationMinutes: 45,
-        passingScore: 75,
-        instructions: "Core Data Structures, Algorithms, System Architecture & Live Problem Solving.",
-        targetCompanies: ["Google", "Amazon", "Microsoft", "Uber"],
-        status: "active",
-        candidatesCount: 1,
-        completedCount: 0,
-        avgScore: 0,
-        createdAt: new Date().toISOString(),
-        interviewUrl: `${origin}/college/assessment/drive-${college.slug || 'nst'}-sde1-2025?role=Full%20Stack%20Developer`
-      };
-      return [defaultDrive];
-    }
-
+    // Do NOT fabricate a fake "Campus SDE-1" default drive when a college has no scheduled drives
     return [];
   },
 
@@ -2334,10 +2347,13 @@ export const collegeService = {
         console.warn("Supabase sync failed:", e);
       }
 
-      // Also update student's record in registered students
+      // Also update student's record in registered students with the drive's actual role/branch/batch
       this.recordStudentRegistration({
         email: cleanEmail,
         fullName: candidateData.studentName,
+        targetRole: targetDrive.targetRole,
+        branch: targetDrive.targetBranch,
+        batch: targetDrive.targetBatch,
         interviewsCompleted: 1,
         averageScore: result.score
       });
@@ -2486,26 +2502,24 @@ export const collegeService = {
     return this.getCollegeDrives(collegeId);
   },
 
-  // Check if a student is genuinely eligible to receive/view a college placement drive
+  // Check if a student is genuinely eligible to receive/view a college placement drive on their dashboard
   isStudentEligibleForDrive(studentEmail: string, drive: CollegeScheduledDrive): boolean {
     if (!studentEmail || !drive) return false;
     const cleanEmail = studentEmail.toLowerCase().trim();
     if (!cleanEmail.includes("@")) return false;
 
-    // 1. Explicit targeted candidate: student's exact email is in targetEmails
+    // 1. Explicit invite list: if targetEmails is populated, ONLY those exact invited candidates are eligible
     if (drive.targetEmails && Array.isArray(drive.targetEmails) && drive.targetEmails.length > 0) {
-      if (drive.targetEmails.some(e => e && e.toLowerCase().trim() === cleanEmail)) {
-        return true;
-      }
+      return drive.targetEmails.some(e => e && e.toLowerCase().trim() === cleanEmail);
     }
 
-    // 2. Institutional Drive Broadcast: Student must strictly belong to the partner college that created the drive
-    const studentCollege = this.getCollegeByEmail(cleanEmail);
-    if (!studentCollege) {
-      // Non-registered email, personal email (e.g. gmail.com, yahoo.com), or non-partner domain
+    // 2. Open-link sequential hiring/ambassador drives without explicit targetEmails are accessed via shared link,
+    // NEVER pushed uninvited onto unrelated students' dashboards
+    if (drive.interviewType === "campus_ambassador" || drive.interviewType === "role_hiring") {
       return false;
     }
 
+    // 3. Institutional Drive Broadcast: only domain-matched college students (excluding external Gmail open-link guests)
     const driveCollege = this.getCollegeById(drive.collegeId) ||
       this.getColleges().find(c =>
         c.name.toLowerCase() === (drive.collegeName || "").toLowerCase() ||
@@ -2513,20 +2527,11 @@ export const collegeService = {
         c.slug === drive.collegeId
       );
 
-    if (!driveCollege || driveCollege.id !== studentCollege.id) {
-      // Drive was scheduled by a different college
+    if (!driveCollege || !this.isEmailMatchingCollege(cleanEmail, driveCollege)) {
       return false;
     }
 
-    // Drive belongs to student's college
-    if (drive.targetAudience === "all") {
-      return true;
-    }
-
-    if (drive.targetAudience === "branch") {
-      if (!drive.targetBranch || drive.targetBranch === "All Branches") {
-        return true;
-      }
+    if (drive.targetAudience === "all" || drive.targetAudience === "branch") {
       return true;
     }
 
@@ -2613,6 +2618,29 @@ export const collegeService = {
       }
     } catch (e) { }
 
+    // 1b. Fetch candidate's own completed result locks from Supabase so finished drives don't reappear cross-device
+    const completedDriveIds = new Set<string>();
+    try {
+      const { data: candResults } = await supabase
+        .from('waitlist')
+        .select('email, phone_number')
+        .eq('status', 'college_candidate_result')
+        .ilike('email', `%__${cleanEmail}@candidate.voke.internal`);
+
+      if (candResults && candResults.length > 0) {
+        for (const r of candResults) {
+          const fromEmail = typeof r.email === 'string' && r.email.includes('__') ? r.email.split('__')[0] : '';
+          if (fromEmail) completedDriveIds.add(fromEmail);
+          if (r.phone_number) {
+            try {
+              const parsed = JSON.parse(r.phone_number);
+              if (parsed?.driveId) completedDriveIds.add(parsed.driveId);
+            } catch { }
+          }
+        }
+      }
+    } catch (e) { }
+
     // 2. Merge from localStorage
     try {
       const stored = localStorage.getItem(STORAGE_KEYS.COLLEGE_DRIVES);
@@ -2627,6 +2655,9 @@ export const collegeService = {
     // 3. Filter: strictly only drives where this student is genuinely eligible and has not completed
     const matchingDrives: CollegeScheduledDrive[] = [];
     for (const drive of allDrivesMap.values()) {
+      if (completedDriveIds.has(drive.id)) {
+        continue;
+      }
       // Check if student already completed this drive
       const cand = drive.candidates?.find(c => c.studentEmail.toLowerCase() === cleanEmail);
       if (cand && (cand.status === "Completed" || cand.selectionVerdict !== undefined || cand.score !== undefined)) {
