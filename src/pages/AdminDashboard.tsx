@@ -7,7 +7,7 @@ import {
   LayoutDashboard, Users, Settings, LogOut, Activity, 
   Shield, AlertTriangle, Search, Bell, Database, TrendingUp,
   MoreVertical, CheckCircle2, XCircle, Clock, FileText, Plus, Image as ImageIcon, Trash2, Edit, MessageSquare, Flag, Ban, Code2, Mail, MapPin,
-  GraduationCap, Building2, ExternalLink, ShieldCheck, Award, Megaphone
+  GraduationCap, Building2, ExternalLink, ShieldCheck, Award, Megaphone, Star, RefreshCw, ThumbsUp, Bug
 } from "lucide-react";
 import { collegeService, College } from "@/services/collegeService";
 import {
@@ -125,6 +125,12 @@ const AdminDashboard = () => {
   const [deletingCollegeId, setDeletingCollegeId] = useState<string | null>(null);
   const [collegeToDelete, setCollegeToDelete] = useState<College | null>(null);
 
+  // Candidate & User Feedback State
+  const [feedbackEntries, setFeedbackEntries] = useState<any[]>([]);
+  const [isLoadingFeedback, setIsLoadingFeedback] = useState(false);
+  const [feedbackSearchQuery, setFeedbackSearchQuery] = useState("");
+  const [feedbackFilter, setFeedbackFilter] = useState<"all" | "college" | "bugs" | "low_rating">("all");
+
   const getUserActivitySummary = (user: any) => {
     const userActs = activities.filter(a => a.user_id === user.id || (user.email && a.user_email === user.email));
     const sessionIds = new Set(userActs.map(a => a.session_id).filter(Boolean));
@@ -170,6 +176,9 @@ const AdminDashboard = () => {
   });
 
   const filteredWaitlist = waitlist.filter(item => {
+    if (item.status === "interview_feedback" || (item.status && item.status.startsWith("college_"))) {
+      return false;
+    }
     const searchLower = waitlistSearchQuery.toLowerCase();
     const emailMatch = (item.email || "").toLowerCase().includes(searchLower);
     const collegeMatch = (item.college_name || "").toLowerCase().includes(searchLower);
@@ -221,6 +230,7 @@ const AdminDashboard = () => {
     fetchUsers();
     fetchBlogs();
     fetchWaitlist();
+    fetchFeedback();
     fetchSessionStats();
     fetchAnalytics();
     fetchLocations();
@@ -240,7 +250,12 @@ const AdminDashboard = () => {
       .channel('public:waitlist')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'waitlist' }, payload => {
         setWaitlist(current => [payload.new, ...current]);
-        toast.info(`New waitlist sign-up: ${payload.new.email}`);
+        if (payload.new?.status === 'interview_feedback') {
+          fetchFeedback();
+          toast.info(`New interview feedback received from ${payload.new.email}`);
+        } else if (!payload.new?.status?.startsWith('college_')) {
+          toast.info(`New waitlist sign-up: ${payload.new.email}`);
+        }
       })
       .subscribe();
 
@@ -382,6 +397,106 @@ const AdminDashboard = () => {
       toast.error("Failed to fetch partner colleges");
     } finally {
       setIsLoadingColleges(false);
+    }
+  };
+
+  const fetchFeedback = async () => {
+    setIsLoadingFeedback(true);
+    try {
+      const [{ data: wlRows }, { data: ufRows }, { data: profileRows }] = await Promise.all([
+        supabase
+          .from('waitlist')
+          .select('*')
+          .eq('status', 'interview_feedback')
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('user_feedback')
+          .select('*')
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('profiles')
+          .select('id, email, full_name')
+      ]);
+
+      const profileById = new Map<string, { email?: string; full_name?: string }>();
+      (profileRows || []).forEach((p: any) => {
+        if (p?.id) profileById.set(p.id, p);
+      });
+
+      const merged: any[] = [];
+      const seenKeys = new Set<string>();
+
+      // 1. Primary cross-device entries stored in waitlist (interview_feedback)
+      (wlRows || []).forEach((row: any) => {
+        try {
+          const parsed = JSON.parse(row.phone_number || '{}');
+          const prof = parsed.userId ? profileById.get(parsed.userId) : undefined;
+          const studentEmail = parsed.studentEmail || row.email || prof?.email || 'Candidate';
+          const createdAt = parsed.submittedAt || row.created_at;
+          const dedupKey = `${studentEmail.toLowerCase()}__${parsed.rating}__${(createdAt || '').slice(0, 16)}`;
+          seenKeys.add(dedupKey);
+          merged.push({
+            id: `wl-${row.id}`,
+            rating: Number(parsed.rating) || 0,
+            liked: parsed.liked || '',
+            improvements: parsed.improvements || '',
+            bugs_faced: parsed.bugs_faced || '',
+            input_issues: parsed.input_issues || '',
+            modes_practiced: Array.isArray(parsed.modes_practiced) ? parsed.modes_practiced : [],
+            technical_performance: parsed.technical_performance || '',
+            difficulty_level: parsed.difficulty_level || '',
+            feedback_helpfulness: parsed.feedback_helpfulness || '',
+            valuable_feedback_part: parsed.valuable_feedback_part || '',
+            recommended: parsed.recommended || '',
+            studentEmail,
+            studentName: parsed.studentName || prof?.full_name || studentEmail.split('@')[0],
+            collegeContext: parsed.collegeContext || null,
+            collegeLabel: parsed.collegeContext?.driveTitle
+              ? `${parsed.collegeContext.collegeName || 'Drive'} • ${parsed.collegeContext.driveTitle}`
+              : (row.college_name || 'Platform Interview'),
+            createdAt,
+            source: 'waitlist'
+          });
+        } catch { }
+      });
+
+      // 2. Direct user_feedback rows (deduplicated against waitlist)
+      (ufRows || []).forEach((row: any) => {
+        const prof = row.user_id ? profileById.get(row.user_id) : undefined;
+        const studentEmail = prof?.email || row.user_id || 'Authenticated User';
+        const dedupKey = `${String(studentEmail).toLowerCase()}__${row.rating}__${(row.created_at || '').slice(0, 16)}`;
+        if (seenKeys.has(dedupKey)) return;
+        merged.push({
+          id: `uf-${row.id}`,
+          rating: Number(row.rating) || 0,
+          liked: row.liked || '',
+          improvements: row.improvements || '',
+          bugs_faced: row.bugs_faced || '',
+          input_issues: row.input_issues || '',
+          modes_practiced: Array.isArray(row.modes_practiced) ? row.modes_practiced : [],
+          technical_performance: row.technical_performance || '',
+          difficulty_level: row.difficulty_level || '',
+          feedback_helpfulness: row.feedback_helpfulness || '',
+          valuable_feedback_part: row.valuable_feedback_part || '',
+          recommended: row.recommended || '',
+          studentEmail,
+          studentName: prof?.full_name || String(studentEmail).split('@')[0],
+          collegeContext: null,
+          collegeLabel: String(row.liked || '').startsWith('[College Assessment:')
+            ? String(row.liked).match(/^\[College Assessment:\s*([^\]]+)\]/)?.[1] || 'College Assessment'
+            : 'Platform Interview',
+          createdAt: row.created_at,
+          source: 'user_feedback'
+        });
+      });
+
+      merged.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+      setFeedbackEntries(merged);
+    } catch (err) {
+      console.error('Error fetching feedback:', err);
+      toast.error("Failed to fetch interview feedback");
+    } finally {
+      setIsLoadingFeedback(false);
     }
   };
 
@@ -706,6 +821,7 @@ const AdminDashboard = () => {
         <nav className="flex-1 px-4 space-y-2">
           {[
             { id: "overview", label: "Overview", icon: LayoutDashboard },
+            { id: "feedback", label: "Interview Feedback", icon: Star },
             { id: "campaigns", label: "Influencer Campaigns", icon: Megaphone },
             { id: "colleges", label: "Partner Colleges", icon: GraduationCap },
             { id: "analytics", label: "Analytics", icon: TrendingUp },
@@ -777,20 +893,26 @@ const AdminDashboard = () => {
                     ? "Search colleges, domains, admins..."
                     : activeTab === "analytics"
                       ? "Search activities..."
-                      : "Search by name, email..."
+                      : activeTab === "feedback"
+                        ? "Search feedback, email, drive, bugs..."
+                        : "Search by name, email..."
                 } 
                 value={
                   activeTab === "colleges"
                     ? collegeSearchQuery
                     : activeTab === "analytics"
                       ? analyticsSearchQuery
-                      : searchQuery
+                      : activeTab === "feedback"
+                        ? feedbackSearchQuery
+                        : searchQuery
                 }
                 onChange={(e) => {
                   if (activeTab === "colleges") {
                     setCollegeSearchQuery(e.target.value);
                   } else if (activeTab === "analytics") {
                     setAnalyticsSearchQuery(e.target.value);
+                  } else if (activeTab === "feedback") {
+                    setFeedbackSearchQuery(e.target.value);
                   } else {
                     setSearchQuery(e.target.value);
                   }
@@ -2622,6 +2744,205 @@ const AdminDashboard = () => {
                 </Card>
               </motion.div>
             )}
+
+            {activeTab === "feedback" && (() => {
+              const q = feedbackSearchQuery.toLowerCase().trim();
+              const filteredFeedback = feedbackEntries.filter((f) => {
+                const isCollege = Boolean(f.collegeContext || (f.collegeLabel && f.collegeLabel !== "Platform Interview"));
+                const hasBugs = Boolean((f.bugs_faced && f.bugs_faced.trim() && f.bugs_faced.toLowerCase() !== "none") || (f.input_issues && f.input_issues.trim() && f.input_issues.toLowerCase() !== "none"));
+                if (feedbackFilter === "college" && !isCollege) return false;
+                if (feedbackFilter === "bugs" && !hasBugs) return false;
+                if (feedbackFilter === "low_rating" && f.rating > 3) return false;
+                if (!q) return true;
+                return (
+                  (f.studentEmail || "").toLowerCase().includes(q) ||
+                  (f.studentName || "").toLowerCase().includes(q) ||
+                  (f.collegeLabel || "").toLowerCase().includes(q) ||
+                  (f.liked || "").toLowerCase().includes(q) ||
+                  (f.improvements || "").toLowerCase().includes(q) ||
+                  (f.bugs_faced || "").toLowerCase().includes(q)
+                );
+              });
+
+              const avgRating = feedbackEntries.length > 0
+                ? (feedbackEntries.reduce((sum, f) => sum + (f.rating || 0), 0) / feedbackEntries.length).toFixed(1)
+                : "0.0";
+              const recommendable = feedbackEntries.filter((f) => f.recommended);
+              const recommendPct = recommendable.length > 0
+                ? Math.round((recommendable.filter((f) => String(f.recommended).toLowerCase().startsWith("yes")).length / recommendable.length) * 100)
+                : 0;
+              const bugCount = feedbackEntries.filter((f) =>
+                (f.bugs_faced && f.bugs_faced.trim() && f.bugs_faced.toLowerCase() !== "none") ||
+                (f.input_issues && f.input_issues.trim() && f.input_issues.toLowerCase() !== "none")
+              ).length;
+
+              return (
+                <motion.div
+                  key="feedback"
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -20 }}
+                  transition={{ duration: 0.3 }}
+                  className="space-y-6"
+                >
+                  {/* Summary Metrics */}
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    <Card className="bg-white/5 border-white/10 backdrop-blur-sm">
+                      <CardContent className="p-5">
+                        <p className="text-xs text-gray-400 uppercase tracking-wider">Total Feedback</p>
+                        <p className="text-3xl font-extrabold text-white mt-1 font-mono">{feedbackEntries.length}</p>
+                        <p className="text-xs text-gray-500 mt-1">Submitted responses</p>
+                      </CardContent>
+                    </Card>
+                    <Card className="bg-white/5 border-white/10 backdrop-blur-sm">
+                      <CardContent className="p-5">
+                        <p className="text-xs text-gray-400 uppercase tracking-wider">Average Rating</p>
+                        <p className="text-3xl font-extrabold text-amber-400 mt-1 font-mono">{avgRating} / 5</p>
+                        <p className="text-xs text-gray-500 mt-1">Post-interview score</p>
+                      </CardContent>
+                    </Card>
+                    <Card className="bg-white/5 border-white/10 backdrop-blur-sm">
+                      <CardContent className="p-5">
+                        <p className="text-xs text-gray-400 uppercase tracking-wider">Recommend Voke</p>
+                        <p className="text-3xl font-extrabold text-emerald-400 mt-1 font-mono">{recommendPct}%</p>
+                        <p className="text-xs text-gray-500 mt-1">Would recommend</p>
+                      </CardContent>
+                    </Card>
+                    <Card className="bg-white/5 border-white/10 backdrop-blur-sm">
+                      <CardContent className="p-5">
+                        <p className="text-xs text-gray-400 uppercase tracking-wider">Bugs / Mic Issues</p>
+                        <p className="text-3xl font-extrabold text-rose-400 mt-1 font-mono">{bugCount}</p>
+                        <p className="text-xs text-gray-500 mt-1">Reported issues</p>
+                      </CardContent>
+                    </Card>
+                  </div>
+
+                  {/* Filter Controls */}
+                  <Card className="bg-white/5 border-white/10 backdrop-blur-sm">
+                    <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <CardTitle className="flex items-center gap-2 text-lg">
+                        <Star className="w-5 h-5 text-amber-400 fill-amber-400" />
+                        Post-Interview Candidate &amp; User Feedback ({filteredFeedback.length})
+                      </CardTitle>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {[
+                          { id: "all", label: "All" },
+                          { id: "college", label: "College & Hiring Drives" },
+                          { id: "bugs", label: "Bugs / Issues" },
+                          { id: "low_rating", label: "Rating ≤ 3★" },
+                        ].map((tab) => (
+                          <Button
+                            key={tab.id}
+                            size="sm"
+                            variant={feedbackFilter === tab.id ? "default" : "outline"}
+                            onClick={() => setFeedbackFilter(tab.id as any)}
+                            className={feedbackFilter === tab.id
+                              ? "bg-sky-600 hover:bg-sky-700 text-white text-xs h-8"
+                              : "bg-white/5 border-white/10 text-gray-300 hover:bg-white/10 text-xs h-8"}
+                          >
+                            {tab.label}
+                          </Button>
+                        ))}
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={fetchFeedback}
+                          disabled={isLoadingFeedback}
+                          className="bg-white/5 border-white/10 text-gray-300 hover:bg-white/10 text-xs h-8 gap-1.5"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${isLoadingFeedback ? "animate-spin" : ""}`} />
+                          Refresh
+                        </Button>
+                      </div>
+                    </CardHeader>
+
+                    <CardContent className="space-y-4">
+                      {isLoadingFeedback ? (
+                        <div className="py-12 text-center text-gray-400 text-sm">Loading interview feedback...</div>
+                      ) : filteredFeedback.length === 0 ? (
+                        <div className="py-12 text-center text-gray-400 text-sm border border-dashed border-white/10 rounded-xl">
+                          No feedback entries match the current filter yet. Completed post-interview feedback forms appear here automatically.
+                        </div>
+                      ) : (
+                        filteredFeedback.map((item) => (
+                          <div key={item.id} className="p-4 rounded-xl bg-black/40 border border-white/10 space-y-3">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                              <div className="flex items-center gap-3 flex-wrap">
+                                <Badge className="bg-amber-500/15 text-amber-300 border-amber-500/30 font-mono text-xs px-2.5 py-0.5 flex items-center gap-1">
+                                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                                  {item.rating}/5
+                                </Badge>
+                                <div>
+                                  <span className="font-semibold text-white text-sm">{item.studentName || item.studentEmail}</span>
+                                  <span className="text-xs text-gray-400 font-mono ml-2">{item.studentEmail}</span>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <Badge className="bg-sky-500/15 text-sky-300 border-sky-500/30 text-[11px]">
+                                  {item.collegeLabel}
+                                </Badge>
+                                <span className="text-xs text-gray-500">
+                                  {item.createdAt ? `${formatDate(item.createdAt)} • ${formatRelativeTime(item.createdAt)}` : "Recently"}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                              {item.liked && (
+                                <div className="p-3 rounded-lg bg-emerald-500/5 border border-emerald-500/20">
+                                  <span className="text-emerald-400 font-semibold uppercase tracking-wider text-[10px] block mb-1">
+                                    What They Liked
+                                  </span>
+                                  <p className="text-gray-200 leading-relaxed">{item.liked}</p>
+                                </div>
+                              )}
+                              {item.improvements && (
+                                <div className="p-3 rounded-lg bg-amber-500/5 border border-amber-500/20">
+                                  <span className="text-amber-400 font-semibold uppercase tracking-wider text-[10px] block mb-1">
+                                    Suggested Improvements
+                                  </span>
+                                  <p className="text-gray-200 leading-relaxed">{item.improvements}</p>
+                                </div>
+                              )}
+                            </div>
+
+                            {(item.bugs_faced || item.input_issues) && (
+                              <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/25 text-xs flex items-start gap-2">
+                                <Bug className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                                <div className="space-y-1">
+                                  {item.bugs_faced && <p className="text-rose-200"><strong>Bugs:</strong> {item.bugs_faced}</p>}
+                                  {item.input_issues && <p className="text-rose-200"><strong>Input / Mic Issues:</strong> {item.input_issues}</p>}
+                                </div>
+                              </div>
+                            )}
+
+                            <div className="flex flex-wrap gap-2 pt-1 text-[11px] text-gray-400">
+                              {item.technical_performance && (
+                                <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10">Tech: {item.technical_performance}</span>
+                              )}
+                              {item.difficulty_level && (
+                                <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10">Difficulty: {item.difficulty_level}</span>
+                              )}
+                              {item.feedback_helpfulness && (
+                                <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10">Helpful: {item.feedback_helpfulness}</span>
+                              )}
+                              {item.recommended && (
+                                <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10 flex items-center gap-1">
+                                  <ThumbsUp className="w-3 h-3 text-emerald-400" /> Recommend: {item.recommended}
+                                </span>
+                              )}
+                              {(item.modes_practiced || []).map((m: string, idx: number) => (
+                                <span key={idx} className="px-2 py-0.5 rounded bg-sky-500/10 border border-sky-500/20 text-sky-300">{m}</span>
+                              ))}
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </CardContent>
+                  </Card>
+                </motion.div>
+              );
+            })()}
 
           </AnimatePresence>
         </div>

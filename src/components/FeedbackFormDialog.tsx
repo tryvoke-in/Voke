@@ -257,15 +257,20 @@ export const FeedbackFormDialog = ({
           bugs_faced: finalBugs,
           collegeContext: collegeContext || null,
           studentEmail: collegeContext?.studentEmail || user?.email || "anonymous_student",
+          studentName: user?.user_metadata?.full_name || collegeContext?.studentEmail?.split("@")[0] || "Interview Student",
+          userId: user?.id || null,
           submittedAt: new Date().toISOString()
         };
 
-        await supabase.from("waitlist").insert({
+        const { error: waitlistInsertErr } = await supabase.from("waitlist").insert({
           email: collegeContext?.studentEmail || user?.email || `feedback-${Date.now()}@voke.internal`,
-          full_name: collegeContext?.collegeName ? `${collegeContext.collegeName} Student` : (user?.user_metadata?.full_name || "Interview Student"),
+          college_name: collegeContext?.collegeName || collegeContext?.driveTitle || "Platform Interview",
           phone_number: JSON.stringify(feedbackPayload),
           status: "interview_feedback"
         });
+        if (waitlistInsertErr) {
+          console.warn("[Feedback] waitlist backup insert notice:", waitlistInsertErr);
+        }
       } catch (waitlistErr) {
         console.warn("[Feedback] waitlist backup insert notice:", waitlistErr);
       }

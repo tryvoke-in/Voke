@@ -2324,10 +2324,8 @@ export const collegeService = {
         supabase.from('waitlist').upsert({
           email: `${result.driveId}__${cleanEmail}@candidate.voke.internal`,
           college_name: targetDrive.collegeName,
-          phone_number: JSON.stringify(candidateData),
-          status: 'college_candidate_result',
-          // Store driveId in name field for query
-          name: result.driveId
+          phone_number: JSON.stringify({ ...candidateData, driveId: result.driveId }),
+          status: 'college_candidate_result'
         }, { onConflict: 'email' }).then(({ error }) => {
           if (error) console.warn("Supabase candidate result sync error:", error);
           else console.log(`[CollegeService] ✅ Candidate result synced to Supabase: ${cleanEmail}, score: ${result.score}`);
@@ -2412,11 +2410,14 @@ export const collegeService = {
 
       if (candidateRows && candidateRows.length > 0) {
         for (const row of candidateRows) {
-          if (row.phone_number && row.name) {
+          if (row.phone_number) {
             try {
               const candidate = JSON.parse(row.phone_number);
-              const driveId = row.name;
-              if (combinedMap.has(driveId)) {
+              const driveId =
+                candidate?.driveId ||
+                (row as any).name ||
+                (typeof row.email === 'string' && row.email.includes('__') ? row.email.split('__')[0] : '');
+              if (driveId && combinedMap.has(driveId)) {
                 const drive = combinedMap.get(driveId)!;
                 const existing = drive.candidates || [];
                 const filtered = existing.filter((c: any) => c.studentEmail !== candidate.studentEmail);
