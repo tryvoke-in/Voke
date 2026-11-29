@@ -130,6 +130,7 @@ const AdminDashboard = () => {
   const [isLoadingFeedback, setIsLoadingFeedback] = useState(false);
   const [feedbackSearchQuery, setFeedbackSearchQuery] = useState("");
   const [feedbackFilter, setFeedbackFilter] = useState<"all" | "college" | "bugs" | "low_rating">("all");
+  const [adminSessionEmail, setAdminSessionEmail] = useState<string>("");
 
   const getUserActivitySummary = (user: any) => {
     const userActs = activities.filter(a => a.user_id === user.id || (user.email && a.user_email === user.email));
@@ -403,7 +404,12 @@ const AdminDashboard = () => {
   const fetchFeedback = async () => {
     setIsLoadingFeedback(true);
     try {
-      const [{ data: wlRows }, { data: ufRows }, { data: profileRows }] = await Promise.all([
+      const { data: authData } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
+      if (authData?.user?.email) {
+        setAdminSessionEmail(authData.user.email);
+      }
+
+      const [{ data: wlRows }, { data: ufRows, error: ufErr }, { data: profileRows }] = await Promise.all([
         supabase
           .from('waitlist')
           .select('*')
@@ -417,6 +423,10 @@ const AdminDashboard = () => {
           .from('profiles')
           .select('id, email, full_name')
       ]);
+
+      if (ufErr) {
+        console.warn('[AdminDashboard] user_feedback query notice:', ufErr);
+      }
 
       const profileById = new Map<string, { email?: string; full_name?: string }>();
       (profileRows || []).forEach((p: any) => {
@@ -2860,8 +2870,44 @@ const AdminDashboard = () => {
                       {isLoadingFeedback ? (
                         <div className="py-12 text-center text-gray-400 text-sm">Loading interview feedback...</div>
                       ) : filteredFeedback.length === 0 ? (
-                        <div className="py-12 text-center text-gray-400 text-sm border border-dashed border-white/10 rounded-xl">
-                          No feedback entries match the current filter yet. Completed post-interview feedback forms appear here automatically.
+                        <div className="py-8 px-6 text-center text-gray-400 text-sm border border-dashed border-white/10 rounded-xl space-y-4">
+                          <p>
+                            {feedbackEntries.length === 0
+                              ? "No feedback rows returned for the current Supabase session yet."
+                              : "No feedback entries match the active search or filter."}
+                          </p>
+                          {feedbackEntries.length === 0 && (
+                            <div className="max-w-2xl mx-auto p-4 rounded-xl bg-amber-500/10 border border-amber-500/25 text-left text-xs text-amber-200 space-y-2">
+                              <p className="font-semibold text-amber-300">
+                                Why past `user_feedback` rows may be hidden{adminSessionEmail ? ` for ${adminSessionEmail}` : ""}:
+                              </p>
+                              <p className="text-amber-100/80 leading-relaxed">
+                                Supabase&apos;s <code className="px-1 py-0.5 rounded bg-black/40">user_feedback</code> table initially restricts <code className="px-1 py-0.5 rounded bg-black/40">SELECT</code> to <code className="px-1 py-0.5 rounded bg-black/40">sharma.priyanshu3434@gmail.com</code>. Run the RLS migration once in Supabase SQL Editor to view all historical submissions across all Admin emails:
+                              </p>
+                              <div className="flex items-center gap-2 flex-wrap pt-1">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  onClick={() => {
+                                    const sql = `DROP POLICY IF EXISTS "Admins can view feedback" ON public.user_feedback;\nCREATE POLICY "Admins can view feedback"\n  ON public.user_feedback FOR SELECT\n  USING (\n    (auth.jwt() ->> 'email') IN (\n      'sharma.priyanshu3434@gmail.com',\n      'nikhilbhor201@gmail.com',\n      'ompawar396@gmail.com'${adminSessionEmail && !["sharma.priyanshu3434@gmail.com", "nikhilbhor201@gmail.com", "ompawar396@gmail.com"].includes(adminSessionEmail) ? `,\n      '${adminSessionEmail}'` : ""}\n    )\n  );`;
+                                    navigator.clipboard.writeText(sql);
+                                    toast.success("Copied Supabase RLS SQL to clipboard!");
+                                  }}
+                                  className="bg-amber-500 hover:bg-amber-600 text-black font-semibold text-xs h-8"
+                                >
+                                  Copy Supabase RLS SQL
+                                </Button>
+                                <a
+                                  href="https://supabase.com/dashboard/project/ubktoscausselrtpuxux/sql/new"
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-xs font-semibold text-sky-300 hover:underline px-2 py-1"
+                                >
+                                  Open Supabase SQL Editor <ExternalLink className="w-3 h-3" />
+                                </a>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       ) : (
                         filteredFeedback.map((item) => (
