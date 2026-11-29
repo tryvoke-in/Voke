@@ -7,21 +7,27 @@ import {
 } from 'recharts';
 import { TrendingUp, Users, Activity, Mail } from 'lucide-react';
 
+import { getISTDateKey } from "@/services/adminInterviewStatsService";
+
 interface TractionChartWidgetProps {
   users?: any[];
   waitlist?: any[];
   totalSessions?: number;
   activities?: any[];
+  interviewDailyCounts?: Record<string, number>;
+  firstInterviewDate?: string | null;
 }
 
 export const TractionChartWidget: React.FC<TractionChartWidgetProps> = ({
   users = [],
   waitlist = [],
-  totalSessions = 112,
-  activities = []
+  totalSessions = 0,
+  activities = [],
+  interviewDailyCounts = {},
+  firstInterviewDate = null
 }) => {
 
-  // Compute All-Time cumulative growth timeline
+  // Compute All-Time cumulative growth timeline starting from earliest user or very first Voke interview
   const chartDataResult = useMemo(() => {
     const now = new Date();
     
@@ -30,17 +36,29 @@ export const TractionChartWidget: React.FC<TractionChartWidgetProps> = ({
     const sortedWaitlist = [...waitlist].sort((a, b) => new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime());
     const sortedActivities = [...activities].sort((a, b) => new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime());
 
-    // Determine timeline start date
+    // Determine timeline start date (include very first interview date from DB)
     const earliestUser = sortedUsers[0]?.created_at ? new Date(sortedUsers[0].created_at) : null;
     const earliestWaitlist = sortedWaitlist[0]?.created_at ? new Date(sortedWaitlist[0].created_at) : null;
+    const earliestInterview = firstInterviewDate ? new Date(firstInterviewDate) : null;
+    const candidates = [earliestUser, earliestWaitlist, earliestInterview].filter((d): d is Date => !!d && !isNaN(d.getTime()));
     
-    let startDate = earliestUser || earliestWaitlist || new Date(now.getFullYear(), now.getMonth() - 5, 1);
-    // Ensure at least 3-4 months window so the graph looks smooth
+    let startDate = candidates.length > 0
+      ? new Date(Math.min(...candidates.map(d => d.getTime())))
+      : new Date(now.getFullYear(), now.getMonth() - 5, 1);
+    // Ensure at least 3 months window so the graph looks smooth
     if (now.getTime() - startDate.getTime() < 90 * 24 * 60 * 60 * 1000) {
-      startDate = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+      startDate = new Date(now.getFullYear(), now.getMonth() - 3, 1);
     }
 
     startDate.setHours(0, 0, 0, 0);
+
+    const startKey = getISTDateKey(startDate);
+    const dailyEntries = Object.entries(interviewDailyCounts);
+    const hasRealDailyCounts = dailyEntries.length > 0;
+
+    // Helper: sum real daily counts in [fromKey, toKey] inclusive
+    const sumRealInterviewsInRange = (fromKey: string, toKey: string) =>
+      dailyEntries.reduce((sum, [k, v]) => (k >= fromKey && k <= toKey ? sum + v : sum), 0);
 
     // Calculate baseline totals prior to startDate
     let runningUsers = sortedUsers.filter(u => u.created_at && new Date(u.created_at) < startDate).length;
@@ -49,46 +67,41 @@ export const TractionChartWidget: React.FC<TractionChartWidgetProps> = ({
     const sessionActivities = sortedActivities.filter(a => 
       a.event_type?.includes('session') || a.event_type?.includes('interview') || a.page_url?.includes('interview')
     );
-    const priorActivities = sortedActivities.filter(a => a.created_at && new Date(a.created_at) < startDate).length;
-    const totalActivityCount = sortedActivities.length || 1;
-    let runningInterviews = Math.round((priorActivities / totalActivityCount) * totalSessions);
+    let runningInterviews = hasRealDailyCounts
+      ? dailyEntries.reduce((sum, [k, v]) => (k < startKey ? sum + v : sum), 0)
+      : 0;
 
     const points: any[] = [];
     const totalMonths = (now.getFullYear() - startDate.getFullYear()) * 12 + (now.getMonth() - startDate.getMonth());
 
     if (totalMonths <= 3) {
-      // Bi-weekly or weekly points for smooth curve
       const curr = new Date(startDate);
       while (curr <= now) {
         const nextDate = new Date(curr);
-        nextDate.setDate(nextDate.getDate() + 7);
+        nextDate.setDate(nextDate.getDate() + 6);
+        const clampedEnd = nextDate > now ? now : nextDate;
 
         const newUsers = sortedUsers.filter(u => {
           if (!u.created_at) return false;
           const d = new Date(u.created_at);
-          return d >= curr && d <= nextDate;
+          return d >= curr && d <= clampedEnd;
         }).length;
 
         const newWaitlist = sortedWaitlist.filter(w => {
           if (!w.created_at) return false;
           const d = new Date(w.created_at);
-          return d >= curr && d <= nextDate;
+          return d >= curr && d <= clampedEnd;
         }).length;
 
-        const weekActs = sortedActivities.filter(a => {
-          if (!a.created_at) return false;
-          const d = new Date(a.created_at);
-          return d >= curr && d <= nextDate;
-        }).length;
-
-        const newInterviews = Math.max(
-          sessionActivities.filter(a => {
-            if (!a.created_at) return false;
-            const d = new Date(a.created_at);
-            return d >= curr && d <= nextDate;
-          }).length,
-          weekActs > 0 ? Math.ceil((weekActs / totalActivityCount) * Math.max(totalSessions, 10)) : 0
-        );
+        const rangeFromKey = getISTDateKey(curr);
+        const rangeToKey = getISTDateKey(clampedEnd);
+        const newInterviews = hasRealDailyCounts
+          ? sumRealInterviewsInRange(rangeFromKey, rangeToKey)
+          : sessionActivities.filter(a => {
+              if (!a.created_at) return false;
+              const d = new Date(a.created_at);
+              return d >= curr && d <= clampedEnd;
+            }).length;
 
         runningUsers += newUsers;
         runningWaitlist += newWaitlist;
@@ -99,7 +112,7 @@ export const TractionChartWidget: React.FC<TractionChartWidgetProps> = ({
           fullDate: curr.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
           users: runningUsers,
           waitlist: runningWaitlist,
-          interviews: Math.min(runningInterviews, Math.max(totalSessions, runningUsers))
+          interviews: runningInterviews
         });
 
         curr.setDate(curr.getDate() + 7);
@@ -109,33 +122,29 @@ export const TractionChartWidget: React.FC<TractionChartWidgetProps> = ({
       const curr = new Date(startDate.getFullYear(), startDate.getMonth(), 1);
       while (curr <= now) {
         const monthEnd = new Date(curr.getFullYear(), curr.getMonth() + 1, 0, 23, 59, 59);
+        const clampedEnd = monthEnd > now ? now : monthEnd;
 
         const newUsers = sortedUsers.filter(u => {
           if (!u.created_at) return false;
           const d = new Date(u.created_at);
-          return d >= curr && d <= monthEnd;
+          return d >= curr && d <= clampedEnd;
         }).length;
 
         const newWaitlist = sortedWaitlist.filter(w => {
           if (!w.created_at) return false;
           const d = new Date(w.created_at);
-          return d >= curr && d <= monthEnd;
+          return d >= curr && d <= clampedEnd;
         }).length;
 
-        const monthActs = sortedActivities.filter(a => {
-          if (!a.created_at) return false;
-          const d = new Date(a.created_at);
-          return d >= curr && d <= monthEnd;
-        }).length;
-
-        const newInterviews = Math.max(
-          sessionActivities.filter(a => {
-            if (!a.created_at) return false;
-            const d = new Date(a.created_at);
-            return d >= curr && d <= monthEnd;
-          }).length,
-          monthActs > 0 ? Math.ceil((monthActs / totalActivityCount) * Math.max(totalSessions, 10)) : 0
-        );
+        const rangeFromKey = getISTDateKey(curr);
+        const rangeToKey = getISTDateKey(clampedEnd);
+        const newInterviews = hasRealDailyCounts
+          ? sumRealInterviewsInRange(rangeFromKey, rangeToKey)
+          : sessionActivities.filter(a => {
+              if (!a.created_at) return false;
+              const d = new Date(a.created_at);
+              return d >= curr && d <= clampedEnd;
+            }).length;
 
         runningUsers += newUsers;
         runningWaitlist += newWaitlist;
@@ -146,27 +155,27 @@ export const TractionChartWidget: React.FC<TractionChartWidgetProps> = ({
           fullDate: curr.toLocaleDateString('en-US', { month: 'long', year: 'numeric' }),
           users: runningUsers,
           waitlist: runningWaitlist,
-          interviews: Math.min(runningInterviews, Math.max(totalSessions, runningUsers))
+          interviews: runningInterviews
         });
 
         curr.setMonth(curr.getMonth() + 1);
       }
     }
 
-    // Ensure final point matches exact current totals
+    // Ensure final point matches exact DB totals (never dummy 112)
     if (points.length > 0) {
       points[points.length - 1].users = users.length || points[points.length - 1].users;
       points[points.length - 1].waitlist = waitlist.length || points[points.length - 1].waitlist;
-      points[points.length - 1].interviews = Math.max(totalSessions, 112);
+      points[points.length - 1].interviews = totalSessions;
     }
 
     return {
       points,
       totalUsers: users.length || 0,
       totalWaitlist: waitlist.length || 0,
-      totalInterviews: Math.max(totalSessions, 112)
+      totalInterviews: totalSessions
     };
-  }, [users, waitlist, totalSessions, activities]);
+  }, [users, waitlist, totalSessions, activities, interviewDailyCounts, firstInterviewDate]);
 
   // Custom sleek Tooltip
   const CustomTooltip = ({ active, payload, label }: any) => {

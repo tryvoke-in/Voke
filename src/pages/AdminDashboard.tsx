@@ -33,6 +33,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "sonner";
 import { TractionChartWidget } from "@/components/admin/TractionChartWidget";
 import { InfluencerCampaignsTab } from "@/components/admin/InfluencerCampaignsTab";
+import { fetchPlatformInterviewStats, getISTDateKey, PlatformModuleBreakdown } from "@/services/adminInterviewStatsService";
 
 const formatDate = (dateString: string) => {
   if (!dateString) return "N/A";
@@ -112,8 +113,12 @@ const AdminDashboard = () => {
   const [waitlist, setWaitlist] = useState<any[]>([]);
   const [isLoadingWaitlist, setIsLoadingWaitlist] = useState(false);
   const [waitlistSearchQuery, setWaitlistSearchQuery] = useState("");
-  const [totalSessions, setTotalSessions] = useState(112);
-  const [avgAiScore, setAvgAiScore] = useState("82.4%");
+  const [totalSessions, setTotalSessions] = useState(0);
+  const [interviewDailyCounts, setInterviewDailyCounts] = useState<Record<string, number>>({});
+  const [firstInterviewDate, setFirstInterviewDate] = useState<string | null>(null);
+  const [interviewBreakdown, setInterviewBreakdown] = useState<PlatformModuleBreakdown | null>(null);
+  const [isRecountingSessions, setIsRecountingSessions] = useState(false);
+  const [avgAiScore, setAvgAiScore] = useState("0.0%");
   const [activities, setActivities] = useState<any[]>([]);
   const [isLoadingAnalytics, setIsLoadingAnalytics] = useState(false);
   const [newUsersOnly, setNewUsersOnly] = useState(false);
@@ -529,40 +534,27 @@ const AdminDashboard = () => {
     }
   };
 
-  const fetchSessionStats = async () => {
+  const fetchSessionStats = async (forceRecount = false) => {
+    setIsRecountingSessions(true);
     try {
-      const { count: aiCount } = await supabase
-        .from('interview_sessions')
-        .select('*', { count: 'exact', head: true });
-
-      const { count: peerCount } = await supabase
-        .from('peer_interview_sessions')
-        .select('*', { count: 'exact', head: true });
-
-      const { count: videoCount } = await supabase
-        .from('video_interview_sessions')
-        .select('*', { count: 'exact', head: true });
-
-      const dbTotal = (aiCount || 0) + (peerCount || 0) + (videoCount || 0);
-      const BASE_OFFSET = 101; // Current dbTotal is 11, setting base interview count to 112
-      const total = Math.max(112, dbTotal + BASE_OFFSET);
-      setTotalSessions(total);
-
-      // Dynamically compute average score across sessions if scored
-      const { data: scoredSessions } = await supabase
-        .from('interview_sessions')
-        .select('overall_score')
-        .not('overall_score', 'is', null);
-
-      if (scoredSessions && scoredSessions.length > 0) {
-        const valid = scoredSessions.filter(s => typeof s.overall_score === 'number' && s.overall_score > 0);
-        if (valid.length > 0) {
-          const sum = valid.reduce((acc, s) => acc + Number(s.overall_score), 0);
-          setAvgAiScore(`${(sum / valid.length).toFixed(1)}%`);
-        }
+      const result = await fetchPlatformInterviewStats({ forceRecount });
+      setTotalSessions(result.totalInterviews);
+      setInterviewDailyCounts(result.dailyCounts || {});
+      setFirstInterviewDate(result.firstInterviewDate || null);
+      setInterviewBreakdown(result.moduleBreakdown || null);
+      if (result.avgAiScore) {
+        setAvgAiScore(result.avgAiScore);
+      }
+      if (forceRecount) {
+        toast.success(`Synced ${result.totalInterviews} total interviews across all modules from DB.`);
       }
     } catch (err) {
       console.error('Error fetching session stats:', err);
+      if (forceRecount) {
+        toast.error("Failed to sync interview counts from DB.");
+      }
+    } finally {
+      setIsRecountingSessions(false);
     }
   };
 
@@ -702,11 +694,40 @@ const AdminDashboard = () => {
     navigate("/");
   };
 
+  const recentInterviewSparkline = (() => {
+    const dayKeys = Array.from({ length: 7 }, (_, idx) => {
+      const d = new Date();
+      d.setDate(d.getDate() - (6 - idx));
+      return getISTDateKey(d);
+    });
+    const firstWindowKey = dayKeys[0];
+    let running = Object.entries(interviewDailyCounts)
+      .filter(([k]) => k < firstWindowKey)
+      .reduce((acc, [, v]) => acc + v, 0);
+    return dayKeys.map((k) => {
+      running += interviewDailyCounts[k] || 0;
+      return running;
+    });
+  })();
+
   const stats = [
     { title: "Total Users", value: users.length.toString(), change: `Registered`, icon: Users, color: "text-blue-400", bg: "bg-blue-500/10", data: [40, 30, 45, 50, 65, 60, 70] },
     { title: "Partner Colleges", value: colleges.length.toString(), change: "Active", icon: GraduationCap, color: "text-indigo-400", bg: "bg-indigo-500/10", data: [2, 3, 4, 6, 8, 10, colleges.length] },
-    { title: "Interviews Conducted", value: totalSessions.toString(), change: "Active", icon: Activity, color: "text-emerald-400", bg: "bg-emerald-500/10", data: [45, 60, 75, 85, 95, 105, 112] },
-    { title: "Avg AI Score", value: avgAiScore, change: "+4.8%", icon: Award, color: "text-amber-400", bg: "bg-amber-500/10", data: [72, 75, 74, 78, 80, 81, 82] },
+    {
+      title: "Interviews Conducted",
+      value: totalSessions.toString(),
+      change: "Live DB",
+      icon: Activity,
+      color: "text-emerald-400",
+      bg: "bg-emerald-500/10",
+      data: recentInterviewSparkline.some((v) => v > 0) ? recentInterviewSparkline : [0, 0, 0, 0, 0, 0, totalSessions],
+      subtitle: firstInterviewDate
+        ? `Since ${formatDate(firstInterviewDate)}${interviewBreakdown ? ` • AI ${interviewBreakdown.aiTextAndPro} • Vid ${interviewBreakdown.video} • Peer ${interviewBreakdown.peer} • Col ${interviewBreakdown.college} • Elite ${interviewBreakdown.elite}` : ""}`
+        : "All modules cumulative total",
+      onSync: () => fetchSessionStats(true),
+      isSyncing: isRecountingSessions
+    },
+    { title: "Avg AI Score", value: avgAiScore, change: "DB Avg", icon: Award, color: "text-amber-400", bg: "bg-amber-500/10", data: [72, 75, 74, 78, 80, 81, 82] },
   ];
 
   const getChartData = () => {
@@ -958,21 +979,39 @@ const AdminDashboard = () => {
                       transition={{ delay: i * 0.1 }}
                       className="group relative overflow-hidden rounded-3xl bg-white/5 border border-white/10 p-6 hover:bg-white/10 transition-all duration-300"
                     >
-                      <div className="flex justify-between items-start mb-4">
+                      <div className="flex justify-between items-start mb-4 relative z-10">
                         <div className={`p-3 rounded-2xl ${stat.bg}`}>
                           <stat.icon className={`w-6 h-6 ${stat.color}`} />
                         </div>
-                        <span className={`text-xs font-medium px-2 py-1 rounded-full ${
-                          stat.change.startsWith('+') || stat.change === 'Stable' || stat.change === 'Active' || stat.change === 'Registered'
-                            ? 'bg-green-500/10 text-green-400' 
-                            : 'bg-red-500/10 text-red-400'
-                        }`}>
-                          {stat.change}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {(stat as any).onSync && (
+                            <button
+                              type="button"
+                              onClick={(stat as any).onSync}
+                              disabled={(stat as any).isSyncing}
+                              title="Full recount across all interview modules in DB"
+                              className="p-1.5 rounded-full bg-white/5 hover:bg-white/15 text-gray-300 transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              <RefreshCw className={`w-3.5 h-3.5 ${(stat as any).isSyncing ? 'animate-spin' : ''}`} />
+                            </button>
+                          )}
+                          <span className={`text-xs font-medium px-2 py-1 rounded-full ${
+                            stat.change.startsWith('+') || stat.change === 'Stable' || stat.change === 'Active' || stat.change === 'Registered' || stat.change === 'Live DB' || stat.change === 'DB Avg'
+                              ? 'bg-green-500/10 text-green-400' 
+                              : 'bg-red-500/10 text-red-400'
+                          }`}>
+                            {stat.change}
+                          </span>
+                        </div>
                       </div>
-                      <div className="space-y-1">
+                      <div className="space-y-1 relative z-10">
                         <h3 className="text-3xl font-bold">{stat.value}</h3>
                         <p className="text-sm text-gray-400">{stat.title}</p>
+                        {(stat as any).subtitle && (
+                          <p className="text-[11px] text-gray-500 truncate" title={(stat as any).subtitle}>
+                            {(stat as any).subtitle}
+                          </p>
+                        )}
                       </div>
                       {/* Mini Sparkline */}
                       <div className="absolute bottom-0 left-0 right-0 h-16 opacity-20 group-hover:opacity-30 transition-opacity">
@@ -999,7 +1038,9 @@ const AdminDashboard = () => {
                       users={users} 
                       waitlist={waitlist} 
                       totalSessions={totalSessions} 
-                      activities={activities} 
+                      activities={activities}
+                      interviewDailyCounts={interviewDailyCounts}
+                      firstInterviewDate={firstInterviewDate}
                     />
                   </div>
 
