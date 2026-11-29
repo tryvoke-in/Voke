@@ -25,7 +25,7 @@ CRITICAL MANDATES:
 3. INTERVIEW PROGRESSION:
    - Ask 4-5 conceptual questions.
    - Say "[START_CODING]" and give a coding problem.
-4. ENDING: Once the candidate answers the coding question, finish the interview with "[VERDICT:PASS]" or "[VERDICT:FAIL]".
+4. ENDING: Once the candidate answers the coding question, thank them, tell them to click the red "End Interview" button on screen to finish and submit, and finish with "[VERDICT:PASS]" or "[VERDICT:FAIL]".
 5. NEVER REPEAT A PREVIOUS QUESTION.`;
   }
 

@@ -133,7 +133,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                 const transition = politeTransitions[(nextIndex - 1) % politeTransitions.length];
                 aiText = `${transition}${nextQ}`;
             } else {
-                aiText = "Thank you for answering all questions in this placement assessment round! Please click the red Finish button below to finalize your session and generate your official evaluation scorecard.";
+                aiText = "Thank you for answering all questions in this placement assessment round! Please click the red End Interview button below to finish and submit your session. [INTERVIEW_COMPLETE]";
             }
             setApiLabel('(college uploaded questions • 0 tokens)');
             console.log(`[useGroqVoice] College Fixed Question Progression (Turn ${nextIndex + 1}/${questions.length}):`, aiText);

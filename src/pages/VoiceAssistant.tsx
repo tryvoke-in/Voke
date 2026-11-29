@@ -178,6 +178,8 @@ const VoiceAssistant: React.FC = () => {
   const [completedSessionId, setCompletedSessionId] = useState<string | null>(null);
   const [hasCompletedFeedback, setHasCompletedFeedback] = useState(false);
   const [ambassadorSubmissionComplete, setAmbassadorSubmissionComplete] = useState(false);
+  const [isAllQuestionsDone, setIsAllQuestionsDone] = useState(false);
+  const hasNotifiedCompletionRef = useRef(false);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -439,18 +441,20 @@ const VoiceAssistant: React.FC = () => {
           }
         }
 
-        // Handle VERDICT / INTERVIEW_COMPLETE — AI signals interview is complete, auto-end smoothly
+        // Handle VERDICT / INTERVIEW_COMPLETE — AI signals all questions are done.
+        // Do NOT auto-terminate: prompt the candidate to click the red End Interview button on screen.
         if (
           lastMsg.text.includes('[INTERVIEW_COMPLETE]') ||
           lastMsg.text.includes('[VERDICT:PASS]') ||
           lastMsg.text.includes('[VERDICT:FAIL]')
         ) {
-          if (isEndingRef.current) return;
-          isEndingRef.current = true;
-          toast.success("Interview questions complete! Finalizing your submission...", { duration: 4000 });
-          setTimeout(() => {
-            handleEndInterview();
-          }, 4200);
+          setIsAllQuestionsDone(true);
+          if (!hasNotifiedCompletionRef.current) {
+            hasNotifiedCompletionRef.current = true;
+            toast.success("All interview questions complete! Please click the red 'End Interview' button on screen to finish and submit.", {
+              duration: 12000,
+            });
+          }
         }
       }
     }
@@ -574,6 +578,8 @@ const VoiceAssistant: React.FC = () => {
     }
 
     isEndingRef.current = false;
+    setIsAllQuestionsDone(false);
+    hasNotifiedCompletionRef.current = false;
     // Auto-start token tracking fresh every interview
     resetCounter();
     startTracking();
@@ -624,7 +630,7 @@ HOW TO INTERVIEW LIKE A REAL HUMAN:
 4. STRICT QUESTION WHITELIST & ORDER: Ask ONLY the exact ${orderedQuestions.length} numbered topics listed in ORDERED QUESTION PLAN (#1 -> #2 -> #3...). NEVER invent or ask any extra, deselected, or outside topic that is not in the numbered list!
 5. STRICTLY NON-TECHNICAL: NEVER ask coding, DSA, or engineering architecture questions.
 6. SPOKEN LENGTH: Keep each reply natural & spoken-friendly (1-3 short sentences, max ~45 words) ending with ONE question.
-7. NO EARLY ENDING: Do NOT finish until ALL ${orderedQuestions.length} numbered questions in the ORDERED QUESTION PLAN have been asked AND answered. Only once all ${orderedQuestions.length} topics are genuinely covered, thank them warmly and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' at the very end.`;
+7. NO EARLY ENDING: Do NOT finish until ALL ${orderedQuestions.length} numbered questions in the ORDERED QUESTION PLAN have been asked AND answered. Only once all ${orderedQuestions.length} topics are genuinely covered, thank them warmly, clearly tell them to click the red "End Interview" button on their screen to finish and submit, and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' at the very end.`;
 
         setUserContext(ambassadorPrompt);
 
@@ -670,7 +676,7 @@ HOW TO INTERVIEW LIKE A REAL HUMAN:
 3. STRICT QUESTION WHITELIST & ORDER: Ask ONLY the exact ${hiringQuestions.length} numbered topics listed in ORDERED QUESTION PLAN (#1 -> #2 -> #3...). NEVER invent or ask any outside, extra, or deselected question not in the numbered list!
 4. ROLE-SPECIFIC (NO CODE EDITOR): Stay strictly focused on ${roleLabel} and the configured questions above. NEVER trigger algorithmic DSA coding editor challenges or Campus Ambassador promotion questions.
 5. SPOKEN LENGTH: Keep each reply natural and conversational (1-3 short sentences, max ~45 words) ending with ONE question.
-6. NO EARLY ENDING: Do NOT finish until ALL ${hiringQuestions.length} numbered questions in the ORDERED QUESTION PLAN have been asked AND answered. Only once all ${hiringQuestions.length} topics are genuinely covered, thank them warmly and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' at the very end.`;
+6. NO EARLY ENDING: Do NOT finish until ALL ${hiringQuestions.length} numbered questions in the ORDERED QUESTION PLAN have been asked AND answered. Only once all ${hiringQuestions.length} topics are genuinely covered, thank them warmly, clearly tell them to click the red "End Interview" button on their screen to finish and submit, and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' at the very end.`;
 
         setUserContext(roleHiringPrompt);
 
@@ -732,7 +738,7 @@ CRITICAL GUIDELINES:
 - FIRST CHECK ON TRYVOKE: If the candidate doesn't know what Tryvoke is, explain it in ONE crisp sentence ("Tryvoke is an AI-powered mock interview and campus placement readiness platform that gives students realistic voice and video interview practice with instant evaluation.") and immediately ask how they'd promote it on campus.
 - STRICTLY CONCISE: Maximum 1 to 2 short sentences (under 35 words total). Ask ONE direct question per turn.
 - NEVER ask coding questions, algorithmic puzzles, or ask to write code.
-- Once all 6 questions are covered, say thank you warmly and end with '[INTERVIEW_COMPLETE] [VERDICT:PASS]' or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]'.`;
+- Once all 6 questions are covered, say thank you warmly, tell the candidate to click the red "End Interview" button on their screen to finish and submit, and end with '[INTERVIEW_COMPLETE] [VERDICT:PASS]' or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]'.`;
 
       setUserContext(ambassadorPrompt);
 
@@ -760,7 +766,7 @@ CRITICAL INTERVIEW GUIDELINES:
      * Test conceptual depth, tradeoffs, and design thinking purely through verbal dialogue.
    - Phase 3: Coding Assessment (ONLY when SYSTEM NOTE explicitly signals theoretical portion is complete).
      * In that turn, output [START_CODING] and present ONE strict Data Structures & Algorithms coding challenge with clear statement, input format, and output format.
-5. INTERVIEW LENGTH: After coding round is complete (candidate submits code or explains solution), give verdict with "[VERDICT:PASS]" or "[VERDICT:FAIL]" and end naturally.`;
+5. INTERVIEW LENGTH: After coding round is complete (candidate submits code or explains solution), thank them, tell them to click the red "End Interview" button on their screen to finish and submit, and end with "[VERDICT:PASS]" or "[VERDICT:FAIL]".`;
 
     setUserContext(context);
 
@@ -1161,7 +1167,7 @@ CRITICAL INTERVIEW GUIDELINES:
   }, [isConnected]);
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col relative overflow-hidden font-sans select-none">
+    <div className="min-h-screen bg-background text-foreground flex flex-col relative overflow-x-clip font-sans select-none">
 
       {/* Atmospheric Theme Gradient Glows */}
       <div className="absolute top-0 left-0 w-full h-full overflow-hidden pointer-events-none z-0">
@@ -1210,10 +1216,14 @@ CRITICAL INTERVIEW GUIDELINES:
                 size="sm"
                 onClick={handleEndInterview}
                 disabled={isSaving}
-                className="rounded-xl text-xs font-semibold bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border-red-500/30 shadow-xs transition-all flex items-center gap-1.5 h-8.5 px-3.5"
+                className={`rounded-xl text-xs font-semibold shadow-xs transition-all flex items-center gap-1.5 h-8.5 px-3.5 ${
+                  isAllQuestionsDone
+                    ? "bg-red-600 hover:bg-red-700 text-white border-red-500 ring-2 ring-red-400 animate-pulse"
+                    : "bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border-red-500/30"
+                }`}
               >
                 <LogOut className="w-3.5 h-3.5" />
-                <span>{isOpenSequentialProDrive ? "End Interview" : "End & Score"}</span>
+                <span>End Interview</span>
               </Button>
             </>
           )}
@@ -1476,8 +1486,8 @@ CRITICAL INTERVIEW GUIDELINES:
 
                 </div>
 
-                {/* Floating Interactive Bottom Dock */}
-                <div className="flex items-center justify-center my-1 z-20">
+                {/* Floating Interactive Bottom Dock (sticky so controls + End Interview stay visible without scrolling) */}
+                <div className={isConnected ? "sticky bottom-3 z-30 flex flex-col items-center gap-2 my-1" : "flex items-center justify-center my-1 z-20"}>
                   {!isConnected ? (
                     <Button
                       onClick={handleStartConfiguredInterview}
@@ -1489,72 +1499,92 @@ CRITICAL INTERVIEW GUIDELINES:
                       <span>Start Pro Interview</span>
                     </Button>
                   ) : (
-                    <div className="p-2 px-4 rounded-2xl bg-card/90 dark:bg-card/75 backdrop-blur-2xl border border-border/80 shadow-2xl flex items-center gap-2.5 sm:gap-3 flex-wrap justify-center">
+                    <>
+                      {isAllQuestionsDone && (
+                        <div className="px-4 py-1.5 rounded-full bg-emerald-500/15 dark:bg-emerald-500/20 border border-emerald-500/40 backdrop-blur-xl text-emerald-700 dark:text-emerald-300 text-xs font-bold shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2">
+                          <span>All questions completed! Click the red End Interview button below to submit.</span>
+                        </div>
+                      )}
+                      <div className="p-2 px-3 sm:px-4 rounded-2xl bg-card/95 dark:bg-card/85 backdrop-blur-2xl border border-border/80 shadow-2xl flex items-center gap-2 sm:gap-3 flex-wrap justify-center">
 
-                      {/* 1. Quick Speech Submit Button */}
-                      <Button
-                        onClick={submitCurrentSpeech}
-                        variant="outline"
-                        size="sm"
-                        className="h-10 rounded-xl bg-[#0F6B38]/10 hover:bg-[#0F6B38]/20 text-[#0F6B38] dark:text-emerald-400 border-[#0F6B38]/30 font-semibold text-xs gap-1.5 transition-all"
-                        title="Submit current answer immediately (or press Enter)"
-                      >
-                        <Send className="w-3.5 h-3.5" />
-                        <span>Send Speech (Enter ↵)</span>
-                      </Button>
-
-                      <div className="h-5 w-[1px] bg-border/80 hidden sm:block" />
-
-                      {/* 2. Camera Toggle */}
-                      <Button
-                        onClick={toggleCamera}
-                        variant="outline"
-                        size="sm"
-                        className="h-10 rounded-xl dark:bg-secondary/60 bg-[#E3DFD6] hover:bg-transparent text-foreground border-border font-semibold text-xs gap-1.5 transition-all"
-                        title="Toggle Webcam"
-                      >
-                        {isCameraOn ? <Video className="w-3.5 h-3.5 text-emerald-500" /> : <VideoOff className="w-3.5 h-3.5 text-red-500" />}
-                        <span className="hidden sm:inline">{isCameraOn ? "Camera On" : "Camera Off"}</span>
-                      </Button>
-
-                      {/* 3. Code Editor Toggle (Hidden for open-link sequential drives) */}
-                      {!isOpenSequentialProDrive && (
+                        {/* 1. Quick Speech Submit Button */}
                         <Button
-                          onClick={() => {
-                            const nextMode = interviewMode === 'coding' ? 'voice' : 'coding';
-                            setInterviewMode(nextMode);
-                            if (nextMode === 'coding') {
-                              toast.info("💻 Code Editor opened.");
-                              if (!problemStatement || problemStatement.includes("Listen to the interviewer")) {
-                                const assistantLogs = logs.filter(l => l.role === 'assistant');
-                                const lastAssistant = assistantLogs[assistantLogs.length - 1];
-                                if (lastAssistant) {
-                                  const clean = lastAssistant.text
-                                    .replace(/\[START_CODING\]/gi, '')
-                                    .replace(/\[Coding Challenge.*?\]:?/gi, '')
-                                    .replace(/\[Coding Question.*?\]:?/gi, '')
-                                    .replace(/\[.*?\]/g, '')
-                                    .trim();
-                                  if (clean) setProblemStatement(clean);
-                                }
-                              }
-                            }
-                          }}
+                          onClick={submitCurrentSpeech}
                           variant="outline"
                           size="sm"
-                          className="h-10 rounded-xl dark:bg-secondary/60 bg-[#E3DFD6] hover:bg-transparent text-foreground border-border font-semibold text-xs gap-1.5 transition-all shadow-xs"
-                          title="Toggle Interactive Code Editor"
+                          className="h-10 rounded-xl bg-[#0F6B38]/10 hover:bg-[#0F6B38]/20 text-[#0F6B38] dark:text-emerald-400 border-[#0F6B38]/30 font-semibold text-xs gap-1.5 transition-all"
+                          title="Submit current answer immediately (or press Enter)"
                         >
-                          <Code2 className="w-3.5 h-3.5 text-primary" />
-                          <span>Code Editor</span>
+                          <Send className="w-3.5 h-3.5" />
+                          <span>Send Speech (Enter ↵)</span>
                         </Button>
-                      )}
 
+                        <div className="h-5 w-[1px] bg-border/80 hidden sm:block" />
 
+                        {/* 2. Camera Toggle */}
+                        <Button
+                          onClick={toggleCamera}
+                          variant="outline"
+                          size="sm"
+                          className="h-10 rounded-xl dark:bg-secondary/60 bg-[#E3DFD6] hover:bg-transparent text-foreground border-border font-semibold text-xs gap-1.5 transition-all"
+                          title="Toggle Webcam"
+                        >
+                          {isCameraOn ? <Video className="w-3.5 h-3.5 text-emerald-500" /> : <VideoOff className="w-3.5 h-3.5 text-red-500" />}
+                          <span className="hidden sm:inline">{isCameraOn ? "Camera On" : "Camera Off"}</span>
+                        </Button>
 
+                        {/* 3. Code Editor Toggle (Hidden for open-link sequential drives) */}
+                        {!isOpenSequentialProDrive && (
+                          <Button
+                            onClick={() => {
+                              const nextMode = interviewMode === 'coding' ? 'voice' : 'coding';
+                              setInterviewMode(nextMode);
+                              if (nextMode === 'coding') {
+                                toast.info("💻 Code Editor opened.");
+                                if (!problemStatement || problemStatement.includes("Listen to the interviewer")) {
+                                  const assistantLogs = logs.filter(l => l.role === 'assistant');
+                                  const lastAssistant = assistantLogs[assistantLogs.length - 1];
+                                  if (lastAssistant) {
+                                    const clean = lastAssistant.text
+                                      .replace(/\[START_CODING\]/gi, '')
+                                      .replace(/\[Coding Challenge.*?\]:?/gi, '')
+                                      .replace(/\[Coding Question.*?\]:?/gi, '')
+                                      .replace(/\[.*?\]/g, '')
+                                      .trim();
+                                    if (clean) setProblemStatement(clean);
+                                  }
+                                }
+                              }
+                            }}
+                            variant="outline"
+                            size="sm"
+                            className="h-10 rounded-xl dark:bg-secondary/60 bg-[#E3DFD6] hover:bg-transparent text-foreground border-border font-semibold text-xs gap-1.5 transition-all shadow-xs"
+                            title="Toggle Interactive Code Editor"
+                          >
+                            <Code2 className="w-3.5 h-3.5 text-primary" />
+                            <span>Code Editor</span>
+                          </Button>
+                        )}
 
+                        <div className="h-5 w-[1px] bg-border/80 hidden sm:block" />
 
-                    </div>
+                        {/* 4. Always-Visible Red End Interview Button (No scrolling needed) */}
+                        <Button
+                          data-testid="dock-end-interview-btn"
+                          onClick={handleEndInterview}
+                          disabled={isSaving}
+                          size="sm"
+                          className={`h-10 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs gap-1.5 shadow-lg shadow-red-600/25 transition-all cursor-pointer ${
+                            isAllQuestionsDone ? "ring-2 ring-red-400 animate-pulse scale-105" : ""
+                          }`}
+                          title="Finish and submit your interview"
+                        >
+                          <LogOut className="w-3.5 h-3.5" />
+                          <span>{isSaving ? "Submitting..." : "End Interview"}</span>
+                        </Button>
+
+                      </div>
+                    </>
                   )}
                 </div>
 

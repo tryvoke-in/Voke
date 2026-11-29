@@ -150,7 +150,7 @@ export class StandardVoiceBrain implements IVoiceBrain {
                 : "(if genuine, persuasive & practical Tryvoke/Voke promotion)";
 
             if (safetyValveHit || (nextUnaskedIdx === -1 && remainingCount === 0)) {
-                timeDirective = `\n\n[SYSTEM NOTE: ALL ${targetQuestionCount} selected questions from the ORDERED QUESTION PLAN have now been asked AND answered. Do NOT ask any new main questions. Thank the candidate warmly for their time and thoughtful answers, say goodbye naturally, and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' ${rolePassHint} or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' (if weak/unresponsive) at the very end.]`;
+                timeDirective = `\n\n[SYSTEM NOTE: ALL ${targetQuestionCount} selected questions from the ORDERED QUESTION PLAN have now been asked AND answered. Do NOT ask any new main questions. Thank the candidate warmly for their time, explicitly tell them to click the red "End Interview" button on their screen to finish and submit, and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' ${rolePassHint} or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' (if weak/unresponsive) at the very end.]`;
             } else {
                 const nextQuestionNumber = nextUnaskedIdx + 1;
                 const nextQuestionText = orderedPlan[nextUnaskedIdx] || `Question #${nextQuestionNumber}`;
@@ -179,7 +179,7 @@ HOW TO RESPOND THIS TURN:
                 timeDirective = "\n\n[SYSTEM NOTE: The 20-minute theoretical portion is complete. In your next response, you MUST say '[START_CODING]' and give a standard Data Structures & Algorithms (DSA) coding problem. Provide a clear problem statement, sample input, and sample output.]";
                 this.hasTriggeredCoding = true;
             } else if (elapsedMinutes >= 25) {
-                timeDirective = "\n\n[SYSTEM NOTE: The interview time limit is up. You MUST end the interview NOW by saying '[VERDICT:PASS]' or '[VERDICT:FAIL]'. Do not ask any more questions.]";
+                timeDirective = "\n\n[SYSTEM NOTE: The interview time limit is up. Thank the candidate warmly, tell them to click the red \"End Interview\" button on screen to submit, and end with '[VERDICT:PASS]' or '[VERDICT:FAIL]'. Do not ask any more questions.]";
             } else if (!this.hasTriggeredCoding) {
                 timeDirective = "\n\n[SYSTEM NOTE: Current Phase = THEORETICAL & ARCHITECTURAL DEPTH. You MUST ask purely theoretical, conceptual, and architectural questions about their domain, technical stack, internals, or project architecture. DO NOT ask coding problems, DSA puzzle questions, or ask the candidate to write code. Only verbal theoretical questions are allowed.]";
             }
@@ -387,12 +387,12 @@ HOW TO RESPOND THIS TURN:
                     aiText = orderedPlan[nextUnaskedIdx];
                 } else {
                     aiText = isRoleHiring
-                        ? "Thank you so much for walking through every question with me today! Our hiring team will review your responses and reach out soon. [INTERVIEW_COMPLETE] [VERDICT:PASS]"
-                        : "Thank you so much for sharing your ideas across all questions today! Our campus team will review your interview and follow up soon. [INTERVIEW_COMPLETE] [VERDICT:PASS]";
+                        ? "Thank you so much for walking through every question with me today! All questions are now complete — please click the red End Interview button on your screen to finish and submit. [INTERVIEW_COMPLETE] [VERDICT:PASS]"
+                        : "Thank you so much for sharing your ideas across all questions today! All questions are now complete — please click the red End Interview button on your screen to finish and submit. [INTERVIEW_COMPLETE] [VERDICT:PASS]";
                 }
             } else if (isRoleHiring) {
                 if (userTurnCount >= targetQuestionCount || elapsedMinutes >= 16) {
-                    aiText = "Thank you so much for sharing your experience and walkthroughs with me today! All questions are complete—our team will follow up with you soon. [INTERVIEW_COMPLETE] [VERDICT:PASS]";
+                    aiText = "Thank you so much for sharing your experience and walkthroughs with me today! All questions are complete — please click the red End Interview button on your screen to finish and submit. [INTERVIEW_COMPLETE] [VERDICT:PASS]";
                 } else {
                     const roleFallbackQuestions = [
                         "Walk me through your core hands-on workflow and how you apply your primary skills on a day-to-day project.",
@@ -401,11 +401,11 @@ HOW TO RESPOND THIS TURN:
                         "How do you document your work, share decisions clearly with collaborators, and stay consistent with deadlines?"
                     ];
                     const unusedRoleQ = roleFallbackQuestions.find(q => !previousAssistantQuestions.includes(q));
-                    aiText = unusedRoleQ || "Thank you so much for your time today! All interview questions are complete. [INTERVIEW_COMPLETE] [VERDICT:PASS]";
+                    aiText = unusedRoleQ || "Thank you so much for your time today! All interview questions are complete — please click the red End Interview button on your screen to finish and submit. [INTERVIEW_COMPLETE] [VERDICT:PASS]";
                 }
             } else if (isAmbassadorOrNonTech) {
                 if (userTurnCount >= targetQuestionCount || elapsedMinutes >= 12) {
-                    aiText = "Thank you so much for sharing your ideas and enthusiasm for representing Tryvoke on campus! All questions are complete—have a great day ahead. [INTERVIEW_COMPLETE] [VERDICT:PASS]";
+                    aiText = "Thank you so much for sharing your ideas and enthusiasm for representing Tryvoke on campus! All questions are complete — please click the red End Interview button on your screen to finish and submit. [INTERVIEW_COMPLETE] [VERDICT:PASS]";
                 } else {
                     const ambassadorFallbackQuestions = [
                         "Tryvoke is an AI-powered mock interview and campus placement readiness platform that helps students practice real interviews. How would you promote Tryvoke on your campus to get students signing up?",
@@ -415,7 +415,7 @@ HOW TO RESPOND THIS TURN:
                         "How will you balance your semester exams and classes while still meeting your weekly Tryvoke Campus Ambassador outreach goals?"
                     ];
                     const unusedAmb = ambassadorFallbackQuestions.find(q => !previousAssistantQuestions.includes(q));
-                    aiText = unusedAmb || "Thank you so much for your time today! All Campus Ambassador questions are complete. [INTERVIEW_COMPLETE] [VERDICT:PASS]";
+                    aiText = unusedAmb || "Thank you so much for your time today! All Campus Ambassador questions are complete — please click the red End Interview button on your screen to finish and submit. [INTERVIEW_COMPLETE] [VERDICT:PASS]";
                 }
             } else {
                 const progressiveQuestions = [
