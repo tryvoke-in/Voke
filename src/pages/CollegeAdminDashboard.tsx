@@ -1728,6 +1728,71 @@ const CollegeAdminDashboard = () => {
                   </p>
                 </div>
 
+                {/* 2.5 Recorded Interview Video & Integrity Signals */}
+                {(() => {
+                  const latestVideoUrl =
+                    studentReportData?.driveEvaluations?.find(d => !!d.videoUrl)?.videoUrl ||
+                    studentReportData?.interviewSessions?.find(s => !!s.videoUrl)?.videoUrl;
+                  const latestVision = studentReportData?.driveEvaluations?.find(d => !!d.visionReport)?.visionReport;
+                  const latestViolations = studentReportData?.driveEvaluations?.find(d => typeof d.antiCheatViolations === "number")?.antiCheatViolations;
+
+                  return (
+                    <div className="space-y-3">
+                      {typeof latestViolations === "number" && (
+                        <div className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${
+                          latestViolations === 0
+                            ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+                            : "bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300"
+                        }`}>
+                          <span className="font-semibold flex items-center gap-2">
+                            <ShieldCheck className="w-4 h-4" />
+                            Proctoring &amp; Tab-Focus Integrity
+                          </span>
+                          <span className="font-mono font-bold">
+                            {latestViolations === 0
+                              ? "Clean (0 Tab-Switch Violations)"
+                              : `${latestViolations} Violation${latestViolations > 1 ? "s" : ""} Flagged`}
+                          </span>
+                        </div>
+                      )}
+
+                      {latestVideoUrl ? (
+                        <div className="p-4 rounded-xl bg-card border border-border/70 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-bold text-foreground flex items-center gap-1.5 uppercase tracking-wider">
+                              <Video className="w-4 h-4 text-blue-500" />
+                              Recorded Interview Video
+                            </span>
+                            <a
+                              href={latestVideoUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                            >
+                              Open Video URL ↗
+                            </a>
+                          </div>
+                          <video
+                            src={latestVideoUrl}
+                            controls
+                            playsInline
+                            className="w-full rounded-lg border border-border bg-black aspect-video object-cover max-h-72"
+                          />
+                        </div>
+                      ) : (
+                        <div className="p-3.5 rounded-xl bg-muted/30 border border-border/70 text-xs text-muted-foreground flex items-center gap-2">
+                          <Video className="w-4 h-4 shrink-0 text-muted-foreground/70" />
+                          <span>
+                            No recorded video attached yet (existing attempts from before video upload was deployed do not have video; new completed interviews store video here).
+                          </span>
+                        </div>
+                      )}
+
+                      {latestVision && <NonVerbalScorecard report={latestVision} />}
+                    </div>
+                  );
+                })()}
+
                 {/* 3. Strengths & Focus Areas */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {/* Key Strengths */}

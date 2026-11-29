@@ -8,12 +8,14 @@ const corsHeaders = {
 
 // Extracted logic to build system prompt and contents
 function buildInterviewContext(payload: any) {
-  const { messages, interviewType, resumeContent } = payload;
+  const { messages, interviewType, resumeContent, systemPrompt: explicitSystemPrompt } = payload;
   let systemPrompt = ``;
   const systemMsg = (messages || []).find((msg: any) => msg.role === 'system');
 
-  if (systemMsg && systemMsg.content) {
-    systemPrompt = systemMsg.content; // Strictly prioritize frontend's detailed instruction (with the 8-10 turn limit & START_CODING)
+  if (explicitSystemPrompt && typeof explicitSystemPrompt === 'string' && explicitSystemPrompt.trim()) {
+    systemPrompt = explicitSystemPrompt;
+  } else if (systemMsg && systemMsg.content) {
+    systemPrompt = systemMsg.content; // Strictly prioritize frontend's detailed instruction
   } else {
     // Fallback if frontend didn't send a system prompt
     systemPrompt = `You are a world-class Elite Technical Interviewer conducting a live voice interview.
@@ -71,15 +73,15 @@ CRITICAL MANDATES:
     turnDirective = `CRITICAL ROLE HIRING CONVERSATIONAL MANDATE:
 You are a warm, sharp human Hiring Lead conducting a natural 1-on-1 voice interview (NOT a robotic survey) tailored to the target role in the system prompt.
 1. React briefly and genuinely to what the candidate just said before asking your next question.
-2. Follow the ORDERED QUESTION PLAN strictly in exact numeric sequence (#1 -> #2 -> #3...), allowing 1 natural follow-up probe if an answer lacks practical hands-on depth.
-3. STAY ROLE-ALIGNED: Never ask generic DSA algorithmic puzzles or Campus Ambassador promotion questions unless explicitly in the plan.
+2. STRICT WHITELIST & ORDER: Ask ONLY the numbered questions listed in ORDERED QUESTION PLAN (#1 -> #2 -> #3...), allowing at most 1 natural follow-up probe if an answer lacks depth. NEVER invent or ask deselected/outside questions.
+3. NO EARLY ENDING: Follow the SYSTEM NOTE strictly — NEVER output [INTERVIEW_COMPLETE] or [VERDICT:...] while any numbered question in the plan remains unasked.
 4. Keep replies natural & conversational (1-3 short sentences, under 45 words).`;
   } else if (isAmbassadorNonTech) {
     turnDirective = `CRITICAL CAMPUS AMBASSADOR CONVERSATIONAL MANDATE:
 You are a warm, sharp human Campus Ambassador Lead conducting a natural 1-on-1 voice interview (NOT a robotic survey).
 1. React briefly and genuinely to what the candidate just said before asking your next question.
-2. Follow the ORDERED QUESTION PLAN strictly in exact numeric sequence (#1 -> #2 -> #3...), allowing 1 natural follow-up probe if an answer is vague or untested.
-3. STRICTLY NON-TECHNICAL: NEVER ask coding, algorithms, memory/OS, or CS engineering questions.
+2. STRICT WHITELIST & ORDER: Ask ONLY the numbered questions listed in ORDERED QUESTION PLAN (#1 -> #2 -> #3...), allowing at most 1 natural follow-up probe if an answer is vague. NEVER ask deselected/outside questions or coding/CS questions.
+3. NO EARLY ENDING: Follow the SYSTEM NOTE strictly — NEVER output [INTERVIEW_COMPLETE] or [VERDICT:...] while any numbered question in the plan remains unasked.
 4. Keep replies natural & conversational (1-3 short sentences, under 45 words).`;
   } else if (isCodingRound) {
     turnDirective = `CRITICAL ROUND 3 TECHNICAL CODING MANDATE:
@@ -132,7 +134,7 @@ serve(async (req) => {
         }
 
         const { geminiContents, fullSystemPrompt } = buildInterviewContext(payload);
-        const recentContents = geminiContents.slice(-8);
+        const recentContents = geminiContents.slice(-16);
 
         const geminiRes = await streamGeminiPipeline({
           geminiContents: recentContents,
@@ -174,7 +176,7 @@ serve(async (req) => {
     }
 
     const { geminiContents, fullSystemPrompt } = buildInterviewContext(body);
-    const recentContents = geminiContents.slice(-8);
+    const recentContents = geminiContents.slice(-16);
 
     const geminiRes = await callGeminiPipeline({
       geminiContents: recentContents,

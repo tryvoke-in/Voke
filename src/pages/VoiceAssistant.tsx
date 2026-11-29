@@ -531,12 +531,9 @@ const VoiceAssistant: React.FC = () => {
         }
       }
 
-      // Check if launched for a College Placement Drive
+      // Check if launched for a College Placement Drive (always prefer fresh remote drive from Supabase)
       if (driveId) {
-        let drive = collegeService.getDriveById(driveId);
-        if (!drive) {
-          drive = await collegeService.getDriveByIdAsync(driveId);
-        }
+        let drive = await collegeService.getDriveByIdAsync(driveId, true);
         if (!drive) {
           const drives = await collegeService.getCollegeDrivesAsync("college-nst");
           drive = drives.find(d => d.id === driveId);
@@ -622,12 +619,12 @@ ${orderedQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n')}
 
 HOW TO INTERVIEW LIKE A REAL HUMAN:
 1. CONVERSATIONAL & REACTIVE: Always react naturally in a few words to what the candidate just shared (acknowledge specific details, show curiosity, avoid robotic lines like "Thank you. Next question:").
-2. PROBE WEAK OR GENERIC ANSWERS: Just like a real interviewer, if their pitch/promotion plan is vague (e.g. "I will tell friends on WhatsApp"), ask ONE crisp follow-up question to test practical depth ("How exactly will you convince skeptical students who say they're busy?") BEFORE moving to the next numbered question in sequence.
-3. TRYVOKE / VOKE CHECK: If a question asks about Voke/Tryvoke and they don't know it, explain casually in 1 natural sentence ("No worries — Voke is an AI mock interview platform where students practice real voice/video interviews and get instant feedback") and ask how they'd pitch it on campus.
-4. STRICT TOPIC SEQUENCE: Never jump ahead to later questions out of order — always move sequentially through #1 -> #2 -> #3...
+2. PROBE WEAK OR GENERIC ANSWERS: Just like a real interviewer, if their answer to the current question is vague or lacks concrete specifics, ask ONE crisp follow-up question digging deeper into THAT SAME answer BEFORE moving to the next numbered question in sequence.
+3. TRYVOKE / VOKE CHECK: Only if the current numbered question asks about Voke/Tryvoke and they don't know it, explain casually in 1 natural sentence ("No worries — Voke is an AI mock interview platform where students practice real voice/video interviews and get instant feedback") and proceed naturally.
+4. STRICT QUESTION WHITELIST & ORDER: Ask ONLY the exact ${orderedQuestions.length} numbered topics listed in ORDERED QUESTION PLAN (#1 -> #2 -> #3...). NEVER invent or ask any extra, deselected, or outside topic that is not in the numbered list!
 5. STRICTLY NON-TECHNICAL: NEVER ask coding, DSA, or engineering architecture questions.
 6. SPOKEN LENGTH: Keep each reply natural & spoken-friendly (1-3 short sentences, max ~45 words) ending with ONE question.
-7. AUTOMATIC COMPLETION: Once ALL ${orderedQuestions.length} numbered topics have been genuinely discussed, thank them warmly like a real interviewer and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' at the very end.`;
+7. NO EARLY ENDING: Do NOT finish until ALL ${orderedQuestions.length} numbered questions in the ORDERED QUESTION PLAN have been asked AND answered. Only once all ${orderedQuestions.length} topics are genuinely covered, thank them warmly and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' at the very end.`;
 
         setUserContext(ambassadorPrompt);
 
@@ -669,11 +666,11 @@ ${hiringQuestions.map((q, i) => `${i + 1}. ${q}`).join('\n')}
 
 HOW TO INTERVIEW LIKE A REAL HUMAN:
 1. CONVERSATIONAL & REACTIVE: React naturally in a few words to what the candidate actually shared before moving forward. Avoid robotic lines like "Thank you. Next question:".
-2. PROBE FOR REAL HANDS-ON DEPTH: If an answer is vague or buzzword-only without concrete execution details, ask ONE crisp follow-up question to check genuine hands-on experience BEFORE moving to the next numbered question.
-3. STRICT TOPIC SEQUENCE: Move sequentially through #1 -> #2 -> #3... without jumping ahead out of order.
+2. PROBE FOR REAL HANDS-ON DEPTH: If their answer to the current question is vague or buzzword-only without concrete execution details, ask ONE crisp follow-up question digging deeper into THAT SAME answer BEFORE moving to the next numbered question.
+3. STRICT QUESTION WHITELIST & ORDER: Ask ONLY the exact ${hiringQuestions.length} numbered topics listed in ORDERED QUESTION PLAN (#1 -> #2 -> #3...). NEVER invent or ask any outside, extra, or deselected question not in the numbered list!
 4. ROLE-SPECIFIC (NO CODE EDITOR): Stay strictly focused on ${roleLabel} and the configured questions above. NEVER trigger algorithmic DSA coding editor challenges or Campus Ambassador promotion questions.
 5. SPOKEN LENGTH: Keep each reply natural and conversational (1-3 short sentences, max ~45 words) ending with ONE question.
-6. AUTOMATIC COMPLETION: Once ALL ${hiringQuestions.length} numbered topics have been genuinely discussed, thank the candidate warmly like a real interviewer and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' at the very end.`;
+6. NO EARLY ENDING: Do NOT finish until ALL ${hiringQuestions.length} numbered questions in the ORDERED QUESTION PLAN have been asked AND answered. Only once all ${hiringQuestions.length} topics are genuinely covered, thank them warmly and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' at the very end.`;
 
         setUserContext(roleHiringPrompt);
 

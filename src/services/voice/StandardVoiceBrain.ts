@@ -1,6 +1,53 @@
 import { supabase } from "@/integrations/supabase/client";
 import { IVoiceBrain } from "./VoiceBrainInterface";
 
+const STOP_WORDS = new Set([
+    "about", "would", "could", "should", "which", "where", "there", "their", "these",
+    "those", "being", "through", "using", "across", "before", "after", "while",
+    "between", "during", "first", "explain", "describe", "imagine", "suppose",
+    "interview", "candidate", "question", "questions", "answer", "platform", "student", "students"
+]);
+
+function extractKeywords(text: string): string[] {
+    return Array.from(
+        new Set(
+            text
+                .toLowerCase()
+                .replace(/[^a-z0-9\s]/g, " ")
+                .split(/\s+/)
+                .filter((w) => w.length >= 4 && !STOP_WORDS.has(w))
+        )
+    );
+}
+
+function extractOrderedPlan(sysPrompt: string): string[] {
+    const planMatch = sysPrompt.match(
+        /ORDERED QUESTION PLAN[^\n]*:\n([\s\S]*?)(?:\n\nHOW TO INTERVIEW|\n\nCRITICAL GUIDELINES|$)/
+    );
+    if (!planMatch) return [];
+    return planMatch[1]
+        .split("\n")
+        .map((l) => l.trim().replace(/^\d+\.\s*/, "").trim())
+        .filter(Boolean);
+}
+
+function doesMessageCoverQuestion(messageText: string, questionText: string): boolean {
+    const cleanMsg = messageText.toLowerCase().replace(/\s+/g, " ").trim();
+    const cleanQ = questionText.toLowerCase().replace(/\s+/g, " ").trim();
+    if (!cleanMsg || !cleanQ) return false;
+    if (cleanQ.length >= 24 && cleanMsg.includes(cleanQ.slice(0, 24))) return true;
+
+    const qKeywords = extractKeywords(cleanQ);
+    if (qKeywords.length === 0) return false;
+    const msgWordSet = new Set(cleanMsg.replace(/[^a-z0-9\s]/g, " ").split(/\s+/));
+    let matches = 0;
+    for (const kw of qKeywords) {
+        if (msgWordSet.has(kw)) matches++;
+    }
+    const minMatches = qKeywords.length <= 3 ? 1 : 2;
+    return matches >= minMatches || matches / qKeywords.length >= 0.34;
+}
+
 export class StandardVoiceBrain implements IVoiceBrain {
     private sessionStartTimeMs: number | null = null;
     private hasTriggeredCoding: boolean = false;
@@ -28,40 +75,104 @@ export class StandardVoiceBrain implements IVoiceBrain {
             sysPrompt.toLowerCase().includes("marketing lead")
         );
 
-        const isOpenSequential = isAmbassadorOrNonTech || isRoleHiring;
-
-        const userTurnCount = fullMessages.filter((m: any) => m.role === 'user').length;
+        const orderedPlan = extractOrderedPlan(sysPrompt);
+        const isOpenSequential = isAmbassadorOrNonTech || isRoleHiring || orderedPlan.length > 0;
+        const nonSystemMessages = fullMessages.filter((m) => m.role !== "system");
+        const userTurnCount = nonSystemMessages.filter((m) => m.role === "user").length;
         const targetMatch = sysPrompt.match(/\[TARGET_QUESTIONS:(\d+)\]/);
-        const targetQuestionCount = targetMatch ? Math.max(1, Math.min(15, parseInt(targetMatch[1], 10))) : 6;
-        const maxTurnsWithFollowUps = targetQuestionCount + 3;
+        const targetQuestionCount = orderedPlan.length > 0
+            ? orderedPlan.length
+            : (targetMatch ? Math.max(1, Math.min(25, parseInt(targetMatch[1], 10))) : 6);
+
+        // Track exact question-by-question progress across assistant/user exchanges
+        const askedMask = new Array(orderedPlan.length).fill(false);
+        const answeredMask = new Array(orderedPlan.length).fill(false);
+        let lastAssistantAdvancedTopic = true;
+
+        if (orderedPlan.length > 0) {
+            let lastUserIdx = -1;
+            for (let i = nonSystemMessages.length - 1; i >= 0; i--) {
+                if (nonSystemMessages[i].role === "user") {
+                    lastUserIdx = i;
+                    break;
+                }
+            }
+
+            let firstAssistantSeen = false;
+            for (let i = 0; i < nonSystemMessages.length; i++) {
+                const msg = nonSystemMessages[i];
+                if (msg.role !== "assistant") continue;
+                const hasUserReplyAfter = i < lastUserIdx;
+
+                if (!firstAssistantSeen) {
+                    firstAssistantSeen = true;
+                    askedMask[0] = true;
+                    if (hasUserReplyAfter) answeredMask[0] = true;
+                    lastAssistantAdvancedTopic = true;
+                    continue;
+                }
+
+                // Match this assistant turn to the earliest unasked question it covers
+                let matchedIdx = -1;
+                for (let qIdx = 0; qIdx < orderedPlan.length; qIdx++) {
+                    if (!askedMask[qIdx] && doesMessageCoverQuestion(msg.content || "", orderedPlan[qIdx])) {
+                        matchedIdx = qIdx;
+                        break;
+                    }
+                }
+                if (matchedIdx >= 0) {
+                    askedMask[matchedIdx] = true;
+                    if (hasUserReplyAfter) answeredMask[matchedIdx] = true;
+                    lastAssistantAdvancedTopic = true;
+                } else {
+                    lastAssistantAdvancedTopic = false;
+                }
+            }
+        }
+
+        const nextUnaskedIdx = orderedPlan.length > 0
+            ? askedMask.findIndex((asked) => !asked)
+            : (userTurnCount < targetQuestionCount ? userTurnCount : -1);
+        const remainingCount = orderedPlan.length > 0
+            ? askedMask.filter((asked) => !asked).length
+            : Math.max(0, targetQuestionCount - userTurnCount);
+        const lastCandidateReplyWords = (
+            [...nonSystemMessages].reverse().find((m) => m.role === "user")?.content || ""
+        ).trim().split(/\s+/).filter(Boolean).length;
+
+        const maxSafetyTurns = Math.max(targetQuestionCount * 2 + 4, 12);
+        const safetyValveHit = userTurnCount >= maxSafetyTurns || elapsedMinutes >= 28;
 
         let timeDirective = "";
         if (isOpenSequential) {
-            const hardCapMinutes = isRoleHiring ? 18 : 14;
             const rolePassHint = isRoleHiring
                 ? "(if practical role knowledge, real project depth & communication look strong)"
                 : "(if genuine, persuasive & practical Tryvoke/Voke promotion)";
 
-            if (userTurnCount >= maxTurnsWithFollowUps || elapsedMinutes >= hardCapMinutes) {
-                timeDirective = `\n\n[SYSTEM NOTE: All ${targetQuestionCount} configured topics & follow-ups are complete (turn ${userTurnCount}/${targetQuestionCount}). End the interview warmly right now: thank the candidate genuinely for their time and thoughts, wish them well, and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' ${rolePassHint} or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' (if weak/unresponsive) at the very end.]`;
-            } else if (userTurnCount >= targetQuestionCount) {
-                timeDirective = `\n\n[SYSTEM NOTE: Candidate has completed turn ${userTurnCount} of ${targetQuestionCount} configured topics. Review the conversation against the ORDERED QUESTION PLAN (${targetQuestionCount} questions total).
-- If ALL ${targetQuestionCount} numbered topics from the plan have now been meaningfully discussed, conclude warmly like a real human interviewer (no new question!) and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' at the very end.
-- If a numbered question from the plan has NOT been covered yet (because you asked earlier follow-up probes), briefly react to their last answer naturally and ask the next uncovered numbered question in exact sequence (#1 -> #2 -> #3...). ${isRoleHiring ? 'Stay strictly aligned with the target role & configured questions — NEVER ask generic DSA algorithms.' : 'NEVER ask coding or technical CS questions.'}]`;
-            } else if (isRoleHiring) {
-                timeDirective = `\n\n[SYSTEM NOTE: Progress = turn ${userTurnCount} of ${targetQuestionCount}. Conduct this like a REAL, attentive Lead Interviewer for the target role — NOT a robotic survey bot.
-HOW TO RESPOND THIS TURN:
-1. Briefly react naturally to what the candidate actually just said (show you listened; avoid robotic lines like "Thank you. Next question:").
-2. DEPTH CHECK: If their last answer was vague or buzzword-only without concrete execution details, ask ONE crisp, natural follow-up probe BEFORE advancing — OR if their answer was already clear and grounded, smoothly bridge into the NEXT numbered question in exact sequence (#1 -> #2 -> #3...) from the ORDERED QUESTION PLAN.
-3. Keep response natural & spoken-friendly (1-3 short sentences, max ~45 words). NEVER ask off-topic DSA LeetCode puzzles or Campus Ambassador promotion questions.]`;
+            if (safetyValveHit || (nextUnaskedIdx === -1 && remainingCount === 0)) {
+                timeDirective = `\n\n[SYSTEM NOTE: ALL ${targetQuestionCount} selected questions from the ORDERED QUESTION PLAN have now been asked AND answered. Do NOT ask any new main questions. Thank the candidate warmly for their time and thoughtful answers, say goodbye naturally, and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' ${rolePassHint} or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' (if weak/unresponsive) at the very end.]`;
             } else {
-                timeDirective = `\n\n[SYSTEM NOTE: Progress = turn ${userTurnCount} of ${targetQuestionCount}. Conduct this like a REAL, attentive human Campus Ambassador Lead — NOT a robotic survey bot.
+                const nextQuestionNumber = nextUnaskedIdx + 1;
+                const nextQuestionText = orderedPlan[nextUnaskedIdx] || `Question #${nextQuestionNumber}`;
+                const remainingList = orderedPlan
+                    .map((q, idx) => (!askedMask[idx] ? `#${idx + 1}. ${q}` : null))
+                    .filter(Boolean)
+                    .join("\n");
+                const canProbeOnce = lastAssistantAdvancedTopic && lastCandidateReplyWords > 0 && lastCandidateReplyWords < 14;
+
+                timeDirective = `\n\n[SYSTEM NOTE: STRICT SELECTED-QUESTIONS PROGRESS (${targetQuestionCount - remainingCount}/${targetQuestionCount} asked so far, ${remainingCount} selected question(s) STILL REMAINING):
+DO NOT END THE INTERVIEW YET — ${remainingCount} selected question(s) have NOT been asked yet!
+STRICTLY FORBIDDEN:
+- DO NOT output '[INTERVIEW_COMPLETE]' or '[VERDICT:...]' in this response!
+- DO NOT invent or ask any deselected, generic, or outside topic NOT listed below!
+${remainingList ? `REMAINING SELECTED QUESTIONS TO COVER:\n${remainingList}\n` : ""}
 HOW TO RESPOND THIS TURN:
-1. Briefly react naturally to what the candidate actually just said (show you listened; don't say robotic lines like "Thank you. Next question:").
-2. FOLLOW-UP / REALITY CHECK: If their last answer was vague, generic (e.g. "I'll post on WhatsApp" without details), or you asked about Voke/Tryvoke and they seemed unsure:
-   - If they didn't know Voke/Tryvoke, casually explain in 1 natural sentence ("No problem at all — Voke is an AI mock interview platform where students practice realistic voice/video interviews and get instant feedback") and immediately probe how they'd pitch it!
-   - Otherwise, ask ONE sharp, natural follow-up question to test if they can really promote Voke or clearly explain how a student uses it — OR if their last answer was already strong and complete, smoothly bridge into the NEXT numbered question in exact sequence (#1 -> #2 -> #3...) from the ORDERED QUESTION PLAN.
-3. Keep response natural & spoken-friendly (1-3 short sentences, under 45 words). NEVER ask coding or technical engineering questions.]`;
+1. Briefly react in 1 natural sentence to what the candidate just said (no robotic "Thank you. Next question:").
+2. ${canProbeOnce
+    ? `Their last answer was very brief — you may ask ONE short follow-up digging deeper into THAT exact point, OR ask Question #${nextQuestionNumber} below.`
+    : `Immediately ask NEXT REQUIRED SELECTED QUESTION #${nextQuestionNumber} of ${targetQuestionCount}: "${nextQuestionText}"`
+}
+3. ${isRoleHiring ? 'Stay strictly aligned with the target role & configured questions — NEVER ask DSA algorithms or Campus Ambassador questions.' : 'NEVER ask coding, DSA, or technical engineering questions.'} Keep response under ~45 words ending with ONE question.]`;
             }
         } else {
             if (elapsedMinutes >= 20 && elapsedMinutes < 25) {
@@ -116,17 +227,22 @@ HOW TO RESPOND THIS TURN:
         try {
             console.log(`[StandardBrain] Calling secure interview-chat Edge Function (Turn ${turnCount + 1})...`);
             
+            const edgeMessages = [
+                { role: 'system', content: finalSysPrompt + antiRepetitionRule },
+                ...fullMessages.filter((m: any) => m.role !== 'system')
+            ];
+
             const edgePromise = supabase.functions.invoke('interview-chat', {
                 body: { 
-                    messages: fullMessages,
+                    messages: edgeMessages,
                     interviewType: isRoleHiring ? 'role_hiring' : (isAmbassadorOrNonTech ? 'ambassador' : 'pro_interview'),
-                    systemPrompt: finalSysPrompt
+                    systemPrompt: finalSysPrompt + antiRepetitionRule
                 }
             });
 
-            // 4-second timeout race so interview never hangs
+            // 10-second timeout race so cold Edge Functions don't prematurely drop into static fallbacks
             const timeoutPromise = new Promise<{ data: null; error: { message: string } }>((resolve) =>
-                setTimeout(() => resolve({ data: null, error: { message: "Edge Function timeout after 4s" } }), 4000)
+                setTimeout(() => resolve({ data: null, error: { message: "Edge Function timeout after 10s" } }), 10000)
             );
 
             const { data: edgeData, error: edgeErr } = await Promise.race([edgePromise, timeoutPromise]);
@@ -266,7 +382,15 @@ HOW TO RESPOND THIS TURN:
         // ================= ENGINE 4: DYNAMIC NON-REPEATING PROGRESSION FALLBACK =================
         if (!aiText) {
             console.warn('[StandardBrain] Using non-repeating progressive question fallback.');
-            if (isRoleHiring) {
+            if (isOpenSequential && orderedPlan.length > 0) {
+                if (nextUnaskedIdx !== -1 && !safetyValveHit) {
+                    aiText = orderedPlan[nextUnaskedIdx];
+                } else {
+                    aiText = isRoleHiring
+                        ? "Thank you so much for walking through every question with me today! Our hiring team will review your responses and reach out soon. [INTERVIEW_COMPLETE] [VERDICT:PASS]"
+                        : "Thank you so much for sharing your ideas across all questions today! Our campus team will review your interview and follow up soon. [INTERVIEW_COMPLETE] [VERDICT:PASS]";
+                }
+            } else if (isRoleHiring) {
                 if (userTurnCount >= targetQuestionCount || elapsedMinutes >= 16) {
                     aiText = "Thank you so much for sharing your experience and walkthroughs with me today! All questions are complete—our team will follow up with you soon. [INTERVIEW_COMPLETE] [VERDICT:PASS]";
                 } else {
@@ -307,6 +431,27 @@ HOW TO RESPOND THIS TURN:
                 ];
                 const unused = progressiveQuestions.find(q => !previousAssistantQuestions.includes(q));
                 aiText = unused || progressiveQuestions[turnCount % progressiveQuestions.length];
+            }
+        }
+
+        // HARD RUNTIME GUARD: Never allow premature [INTERVIEW_COMPLETE] / [VERDICT:...] while selected questions remain unasked
+        if (isOpenSequential && orderedPlan.length > 0 && nextUnaskedIdx !== -1 && !safetyValveHit) {
+            const hadPrematureEnd =
+                aiText.includes("[INTERVIEW_COMPLETE]") ||
+                /\[VERDICT:[^\]]*\]/i.test(aiText);
+
+            if (hadPrematureEnd) {
+                console.warn(
+                    `[StandardBrain] Blocked premature interview completion! Still ${remainingCount} selected question(s) remaining (next: #${nextUnaskedIdx + 1}).`
+                );
+                aiText = aiText
+                    .replace(/\[INTERVIEW_COMPLETE\]/gi, "")
+                    .replace(/\[VERDICT:[^\]]*\]/gi, "")
+                    .trim();
+                if (!doesMessageCoverQuestion(aiText, orderedPlan[nextUnaskedIdx])) {
+                    const bridge = aiText && !aiText.includes("?") ? `${aiText} ` : "";
+                    aiText = `${bridge}${orderedPlan[nextUnaskedIdx]}`;
+                }
             }
         }
 

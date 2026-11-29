@@ -1971,16 +1971,27 @@ export const collegeService = {
   },
 
   // Async drive retrieval checking localStorage, Supabase DB, and API
-  async getDriveByIdAsync(driveId: string): Promise<CollegeScheduledDrive | undefined> {
-    const local = this.getDriveById(driveId);
-    if (local) return local;
+  async getDriveByIdAsync(driveId: string, preferRemote = false): Promise<CollegeScheduledDrive | undefined> {
+    if (!preferRemote) {
+      const local = this.getDriveById(driveId);
+      if (local) return local;
+    }
 
-    // 1. Check Supabase DB waitlist records
+    // 1. Check Supabase DB waitlist records (direct match first, then scan)
     try {
-      const { data: dbDrives } = await supabase
+      const { data: exactRows } = await supabase
         .from('waitlist')
         .select('*')
-        .eq('status', 'college_drive_record');
+        .eq('email', `${driveId}@drives.voke.internal`)
+        .eq('status', 'college_drive_record')
+        .limit(1);
+
+      const { data: dbDrives } = exactRows && exactRows.length > 0
+        ? { data: exactRows }
+        : await supabase
+            .from('waitlist')
+            .select('*')
+            .eq('status', 'college_drive_record');
 
       if (dbDrives && dbDrives.length > 0) {
         for (const row of dbDrives) {
@@ -1988,14 +1999,17 @@ export const collegeService = {
             try {
               const drive: CollegeScheduledDrive = JSON.parse(row.phone_number);
               if (drive && drive.id === driveId) {
-                // Cache into localStorage so subsequent lookups are instant
+                // Refresh localStorage cache so latest edited questions & metadata always win
                 try {
                   const stored = localStorage.getItem(STORAGE_KEYS.COLLEGE_DRIVES);
                   const existing: CollegeScheduledDrive[] = stored ? JSON.parse(stored) : [];
-                  if (!existing.some(d => d.id === drive.id)) {
+                  const idx = existing.findIndex(d => d.id === drive.id);
+                  if (idx >= 0) {
+                    existing[idx] = drive;
+                  } else {
                     existing.push(drive);
-                    localStorage.setItem(STORAGE_KEYS.COLLEGE_DRIVES, JSON.stringify(existing));
                   }
+                  localStorage.setItem(STORAGE_KEYS.COLLEGE_DRIVES, JSON.stringify(existing));
                 } catch (ce) {}
                 return drive;
               }
@@ -2005,6 +2019,11 @@ export const collegeService = {
       }
     } catch (e) {
       console.warn("getDriveByIdAsync Supabase lookup error:", e);
+    }
+
+    if (preferRemote) {
+      const local = this.getDriveById(driveId);
+      if (local) return local;
     }
 
     // 2. Check /api/college-drives
@@ -2420,7 +2439,7 @@ export const collegeService = {
         const parsedDrives: CollegeScheduledDrive[] = await res.json().catch(() => []);
         if (Array.isArray(parsedDrives) && parsedDrives.length > 0) {
           parsedDrives.forEach(d => {
-            if (d && d.id) combinedMap.set(d.id, d);
+            if (d && d.id && !combinedMap.has(d.id)) combinedMap.set(d.id, d);
           });
         }
       }
@@ -2751,7 +2770,10 @@ export const collegeService = {
           isPassed: cand.isPassed ?? ((cand.score || 0) >= (drive.passingScore || 75)),
           selectionVerdict: cand.selectionVerdict || ((cand.score || 0) >= (drive.passingScore || 75) ? "SELECTED" : "NOT_SELECTED"),
           feedback: cand.feedback || "Assessment completed.",
-          answers: cand.answers || []
+          answers: cand.answers || [],
+          videoUrl: cand.videoUrl,
+          visionReport: cand.visionReport,
+          antiCheatViolations: cand.antiCheatViolations
         });
       }
     }
@@ -2776,6 +2798,10 @@ export const collegeService = {
 
         if (sessions && sessions.length > 0) {
           sessions.forEach(sess => {
+            const analysisVideoUrl =
+              typeof sess.analysis_result === 'object' && sess.analysis_result !== null && !Array.isArray(sess.analysis_result)
+                ? (sess.analysis_result as Record<string, any>).video_url
+                : undefined;
             interviewSessions.push({
               id: sess.id,
               role: sess.role,
@@ -2783,7 +2809,8 @@ export const collegeService = {
               score: sess.overall_score || 0,
               createdAt: sess.created_at || new Date().toISOString(),
               feedback: sess.feedback_summary || "",
-              transcript: Array.isArray(sess.transcript) ? sess.transcript : []
+              transcript: Array.isArray(sess.transcript) ? sess.transcript : [],
+              videoUrl: typeof analysisVideoUrl === 'string' ? analysisVideoUrl : undefined
             });
           });
           dbSessionEval = sessions[0];
@@ -2913,6 +2940,9 @@ export interface StudentDetailedAssessmentReport {
     selectionVerdict: string;
     feedback: string;
     answers?: CandidateQuestionAnswer[];
+    videoUrl?: string;
+    visionReport?: FinalVisionReport;
+    antiCheatViolations?: number;
   }[];
   interviewSessions: {
     id: string;
@@ -2922,5 +2952,6 @@ export interface StudentDetailedAssessmentReport {
     createdAt: string;
     feedback: string;
     transcript?: any[];
+    videoUrl?: string;
   }[];
 }
