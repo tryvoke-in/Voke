@@ -1822,6 +1822,35 @@ export const collegeService = {
     return undefined;
   },
 
+  async persistDriveToSupabase(drive: CollegeScheduledDrive): Promise<void> {
+    const recordEmail = `${drive.id}@drives.voke.internal`;
+    const payload = {
+      email: recordEmail,
+      college_name: drive.collegeName,
+      phone_number: JSON.stringify(drive),
+      status: 'college_drive_record'
+    };
+
+    const { error: upsertErr } = await supabase
+      .from('waitlist')
+      .upsert(payload, { onConflict: 'email' });
+
+    if (upsertErr) {
+      const { error: updateErr } = await supabase
+        .from('waitlist')
+        .update({
+          college_name: drive.collegeName,
+          phone_number: JSON.stringify(drive),
+          status: 'college_drive_record'
+        })
+        .eq('email', recordEmail);
+
+      if (updateErr) {
+        throw new Error(updateErr.message || upsertErr.message || 'Failed to persist drive to Supabase');
+      }
+    }
+  },
+
   scheduleCollegeDrive(driveData: Omit<CollegeScheduledDrive, 'id' | 'createdAt'>): CollegeScheduledDrive {
     const driveId = `drive-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
 
@@ -1861,7 +1890,6 @@ export const collegeService = {
       const updated = [newDrive, ...existing];
       localStorage.setItem(STORAGE_KEYS.COLLEGE_DRIVES, JSON.stringify(updated));
 
-      // Persist across browsers via local sync endpoint
       try {
         fetch("/api/college-drives", {
           method: "POST",
@@ -1870,33 +1898,109 @@ export const collegeService = {
         }).then(() => { }, () => { });
       } catch (e) { }
 
-      // Persist globally into Supabase for 100% cross-device availability
-      try {
-        supabase.from('waitlist').upsert({
-          email: `${newDrive.id}@drives.voke.internal`,
-          college_name: newDrive.collegeName,
-          phone_number: JSON.stringify(newDrive),
-          status: 'college_drive_record'
-        }, { onConflict: 'email' }).then(({ error }) => { if (error) console.warn('Drive upsert error:', error); }, e => console.warn('Drive upsert failed:', e));
-      } catch (dbe) { }
-
-      // Broadcast reliably to all active tabs and browsers
-      this.broadcastCollegeEvent("college_drive_scheduled", {
-        drive: newDrive
-      });
+      this.persistDriveToSupabase(newDrive).catch(err => console.warn('Drive upsert failed:', err));
+      this.broadcastCollegeEvent("college_drive_scheduled", { drive: newDrive });
     } catch (e) {
       console.warn("Failed to save scheduled drive", e);
     }
 
     return newDrive;
   },
+
+  async scheduleCollegeDriveAsync(driveData: Omit<CollegeScheduledDrive, 'id' | 'createdAt'>): Promise<CollegeScheduledDrive> {
+    const newDrive = this.scheduleCollegeDrive(driveData);
+    await this.persistDriveToSupabase(newDrive);
+    return newDrive;
+  },
+
+  async updateCollegeDriveAsync(driveId: string, updates: Partial<Omit<CollegeScheduledDrive, 'id' | 'createdAt'>>): Promise<CollegeScheduledDrive> {
+    let existing: CollegeScheduledDrive[] = [];
+    try {
+      const stored = localStorage.getItem(STORAGE_KEYS.COLLEGE_DRIVES);
+      existing = stored ? JSON.parse(stored) : [];
+    } catch { }
+
+    const index = existing.findIndex(d => d.id === driveId);
+    let baseDrive: CollegeScheduledDrive | undefined = index !== -1 ? existing[index] : undefined;
+
+    if (!baseDrive) {
+      baseDrive = await this.getDriveByIdAsync(driveId, true);
+    }
+
+    if (!baseDrive) {
+      baseDrive = {
+        id: driveId,
+        collegeId: updates.collegeId || "college",
+        collegeName: updates.collegeName || "Partner College",
+        title: updates.title || "Placement Drive",
+        targetRole: updates.targetRole || "Campus Ambassador",
+        interviewType: updates.interviewType || "campus_ambassador",
+        targetAudience: updates.targetAudience || "all",
+        targetBatch: updates.targetBatch || "Batch 2025",
+        targetBranch: updates.targetBranch || "All Branches",
+        targetEmails: updates.targetEmails || [],
+        scheduledDate: updates.scheduledDate || new Date().toISOString().split("T")[0],
+        deadlineDate: updates.deadlineDate || new Date().toISOString().split("T")[0],
+        durationMinutes: updates.durationMinutes || 15,
+        passingScore: updates.passingScore || 70,
+        instructions: updates.instructions || "",
+        targetCompanies: updates.targetCompanies || [],
+        status: updates.status || "active",
+        candidatesCount: updates.candidatesCount || 0,
+        completedCount: updates.completedCount || 0,
+        avgScore: updates.avgScore || 0,
+        createdAt: new Date().toISOString(),
+        candidates: updates.candidates || []
+      };
+    }
+
+    const updatedDrive: CollegeScheduledDrive = {
+      ...baseDrive,
+      ...updates,
+      id: driveId
+    };
+
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://tryvoke.in";
+    if (updatedDrive.interviewType === "role_hiring") {
+      updatedDrive.interviewUrl = `${origin}/college/assessment/${driveId}?type=role_hiring&role=${encodeURIComponent(updatedDrive.targetRole || "Open Role")}&engine=pro`;
+    } else if (updatedDrive.interviewType === "campus_ambassador" || updatedDrive.targetRole?.toLowerCase().includes("ambassador")) {
+      updatedDrive.interviewUrl = `${origin}/college/assessment/${driveId}?type=ambassador&role=${encodeURIComponent(updatedDrive.targetRole || "Campus Ambassador")}&engine=pro`;
+    }
+
+    if (index !== -1) {
+      existing[index] = updatedDrive;
+    } else {
+      existing = [updatedDrive, ...existing.filter(d => d.id !== driveId)];
+    }
+
+    try {
+      localStorage.setItem(STORAGE_KEYS.COLLEGE_DRIVES, JSON.stringify(existing));
+    } catch { }
+
+    await this.persistDriveToSupabase(updatedDrive);
+
+    try {
+      await fetch("/api/college-drives", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(existing)
+      }).catch(() => {});
+    } catch { }
+
+    this.broadcastCollegeEvent("college_drive_updated", { drive: updatedDrive });
+    return updatedDrive;
+  },
+
   updateCollegeDrive(driveId: string, updates: Partial<Omit<CollegeScheduledDrive, 'id' | 'createdAt'>>): CollegeScheduledDrive | null {
     try {
       const stored = localStorage.getItem(STORAGE_KEYS.COLLEGE_DRIVES);
       const existing: CollegeScheduledDrive[] = stored ? JSON.parse(stored) : [];
 
       const index = existing.findIndex(d => d.id === driveId);
-      if (index === -1) return null;
+      if (index === -1) {
+        this.updateCollegeDriveAsync(driveId, updates).catch(err => console.warn('Async drive update failed:', err));
+        return null;
+      }
 
       const updatedDrive = {
         ...existing[index],
@@ -1913,17 +2017,7 @@ export const collegeService = {
       existing[index] = updatedDrive;
       localStorage.setItem(STORAGE_KEYS.COLLEGE_DRIVES, JSON.stringify(existing));
 
-      try {
-        supabase.from('waitlist').upsert({
-          email: `${updatedDrive.id}@drives.voke.internal`,
-          college_name: updatedDrive.collegeName,
-          phone_number: JSON.stringify(updatedDrive),
-          status: 'college_drive_record'
-        }, { onConflict: 'email' }).then(({ error }) => {
-          if (error) console.warn('Drive update upsert error:', error);
-        });
-      } catch { }
-
+      this.persistDriveToSupabase(updatedDrive).catch(err => console.warn('Drive update upsert error:', err));
       this.broadcastCollegeEvent("college_drive_updated", { drive: updatedDrive });
 
       return updatedDrive;
@@ -2321,19 +2415,9 @@ export const collegeService = {
         body: JSON.stringify(allDrives)
       }).then(() => { }, () => { });
 
-      // PRIMARY: Persist candidate result directly to Supabase for real cross-device sync
+      // PRIMARY: Persist candidate result directly to Supabase without overwriting admin's customQuestions
       try {
-        // 1. Upsert the full updated drive (with candidate list) to Supabase waitlist table
-        supabase.from('waitlist').upsert({
-          email: `${targetDrive.id}@drives.voke.internal`,
-          college_name: targetDrive.collegeName,
-          phone_number: JSON.stringify(targetDrive),
-          status: 'college_drive_record'
-        }, { onConflict: 'email' }).then(({ error }) => {
-          if (error) console.warn("Supabase drive upsert error:", error);
-        });
-
-        // 2. ALSO write a dedicated per-candidate result row for instant lookup
+        // 1. Write the dedicated per-candidate result row immediately
         supabase.from('waitlist').upsert({
           email: `${result.driveId}__${cleanEmail}@candidate.voke.internal`,
           college_name: targetDrive.collegeName,
@@ -2343,6 +2427,27 @@ export const collegeService = {
           if (error) console.warn("Supabase candidate result sync error:", error);
           else console.log(`[CollegeService] ✅ Candidate result synced to Supabase: ${cleanEmail}, score: ${result.score}`);
         });
+
+        // 2. Fetch fresh remote drive first so candidate submission NEVER overwrites admin's newly edited customQuestions
+        this.getDriveByIdAsync(result.driveId, true).then((freshRemoteDrive) => {
+          const base = freshRemoteDrive || targetDrive!;
+          const baseCandidates = base.candidates || [];
+          const mergedCandidates = [
+            candidateData,
+            ...baseCandidates.filter(c => c.studentEmail.toLowerCase() !== cleanEmail)
+          ];
+          const doneOnly = mergedCandidates.filter(c => c.status === "Completed" && c.score !== undefined);
+          const mergedAvg = doneOnly.length > 0
+            ? Math.round(doneOnly.reduce((sum, c) => sum + (c.score || 0), 0) / doneOnly.length)
+            : result.score;
+
+          return this.persistDriveToSupabase({
+            ...base,
+            completedCount: doneOnly.length,
+            avgScore: mergedAvg,
+            candidates: mergedCandidates
+          });
+        }).catch(err => console.warn("Supabase drive candidate merge error:", err));
       } catch (e) {
         console.warn("Supabase sync failed:", e);
       }

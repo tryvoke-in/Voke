@@ -22,7 +22,7 @@ interface ScheduleInterviewModalProps {
   college: College;
   students: CollegeStudent[];
   preSelectedStudentEmails?: string[];
-  onDriveCreated: () => void;
+  onDriveCreated: () => void | Promise<void>;
   existingDrive?: CollegeScheduledDrive;
 }
 
@@ -618,47 +618,34 @@ export const ScheduleInterviewModal = ({
     });
   };
 
-  const handleParseBulkQuestions = () => {
-    if (!bulkQuestionsInput.trim()) {
-      toast.error("Please paste questions (one per line).");
-      return;
-    }
+  const parseQuestionsInput = (rawText: string, sequentialOnly: boolean): CollegeCustomQuestion[] => {
+    const trimmed = rawText.trim();
+    if (!trimmed) return [];
 
     try {
-      if (bulkQuestionsInput.trim().startsWith("[")) {
-        const parsed = JSON.parse(bulkQuestionsInput);
+      if (trimmed.startsWith("[")) {
+        const parsed = JSON.parse(trimmed);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const formatted: CollegeCustomQuestion[] = parsed.map((item, idx) => ({
+          return parsed.map((item, idx) => ({
             id: `cq-${Date.now()}-${idx}`,
             question: typeof item === "string" ? item : item.question || item.title || "Custom Question",
-            type: (item.type === "coding" || item.category === "coding") ? "coding" : "theoretical",
+            type: !sequentialOnly && (item.type === "coding" || item.category === "coding") ? "coding" : "theoretical",
             difficulty: item.difficulty || "Medium",
             expectedAnswerOrKeyPoints: item.expectedAnswerOrKeyPoints || item.expected || ""
           }));
-          setAvailableQuestions(prev => [...formatted, ...prev]);
-          setSelectedQuestionIds(prev => [...formatted.map(q => q.id), ...prev]);
-          setBulkQuestionsInput("");
-          setIsBulkMode(false);
-          toast.success(`Imported & selected ${formatted.length} questions successfully!`);
-          return;
         }
       }
     } catch {
       // Fall through to text lines
     }
 
-    const lines = bulkQuestionsInput
+    const lines = trimmed
       .split("\n")
       .map(l => l.replace(/^\d+[\.\)\-]\s*/, "").trim())
       .filter(l => l.length > 5);
 
-    if (lines.length === 0) {
-      toast.error("Could not find valid questions. Please ensure each question is on a new line.");
-      return;
-    }
-
-    const newQuestions: CollegeCustomQuestion[] = lines.map((q, idx) => {
-      const isCoding = !isSequentialProTrack && (q.toLowerCase().includes("code") || q.toLowerCase().includes("algorithm") || q.toLowerCase().includes("implement") || q.toLowerCase().includes("function"));
+    return lines.map((q, idx) => {
+      const isCoding = !sequentialOnly && (q.toLowerCase().includes("code") || q.toLowerCase().includes("algorithm") || q.toLowerCase().includes("implement") || q.toLowerCase().includes("function"));
       return {
         id: `cq-${Date.now()}-${idx}`,
         question: q,
@@ -667,12 +654,25 @@ export const ScheduleInterviewModal = ({
         expectedAnswerOrKeyPoints: ""
       };
     });
+  };
 
-    setAvailableQuestions(prev => [...newQuestions, ...prev]);
-    setSelectedQuestionIds(prev => [...newQuestions.map(q => q.id), ...prev]);
+  const handleParseBulkQuestions = () => {
+    if (!bulkQuestionsInput.trim()) {
+      toast.error("Please paste questions (one per line).");
+      return;
+    }
+
+    const imported = parseQuestionsInput(bulkQuestionsInput, isSequentialProTrack);
+    if (imported.length === 0) {
+      toast.error("Could not find valid questions. Please ensure each question is on a new line.");
+      return;
+    }
+
+    setAvailableQuestions(prev => [...imported, ...prev]);
+    setSelectedQuestionIds(prev => [...imported.map(q => q.id), ...prev]);
     setBulkQuestionsInput("");
     setIsBulkMode(false);
-    toast.success(`Imported & selected ${newQuestions.length} questions!`);
+    toast.success(`Imported & selected ${imported.length} questions successfully!`);
   };
 
   const toggleEmail = (email: string) => {
@@ -732,7 +732,7 @@ export const ScheduleInterviewModal = ({
     return selectedEmails;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (!title.trim()) {
@@ -746,7 +746,59 @@ export const ScheduleInterviewModal = ({
       return;
     }
 
-    const finalQuestions = availableQuestions.filter(q => selectedQuestionIds.includes(q.id));
+    // Auto-commit any pending unsaved inline/bulk question edits before saving drive
+    let effectiveAvailable = [...availableQuestions];
+    let effectiveSelectedIds = [...selectedQuestionIds];
+
+    if (isBulkMode && bulkQuestionsInput.trim()) {
+      const autoImported = parseQuestionsInput(bulkQuestionsInput, isSequentialProTrack);
+      if (autoImported.length > 0) {
+        effectiveAvailable = [...autoImported, ...effectiveAvailable];
+        effectiveSelectedIds = [...autoImported.map(q => q.id), ...effectiveSelectedIds];
+        setAvailableQuestions(effectiveAvailable);
+        setSelectedQuestionIds(effectiveSelectedIds);
+        setBulkQuestionsInput("");
+        setIsBulkMode(false);
+      }
+    }
+
+    if (isAddingCustomQuestion && newQuestionText.trim()) {
+      const effectiveType = driveTrack === "ambassador" ? "theoretical" : newQuestionType;
+      if (editingQuestionId) {
+        effectiveAvailable = effectiveAvailable.map(q =>
+          q.id === editingQuestionId
+            ? {
+                ...q,
+                question: newQuestionText.trim(),
+                type: effectiveType,
+                difficulty: newQuestionDifficulty,
+                expectedAnswerOrKeyPoints: newQuestionExpected.trim()
+              }
+            : q
+        );
+        if (!effectiveSelectedIds.includes(editingQuestionId)) {
+          effectiveSelectedIds = [editingQuestionId, ...effectiveSelectedIds];
+        }
+        setEditingQuestionId(null);
+      } else {
+        const pendingQ: CollegeCustomQuestion = {
+          id: `cq-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+          question: newQuestionText.trim(),
+          type: effectiveType,
+          difficulty: newQuestionDifficulty,
+          expectedAnswerOrKeyPoints: newQuestionExpected.trim()
+        };
+        effectiveAvailable = [pendingQ, ...effectiveAvailable];
+        effectiveSelectedIds = [pendingQ.id, ...effectiveSelectedIds];
+      }
+      setAvailableQuestions(effectiveAvailable);
+      setSelectedQuestionIds(effectiveSelectedIds);
+      setNewQuestionText("");
+      setNewQuestionExpected("");
+      setIsAddingCustomQuestion(false);
+    }
+
+    const finalQuestions = effectiveAvailable.filter(q => effectiveSelectedIds.includes(q.id));
     if (finalQuestions.length === 0) {
       toast.error("Please select at least one question for the assessment.");
       return;
@@ -787,10 +839,10 @@ export const ScheduleInterviewModal = ({
 
       let resultDrive;
       if (existingDrive) {
-        resultDrive = collegeService.updateCollegeDrive(existingDrive.id, driveData);
-        toast.success(`Drive updated successfully!`);
+        resultDrive = await collegeService.updateCollegeDriveAsync(existingDrive.id, driveData);
+        toast.success(`Drive updated & saved with ${finalQuestions.length} question${finalQuestions.length === 1 ? "" : "s"}!`);
       } else {
-        resultDrive = collegeService.scheduleCollegeDrive({
+        resultDrive = await collegeService.scheduleCollegeDriveAsync({
           ...driveData,
           candidatesCount: finalEmails.length,
           completedCount: 0,
@@ -825,10 +877,10 @@ export const ScheduleInterviewModal = ({
         }
       }
 
-      onDriveCreated();
+      await Promise.resolve(onDriveCreated());
       onClose();
     } catch (err: any) {
-      toast.error(err.message || "Failed to schedule drive.");
+      toast.error(err.message || "Failed to save drive changes to server. Please try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -1849,7 +1901,13 @@ export const ScheduleInterviewModal = ({
             </Button>
             <Button
               type="submit"
-              disabled={isSubmitting || (!isSequentialProTrack && targetEmailsCount === 0) || selectedQuestionsCount === 0}
+              disabled={
+                isSubmitting ||
+                (!isSequentialProTrack && targetEmailsCount === 0) ||
+                (selectedQuestionsCount === 0 &&
+                  !(isBulkMode && bulkQuestionsInput.trim().length > 5) &&
+                  !(isAddingCustomQuestion && newQuestionText.trim().length > 0))
+              }
               className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-semibold shadow-lg shadow-blue-600/20 px-6 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isSubmitting ? (
