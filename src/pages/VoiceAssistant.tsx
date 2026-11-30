@@ -954,6 +954,15 @@ CRITICAL INTERVIEW GUIDELINES:
         console.warn("[VoiceAssistant] Remote evaluation skipped/failed:", evalErr);
       }
 
+      const serializedTranscript = logs.map((log, idx) => ({
+        id: log.id || `voice-turn-${idx}`,
+        role: (log.role === 'user' ? 'user' : 'assistant') as 'user' | 'assistant',
+        text: String(log.text || ''),
+        timestamp: log.timestamp instanceof Date
+          ? log.timestamp.toISOString()
+          : (log.timestamp ? String(log.timestamp) : new Date().toISOString()),
+      }));
+
       // Build complete session object
       const sessionPayload = {
         id: sessionId,
@@ -963,7 +972,7 @@ CRITICAL INTERVIEW GUIDELINES:
         status: 'completed',
         interview_type: collegeDrive ? 'college_assessment' : 'pro_interview',
         interview_mode: interviewMode === 'coding' ? 'mixed' : 'pro_interview',
-        transcript: logs,
+        transcript: serializedTranscript,
         total_duration_seconds: duration,
         created_at: new Date().toISOString(),
         overall_score: evaluation.score || 0,
@@ -1004,7 +1013,7 @@ CRITICAL INTERVIEW GUIDELINES:
               status: 'completed',
               interview_type: collegeDrive ? 'college_assessment' : 'pro_interview',
               interview_mode: interviewMode === 'coding' ? 'mixed' : 'pro_interview',
-              transcript: logs,
+              transcript: serializedTranscript,
               total_duration_seconds: duration,
               created_at: new Date().toISOString(),
               overall_score: evaluation.score || 0,
@@ -1039,7 +1048,7 @@ CRITICAL INTERVIEW GUIDELINES:
         }
       }
 
-      // Synchronize candidate score and selection status to College Admin Portal
+      // Synchronize candidate score, transcript, and selection status to College Admin Portal
       if (collegeDrive) {
         try {
           const finalScore = typeof evaluation.score === "number" ? Math.max(0, Math.min(100, Math.round(evaluation.score))) : 0;
@@ -1061,6 +1070,7 @@ CRITICAL INTERVIEW GUIDELINES:
               problemSolving: evaluation.metrics?.problem_solving,
               confidence: visionReport?.overallNonVerbalScore
             },
+            transcript: serializedTranscript,
             visionReport: visionReport || undefined,
             antiCheatViolations,
             videoUrl: uploadedVideoUrl || undefined

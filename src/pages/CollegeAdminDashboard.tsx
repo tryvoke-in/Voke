@@ -25,6 +25,7 @@ import {
   sanitizeAndRenameCollege, DEFAULT_CLEAN_COLLEGE
 } from "@/services/collegeService";
 import { ScheduleInterviewModal } from "@/components/college/ScheduleInterviewModal";
+import { InterviewConversationTranscript } from "@/components/college/InterviewConversationTranscript";
 import { NonVerbalScorecard } from "@/components/vision/NonVerbalScorecard";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
@@ -82,6 +83,7 @@ const CollegeAdminDashboard = () => {
   const [selectedStudentForReport, setSelectedStudentForReport] = useState<CollegeStudent | null>(null);
   const [studentReportData, setStudentReportData] = useState<StudentDetailedAssessmentReport | null>(null);
   const [loadingReportData, setLoadingReportData] = useState(false);
+  const [activeReportSessionIdx, setActiveReportSessionIdx] = useState<number>(0);
   const [selectedCandidateForReport, setSelectedCandidateForReport] = useState<{ candidate: ScheduledDriveCandidate; drive: CollegeScheduledDrive } | null>(null);
 
   // Add Student Modal State
@@ -156,6 +158,7 @@ const CollegeAdminDashboard = () => {
   }, [navigate]);
 
   useEffect(() => {
+    setActiveReportSessionIdx(0);
     if (selectedStudentForReport && college) {
       setLoadingReportData(true);
       collegeService.getStudentDetailedReportAsync(selectedStudentForReport.email, college.id)
@@ -1607,7 +1610,7 @@ const CollegeAdminDashboard = () => {
               )}
 
               {/* Recorded Candidate Interview Video (Stored in Supabase Storage) */}
-              {selectedCandidateForReport.candidate.videoUrl && (
+              {selectedCandidateForReport.candidate.videoUrl ? (
                 <div className="p-3.5 rounded-xl bg-muted/40 dark:bg-muted/20 border border-border space-y-2">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold text-foreground flex items-center gap-1.5">
@@ -1625,7 +1628,24 @@ const CollegeAdminDashboard = () => {
                     className="w-full rounded-lg border border-border bg-black aspect-video object-cover max-h-64"
                   />
                 </div>
+              ) : (
+                <div className="p-3 rounded-xl bg-muted/30 border border-border/70 text-xs text-muted-foreground flex items-center gap-2">
+                  <Video className="w-4 h-4 shrink-0 text-muted-foreground/70" />
+                  <span>
+                    No recorded video attached for this attempt (completed before Supabase video recording was deployed or camera stream was unavailable).
+                  </span>
+                </div>
               )}
+
+              {/* AI & Candidate Conversation Transcript (Below Video) */}
+              <InterviewConversationTranscript
+                transcript={selectedCandidateForReport.candidate.transcript}
+                answers={selectedCandidateForReport.candidate.answers}
+                videoUrl={selectedCandidateForReport.candidate.videoUrl}
+                studentEmail={selectedCandidateForReport.candidate.studentEmail}
+                candidateName={selectedCandidateForReport.candidate.studentName}
+                completedAt={selectedCandidateForReport.candidate.completedAt}
+              />
 
               {/* Full AI Vision & Non-Verbal Telemetry Scorecard */}
               {selectedCandidateForReport.candidate.visionReport && (
@@ -1809,16 +1829,82 @@ const CollegeAdminDashboard = () => {
                   </p>
                 </div>
 
-                {/* 2.5 Recorded Interview Video & Integrity Signals */}
+                {/* 2.5 Recorded Interview Video, Transcript & Integrity Signals */}
                 {(() => {
+                  const driveItems = (studentReportData?.driveEvaluations || []).map((d) => ({
+                    title: d.driveTitle,
+                    subtitle: d.interviewType.replace(/_/g, " ").toUpperCase(),
+                    completedAt: d.completedAt,
+                    videoUrl: d.videoUrl,
+                    transcript: d.transcript,
+                    answers: d.answers,
+                    visionReport: d.visionReport,
+                    antiCheatViolations: d.antiCheatViolations,
+                  }));
+
+                  const extraSessions = (studentReportData?.interviewSessions || [])
+                    .filter((s) => {
+                      const sMs = new Date(s.createdAt).getTime();
+                      return !driveItems.some(
+                        (d) =>
+                          (s.videoUrl && d.videoUrl && s.videoUrl === d.videoUrl) ||
+                          Math.abs(new Date(d.completedAt).getTime() - sMs) < 180_000
+                      );
+                    })
+                    .map((s) => ({
+                      title: s.role || "AI Mock Interview",
+                      subtitle: (s.interviewType || "pro_interview").replace(/_/g, " ").toUpperCase(),
+                      completedAt: s.createdAt,
+                      videoUrl: s.videoUrl,
+                      transcript: s.transcript,
+                      answers: undefined,
+                      visionReport: undefined,
+                      antiCheatViolations: undefined,
+                    }));
+
+                  const allInterviews = [...driveItems, ...extraSessions];
+                  const safeIdx = Math.min(activeReportSessionIdx, Math.max(0, allInterviews.length - 1));
+                  const activeItem = allInterviews[safeIdx];
+
                   const latestVideoUrl =
+                    activeItem?.videoUrl ||
                     studentReportData?.driveEvaluations?.find(d => !!d.videoUrl)?.videoUrl ||
                     studentReportData?.interviewSessions?.find(s => !!s.videoUrl)?.videoUrl;
-                  const latestVision = studentReportData?.driveEvaluations?.find(d => !!d.visionReport)?.visionReport;
-                  const latestViolations = studentReportData?.driveEvaluations?.find(d => typeof d.antiCheatViolations === "number")?.antiCheatViolations;
+                  const latestVision = activeItem?.visionReport || studentReportData?.driveEvaluations?.find(d => !!d.visionReport)?.visionReport;
+                  const latestViolations =
+                    typeof activeItem?.antiCheatViolations === "number"
+                      ? activeItem.antiCheatViolations
+                      : studentReportData?.driveEvaluations?.find(d => typeof d.antiCheatViolations === "number")?.antiCheatViolations;
+                  const matchedFallbackSessTx = studentReportData?.interviewSessions?.find(
+                    s => (latestVideoUrl && s.videoUrl === latestVideoUrl) || (Array.isArray(s.transcript) && s.transcript.length > 0)
+                  )?.transcript;
 
                   return (
                     <div className="space-y-3">
+                      {allInterviews.length > 1 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] font-semibold text-muted-foreground mr-1">
+                            Interview Attempt:
+                          </span>
+                          {allInterviews.map((item, idx) => (
+                            <Button
+                              key={`${item.title}-${idx}`}
+                              type="button"
+                              size="sm"
+                              variant={safeIdx === idx ? "default" : "outline"}
+                              onClick={() => setActiveReportSessionIdx(idx)}
+                              className={`h-7 px-2.5 text-[11px] rounded-full ${
+                                safeIdx === idx
+                                  ? "bg-blue-600 hover:bg-blue-500 text-white"
+                                  : "border-border text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              {item.title} ({formatCleanDate(item.completedAt)})
+                            </Button>
+                          ))}
+                        </div>
+                      )}
+
                       {typeof latestViolations === "number" && (
                         <div className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${
                           latestViolations === 0
@@ -1842,7 +1928,7 @@ const CollegeAdminDashboard = () => {
                           <div className="flex items-center justify-between gap-2 text-xs">
                             <span className="font-bold text-foreground flex items-center gap-1.5 uppercase tracking-wider">
                               <Video className="w-4 h-4 text-blue-500" />
-                              Recorded Interview Video
+                              Recorded Interview Video{activeItem ? ` • ${activeItem.title}` : ""}
                             </span>
                             <a
                               href={latestVideoUrl}
@@ -1868,6 +1954,22 @@ const CollegeAdminDashboard = () => {
                           </span>
                         </div>
                       )}
+
+                      {/* AI & Candidate Conversation Transcript (Directly Below Video) */}
+                      <InterviewConversationTranscript
+                        transcript={activeItem?.transcript}
+                        fallbackSessionTranscript={matchedFallbackSessTx}
+                        answers={activeItem?.answers}
+                        videoUrl={latestVideoUrl}
+                        studentEmail={selectedStudentForReport.email}
+                        candidateName={formatDisplayName(selectedStudentForReport.fullName)}
+                        completedAt={activeItem?.completedAt || studentReportData?.latestAssessmentDate}
+                        title={
+                          activeItem
+                            ? `Conversation Transcript • ${activeItem.title}`
+                            : "Interview Conversation Transcript"
+                        }
+                      />
 
                       {latestVision && <NonVerbalScorecard report={latestVision} />}
                     </div>

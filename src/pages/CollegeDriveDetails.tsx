@@ -46,6 +46,7 @@ import {
 } from "@/components/ui/table";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { ScheduleInterviewModal } from "@/components/college/ScheduleInterviewModal";
+import { InterviewConversationTranscript } from "@/components/college/InterviewConversationTranscript";
 import { NonVerbalScorecard } from "@/components/vision/NonVerbalScorecard";
 
 const DriveHeader = () => (
@@ -699,6 +700,16 @@ const CollegeDriveDetails: React.FC = () => {
                   </span>
                 </div>
               )}
+
+              {/* AI & Candidate Conversation Transcript (Below Video) */}
+              <InterviewConversationTranscript
+                transcript={selectedCandidateForReport.candidate.transcript}
+                answers={selectedCandidateForReport.candidate.answers}
+                videoUrl={selectedCandidateForReport.candidate.videoUrl}
+                studentEmail={selectedCandidateForReport.candidate.studentEmail}
+                candidateName={selectedCandidateForReport.candidate.studentName}
+                completedAt={selectedCandidateForReport.candidate.completedAt}
+              />
 
               {/* Full AI Vision & Non-Verbal Telemetry Scorecard */}
               {selectedCandidateForReport.candidate.visionReport && (

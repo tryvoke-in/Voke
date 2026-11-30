@@ -67,6 +67,91 @@ export interface CollegeCustomQuestion {
   category?: string;
 }
 
+export interface InterviewTranscriptEntry {
+  id?: string;
+  role: "assistant" | "user";
+  text: string;
+  timestamp?: string;
+}
+
+export function normalizeTranscriptEntries(raw: any): InterviewTranscriptEntry[] {
+  if (!raw) return [];
+  let list: any[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    if (trimmed.startsWith("[")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) list = parsed;
+      } catch {
+        // Treat plain string below
+      }
+    }
+    if (list.length === 0) {
+      return [{ id: "tx-0", role: "user", text: trimmed }];
+    }
+  } else {
+    return [];
+  }
+
+  return list
+    .map((item: any, idx: number): InterviewTranscriptEntry | null => {
+      if (!item) return null;
+      const rawText = String(item.text ?? item.content ?? item.message ?? "").trim();
+      if (!rawText) return null;
+      const rawRole = String(item.role ?? item.speaker ?? item.sender ?? "assistant").toLowerCase();
+      const role: "assistant" | "user" =
+        rawRole === "user" || rawRole === "candidate" || rawRole === "student"
+          ? "user"
+          : "assistant";
+      let ts: string | undefined;
+      if (item.timestamp instanceof Date) {
+        ts = item.timestamp.toISOString();
+      } else if (item.timestamp || item.created_at) {
+        ts = String(item.timestamp || item.created_at);
+      }
+      return {
+        id: item.id ? String(item.id) : `tx-${idx}`,
+        role,
+        text: rawText,
+        ...(ts ? { timestamp: ts } : {}),
+      };
+    })
+    .filter((entry): entry is InterviewTranscriptEntry => entry !== null);
+}
+
+export function buildTranscriptFromAnswers(
+  answers?: CandidateQuestionAnswer[],
+  completedAt?: string
+): InterviewTranscriptEntry[] {
+  if (!Array.isArray(answers) || answers.length === 0) return [];
+  const entries: InterviewTranscriptEntry[] = [];
+  answers.forEach((ans, idx) => {
+    const qText = (ans?.question || "").trim();
+    const aText = (ans?.studentAnswer || "").trim();
+    if (qText) {
+      entries.push({
+        id: `qa-ai-${idx}`,
+        role: "assistant",
+        text: `Q${idx + 1}: ${qText}`,
+        ...(idx === answers.length - 1 && completedAt ? { timestamp: completedAt } : {}),
+      });
+    }
+    if (aText) {
+      entries.push({
+        id: `qa-user-${idx}`,
+        role: "user",
+        text: aText,
+        ...(idx === answers.length - 1 && completedAt ? { timestamp: completedAt } : {}),
+      });
+    }
+  });
+  return entries;
+}
+
 export interface CandidateQuestionAnswer {
   questionId?: string;
   question: string;
@@ -94,6 +179,7 @@ export interface ScheduledDriveCandidate {
     confidence?: number;
   };
   answers?: CandidateQuestionAnswer[];
+  transcript?: InterviewTranscriptEntry[];
   visionReport?: FinalVisionReport;
   antiCheatViolations?: number;
   videoUrl?: string;
@@ -2336,6 +2422,7 @@ export const collegeService = {
       confidence?: number;
     };
     answers?: CandidateQuestionAnswer[];
+    transcript?: InterviewTranscriptEntry[];
     visionReport?: FinalVisionReport;
     antiCheatViolations?: number;
     videoUrl?: string;
@@ -2353,6 +2440,12 @@ export const collegeService = {
       : result.score >= (targetDrive.passingScore || 75);
     const selectionVerdict: "SELECTED" | "NOT_SELECTED" = result.selectionVerdict || (isPassed ? "SELECTED" : "NOT_SELECTED");
 
+    const normalizedTranscript = normalizeTranscriptEntries(result.transcript);
+    const effectiveTranscript =
+      normalizedTranscript.length > 0
+        ? normalizedTranscript
+        : buildTranscriptFromAnswers(result.answers, new Date().toISOString());
+
     const candidateData: ScheduledDriveCandidate = {
       studentEmail: cleanEmail,
       studentName: result.studentName || cleanEmail.split("@")[0].replace(/[._]/g, " "),
@@ -2365,6 +2458,7 @@ export const collegeService = {
       feedback: result.feedback || (isPassed ? "Exceeded institutional passing criteria with strong technical depth." : "Below benchmark score threshold. Needs further practice."),
       detailedScores: result.detailedScores,
       answers: result.answers,
+      ...(effectiveTranscript.length > 0 ? { transcript: effectiveTranscript } : {}),
       visionReport: result.visionReport,
       antiCheatViolations: result.antiCheatViolations,
       videoUrl: result.videoUrl
@@ -2897,6 +2991,7 @@ export const collegeService = {
     for (const drive of drives) {
       const cand = drive.candidates?.find(c => c.studentEmail.toLowerCase() === cleanEmail);
       if (cand && (cand.status === "Completed" || cand.score !== undefined)) {
+        const directTx = normalizeTranscriptEntries(cand.transcript);
         driveEvaluations.push({
           driveId: drive.id,
           driveTitle: drive.title,
@@ -2908,6 +3003,7 @@ export const collegeService = {
           selectionVerdict: cand.selectionVerdict || ((cand.score || 0) >= (drive.passingScore || 75) ? "SELECTED" : "NOT_SELECTED"),
           feedback: cand.feedback || "Assessment completed.",
           answers: cand.answers || [],
+          transcript: directTx.length > 0 ? directTx : buildTranscriptFromAnswers(cand.answers, cand.completedAt),
           videoUrl: cand.videoUrl,
           visionReport: cand.visionReport,
           antiCheatViolations: cand.antiCheatViolations
@@ -2939,6 +3035,10 @@ export const collegeService = {
               typeof sess.analysis_result === 'object' && sess.analysis_result !== null && !Array.isArray(sess.analysis_result)
                 ? (sess.analysis_result as Record<string, any>).video_url
                 : undefined;
+            const resolvedVideoUrl =
+              (typeof sess.video_url === 'string' && sess.video_url) ||
+              (typeof analysisVideoUrl === 'string' && analysisVideoUrl) ||
+              undefined;
             interviewSessions.push({
               id: sess.id,
               role: sess.role,
@@ -2946,14 +3046,31 @@ export const collegeService = {
               score: sess.overall_score || 0,
               createdAt: sess.created_at || new Date().toISOString(),
               feedback: sess.feedback_summary || "",
-              transcript: Array.isArray(sess.transcript) ? sess.transcript : [],
-              videoUrl: typeof analysisVideoUrl === 'string' ? analysisVideoUrl : undefined
+              transcript: normalizeTranscriptEntries(sess.transcript),
+              videoUrl: resolvedVideoUrl
             });
           });
           dbSessionEval = sessions[0];
         }
       }
     } catch (e) { }
+
+    // Backfill driveEvaluations missing full live transcripts from matching interview_sessions (including existing/past interviews)
+    for (const ev of driveEvaluations) {
+      const hasRichTranscript = Array.isArray(ev.transcript) && ev.transcript.some(t => !String(t.id || '').startsWith('qa-'));
+      if (hasRichTranscript) continue;
+
+      const matchingSess = interviewSessions.find(s =>
+        s.transcript && s.transcript.length > 0 && (
+          (ev.videoUrl && s.videoUrl && ev.videoUrl === s.videoUrl) ||
+          (s.interviewType === 'college_assessment' && ev.completedAt && Math.abs(new Date(s.createdAt).getTime() - new Date(ev.completedAt).getTime()) < 60 * 60 * 1000)
+        )
+      ) || interviewSessions.find(s => s.interviewType === 'college_assessment' && s.transcript && s.transcript.length > 0);
+
+      if (matchingSess?.transcript && matchingSess.transcript.length > 0) {
+        ev.transcript = matchingSess.transcript;
+      }
+    }
 
     // Derive overall scores
     const primaryScore = driveEvaluations.length > 0
@@ -3036,6 +3153,176 @@ export const collegeService = {
       driveEvaluations,
       interviewSessions
     };
+  },
+
+  // Recover full AI <-> Candidate conversation transcript across direct waitlist data,
+  // existing interview_sessions / interview_messages, video_interview_sessions, RPC fallback, and Q&A answers
+  async getCandidateTranscriptAsync(params: {
+    transcript?: any[];
+    fallbackSessionTranscript?: any[];
+    answers?: CandidateQuestionAnswer[];
+    videoUrl?: string;
+    studentEmail?: string;
+    completedAt?: string;
+  }): Promise<{
+    entries: InterviewTranscriptEntry[];
+    source: "recorded_transcript" | "interview_session" | "qa_breakdown" | "none";
+  }> {
+    const direct = normalizeTranscriptEntries(params.transcript);
+    if (direct.length > 0) {
+      return { entries: direct, source: "recorded_transcript" };
+    }
+
+    const fallbackSess = normalizeTranscriptEntries(params.fallbackSessionTranscript);
+    if (fallbackSess.length > 0) {
+      return { entries: fallbackSess, source: "interview_session" };
+    }
+
+    const cleanVideo = (params.videoUrl || "").trim();
+    const cleanEmail = (params.studentEmail || "").toLowerCase().trim();
+    const completedMs = params.completedAt ? new Date(params.completedAt).getTime() : NaN;
+
+    const pickTranscriptFromSessionRow = async (sess: any): Promise<InterviewTranscriptEntry[]> => {
+      if (!sess) return [];
+      const parsed = normalizeTranscriptEntries(sess.transcript);
+      if (parsed.length > 0) return parsed;
+      if (sess.id) {
+        try {
+          const { data: msgRows } = await supabase
+            .from('interview_messages')
+            .select('id, role, content, created_at')
+            .eq('session_id', sess.id)
+            .order('created_at', { ascending: true });
+          const fromMsgs = normalizeTranscriptEntries(msgRows);
+          if (fromMsgs.length > 0) return fromMsgs;
+        } catch { }
+      }
+      return [];
+    };
+
+    try {
+      // 1. Direct exact video_url match in interview_sessions (checks column and analysis_result JSON)
+      if (cleanVideo) {
+        let byVideo: any[] | null = null;
+        const { data: colMatch } = await supabase
+          .from('interview_sessions')
+          .select('id, transcript, video_url, created_at, interview_type, analysis_result')
+          .eq('video_url', cleanVideo)
+          .order('created_at', { ascending: false })
+          .limit(1);
+        byVideo = colMatch;
+
+        if (!byVideo || byVideo.length === 0) {
+          const { data: jsonMatch } = await supabase
+            .from('interview_sessions')
+            .select('id, transcript, video_url, created_at, interview_type, analysis_result')
+            .filter('analysis_result->>video_url', 'eq', cleanVideo)
+            .order('created_at', { ascending: false })
+            .limit(1);
+          byVideo = jsonMatch;
+        }
+
+        if (byVideo && byVideo.length > 0) {
+          const entries = await pickTranscriptFromSessionRow(byVideo[0]);
+          if (entries.length > 0) {
+            return { entries, source: "interview_session" };
+          }
+        }
+      }
+
+      // 2. Match via user UUID encoded inside video storage URL or profiles email lookup
+      const uuidMatch = cleanVideo.match(/video-interviews\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\//i);
+      let targetUserId = uuidMatch?.[1] || null;
+
+      if (!targetUserId && cleanEmail && cleanEmail.includes("@")) {
+        const { data: prof } = await supabase
+          .from('profiles')
+          .select('id')
+          .ilike('email', cleanEmail)
+          .maybeSingle();
+        if (prof?.id) targetUserId = prof.id;
+      }
+
+      if (targetUserId) {
+        const { data: userSessions } = await supabase
+          .from('interview_sessions')
+          .select('id, transcript, video_url, created_at, interview_type, analysis_result')
+          .eq('user_id', targetUserId)
+          .order('created_at', { ascending: false })
+          .limit(20);
+
+        if (userSessions && userSessions.length > 0) {
+          const scored = [...userSessions].sort((a: any, b: any) => {
+            const aVid = a.video_url || a.analysis_result?.video_url;
+            const bVid = b.video_url || b.analysis_result?.video_url;
+            if (cleanVideo) {
+              if (aVid === cleanVideo && bVid !== cleanVideo) return -1;
+              if (bVid === cleanVideo && aVid !== cleanVideo) return 1;
+            }
+            const aCol = a.interview_type === 'college_assessment' ? 0 : 1;
+            const bCol = b.interview_type === 'college_assessment' ? 0 : 1;
+            if (aCol !== bCol) return aCol - bCol;
+            if (!isNaN(completedMs)) {
+              const aDiff = Math.abs(new Date(a.created_at || 0).getTime() - completedMs);
+              const bDiff = Math.abs(new Date(b.created_at || 0).getTime() - completedMs);
+              return aDiff - bDiff;
+            }
+            return 0;
+          });
+
+          for (const candidateSess of scored) {
+            const entries = await pickTranscriptFromSessionRow(candidateSess);
+            if (entries.length > 0) {
+              return { entries, source: "interview_session" };
+            }
+          }
+        }
+      }
+
+      // 3. RPC fallback (allows College T&P portal logins to retrieve college interview_sessions transcripts safely)
+      const { data: rpcRows } = await (supabase as any).rpc('get_college_candidate_transcript', {
+        p_video_url: cleanVideo || null,
+        p_student_email: cleanEmail || null,
+        p_completed_at: !isNaN(completedMs) ? new Date(completedMs).toISOString() : null,
+      });
+
+      const rpcRow = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows;
+      if (rpcRow?.transcript) {
+        const rpcEntries = normalizeTranscriptEntries(rpcRow.transcript);
+        if (rpcEntries.length > 0) {
+          return { entries: rpcEntries, source: "interview_session" };
+        }
+      }
+
+      // 4. Optional video_interview_sessions match by video_url
+      if (cleanVideo) {
+        const { data: vidRows } = await supabase
+          .from('video_interview_sessions')
+          .select('question, transcript, created_at')
+          .eq('video_url', cleanVideo)
+          .order('created_at', { ascending: false })
+          .limit(1);
+
+        if (vidRows && vidRows.length > 0 && vidRows[0].transcript) {
+          const entries: InterviewTranscriptEntry[] = [];
+          if (vidRows[0].question) {
+            entries.push({ id: "vid-q", role: "assistant", text: vidRows[0].question, timestamp: vidRows[0].created_at });
+          }
+          entries.push({ id: "vid-a", role: "user", text: String(vidRows[0].transcript), timestamp: vidRows[0].created_at });
+          return { entries, source: "interview_session" };
+        }
+      }
+    } catch (e) {
+      console.warn("[CollegeService] Transcript recovery note:", e);
+    }
+
+    // 5. Structured Q&A fallback (CollegeAssessmentSession / historical Q&A drives)
+    const fromAnswers = buildTranscriptFromAnswers(params.answers, params.completedAt);
+    if (fromAnswers.length > 0) {
+      return { entries: fromAnswers, source: "qa_breakdown" };
+    }
+
+    return { entries: [], source: "none" };
   }
 };
 
@@ -3077,6 +3364,7 @@ export interface StudentDetailedAssessmentReport {
     selectionVerdict: string;
     feedback: string;
     answers?: CandidateQuestionAnswer[];
+    transcript?: InterviewTranscriptEntry[];
     videoUrl?: string;
     visionReport?: FinalVisionReport;
     antiCheatViolations?: number;
@@ -3088,7 +3376,7 @@ export interface StudentDetailedAssessmentReport {
     score: number;
     createdAt: string;
     feedback: string;
-    transcript?: any[];
+    transcript?: InterviewTranscriptEntry[];
     videoUrl?: string;
   }[];
 }

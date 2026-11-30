@@ -17,7 +17,7 @@ import {
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "motion/react";
 import { 
-  collegeService, CollegeScheduledDrive, CollegeCustomQuestion, CandidateQuestionAnswer, ScheduledDriveCandidate 
+  collegeService, CollegeScheduledDrive, CollegeCustomQuestion, CandidateQuestionAnswer, ScheduledDriveCandidate, InterviewTranscriptEntry
 } from "@/services/collegeService";
 import { useVoiceChat } from "@/hooks/useVoiceChat";
 import { executeCode } from "@/utils/codeExecutor";
@@ -54,6 +54,8 @@ export default function CollegeAssessmentSession() {
   const [currentAnswer, setCurrentAnswer] = useState("");
   const [isSubmittingTurn, setIsSubmittingTurn] = useState(false);
   const [turnAnswers, setTurnAnswers] = useState<CandidateQuestionAnswer[]>([]);
+  const questionShownAtRef = useRef<string>(new Date().toISOString());
+  const conversationLogRef = useRef<InterviewTranscriptEntry[]>([]);
   const [activeFeedback, setActiveFeedback] = useState<{ score: number; feedback: string } | null>(null);
   
   // Pro Video & Audio Media State
@@ -64,6 +66,16 @@ export default function CollegeAssessmentSession() {
   const [isCameraOn, setIsCameraOn] = useState<boolean>(true);
   const [hasCameraPermission, setHasCameraPermission] = useState<boolean>(false);
   const [isAiSpeaking, setIsAiSpeaking] = useState<boolean>(false);
+
+  // Completed / Results State (declared before hooks that read isCompleted / alreadyCompletedRecord)
+  const [isCompleted, setIsCompleted] = useState(false);
+  const [alreadyCompletedRecord, setAlreadyCompletedRecord] = useState<ScheduledDriveCandidate | null>(null);
+  const [finalScore, setFinalScore] = useState(0);
+  const [isPassed, setIsPassed] = useState(false);
+  const [sessionStartTime] = useState<number>(Date.now());
+  const [timeLeftSeconds, setTimeLeftSeconds] = useState(45 * 60);
+  const [isEvaluatingFinal, setIsEvaluatingFinal] = useState(false);
+  const [aiEvalError, setAiEvalError] = useState<string | null>(null);
 
   // Vision & Non-Verbal Telemetry Engine
   const {
@@ -99,16 +111,6 @@ export default function CollegeAssessmentSession() {
   const [codeLanguage, setCodeLanguage] = useState<"python" | "javascript" | "java" | "cpp">("python");
   const [codeOutput, setCodeOutput] = useState<string>("");
   const [isExecutingCode, setIsExecutingCode] = useState<boolean>(false);
-
-  // Completed / Results State
-  const [isCompleted, setIsCompleted] = useState(false);
-  const [alreadyCompletedRecord, setAlreadyCompletedRecord] = useState<ScheduledDriveCandidate | null>(null);
-  const [finalScore, setFinalScore] = useState(0);
-  const [isPassed, setIsPassed] = useState(false);
-  const [sessionStartTime] = useState<number>(Date.now());
-  const [timeLeftSeconds, setTimeLeftSeconds] = useState(45 * 60);
-  const [isEvaluatingFinal, setIsEvaluatingFinal] = useState(false);
-  const [aiEvalError, setAiEvalError] = useState<string | null>(null);
 
   // Mandatory Feedback state
   const [showMandatoryFeedback, setShowMandatoryFeedback] = useState(false);
@@ -282,6 +284,7 @@ export default function CollegeAssessmentSession() {
 
   useEffect(() => {
     if (!loading && drive && !isCompleted && currentQ) {
+      questionShownAtRef.current = new Date().toISOString();
       speakCurrentQuestion();
       if (currentQ.type === "coding") {
         setIsCodeEditorOpen(true);
@@ -348,6 +351,23 @@ export default function CollegeAssessmentSession() {
         score: 0,      // Will be populated by batch AI eval at the end
         aiFeedback: "" // Will be populated by batch AI eval at the end
       };
+
+      const answeredAt = new Date().toISOString();
+      conversationLogRef.current = [
+        ...conversationLogRef.current,
+        {
+          id: `ai-${currentQuestionIndex}-${Date.now()}`,
+          role: "assistant",
+          text: `Q${currentQuestionIndex + 1}: ${currentQ.question}`,
+          timestamp: questionShownAtRef.current,
+        },
+        {
+          id: `user-${currentQuestionIndex}-${Date.now()}`,
+          role: "user",
+          text: combinedResponse,
+          timestamp: answeredAt,
+        },
+      ];
 
       const updatedAnswers = [...turnAnswers, turnResult];
       setTurnAnswers(updatedAnswers);
@@ -564,6 +584,7 @@ export default function CollegeAssessmentSession() {
           ? `Candidate achieved ${calculatedScore}%, demonstrating strong technical fundamentals across responses.`
           : `Candidate achieved ${calculatedScore}%. Further structured practice on key concepts and algorithms is recommended.`,
         answers: finalAnswers,
+        transcript: conversationLogRef.current.length > 0 ? conversationLogRef.current : undefined,
         detailedScores: {
           confidence: visionReport ? visionReport.overallNonVerbalScore : undefined,
           communication: calculatedScore,
