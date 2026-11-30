@@ -3201,6 +3201,23 @@ export const collegeService = {
     };
 
     try {
+      // 0. Exact session ID match if videoUrl filename embeds .../interview-<uuid>.webm
+      const sessionIdMatch = cleanVideo.match(/\/interview-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\./i);
+      if (sessionIdMatch?.[1]) {
+        const { data: bySessionId } = await supabase
+          .from('interview_sessions')
+          .select('id, transcript, video_url, created_at, interview_type, analysis_result')
+          .eq('id', sessionIdMatch[1])
+          .limit(1);
+
+        if (bySessionId && bySessionId.length > 0) {
+          const entries = await pickTranscriptFromSessionRow(bySessionId[0]);
+          if (entries.length > 0) {
+            return { entries, source: "interview_session" };
+          }
+        }
+      }
+
       // 1. Direct exact video_url match in interview_sessions (checks column and analysis_result JSON)
       if (cleanVideo) {
         let byVideo: any[] | null = null;
