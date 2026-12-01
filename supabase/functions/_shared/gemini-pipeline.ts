@@ -1,3 +1,5 @@
+let roundRobinCounter = 0;
+
 export function getGeminiApiKeys(): string[] {
   const dynamicKeysStr = Deno.env.get('GEMINI_API_KEYS') || '';
   const dynamicKeys = dynamicKeysStr.split(',').map(k => k.trim()).filter(k => k.length > 0);
@@ -33,12 +35,13 @@ export interface GeminiPipelineResult {
 
 export async function callGeminiPipeline(options: GeminiPipelineOptions, isStream = false): Promise<GeminiPipelineResult> {
   const keys = getGeminiApiKeys();
+  // Prefer fast flash-lite models that reliably respond in <1.5s without 503 high-demand spikes
   const rawModels = [
+    'gemini-3.5-flash-lite',
+    'gemini-flash-lite-latest',
     ...(options.modelName ? [options.modelName] : []),
     'gemini-3.8-flash',
-    'gemini-3.5-flash-lite',
     'gemini-3.5-flash',
-    'gemini-flash-lite-latest',
     'gemini-flash-latest'
   ];
   // Filter out deprecated models like 2.5-flash, 1.5-flash, 2.0-flash
@@ -47,26 +50,32 @@ export async function callGeminiPipeline(options: GeminiPipelineOptions, isStrea
   );
 
   let allErrors: string[] = [];
+  const startOffset = keys.length > 0 ? (roundRobinCounter++ % keys.length) : 0;
 
-  // 1. Try Google Gemini models in sequence
+  // 1. Try Google Gemini models in sequence, load-shifting across configured keys via round-robin
   for (const currentModel of modelsToTry) {
-    let currentKeyIndex = 0;
-    while (currentKeyIndex < keys.length) {
-      const apiKey = keys[currentKeyIndex];
+    const isFlashLite = currentModel.includes('flash-lite');
+    for (let attempt = 0; attempt < keys.length; attempt++) {
+      const keyIdx = (startOffset + attempt) % keys.length;
+      const apiKey = keys[keyIdx];
       try {
+        const generationConfig: any = {
+          temperature: options.temperature ?? 0.6,
+        };
+        // flash-lite models reject thinkingConfig with 400 INVALID_ARGUMENT
+        if (!isFlashLite) {
+          generationConfig.thinkingConfig = { thinkingBudget: 0 };
+        }
+        if (options.responseSchema) {
+          generationConfig.responseMimeType = 'application/json';
+          generationConfig.responseSchema = options.responseSchema;
+        }
+
         const payload: any = {
           contents: options.geminiContents,
           systemInstruction: { parts: [{ text: options.systemPrompt }] },
-          generationConfig: {
-            temperature: options.temperature ?? 0.6,
-            thinkingConfig: { thinkingBudget: 0 }
-          },
+          generationConfig,
         };
-
-        if (options.responseSchema) {
-          payload.generationConfig.responseMimeType = 'application/json';
-          payload.generationConfig.responseSchema = options.responseSchema;
-        }
 
         const endpoint = isStream ? 'streamGenerateContent?alt=sse' : 'generateContent';
         const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + currentModel + ':' + endpoint + (isStream ? '&key=' : '?key=') + apiKey;
@@ -110,18 +119,21 @@ export async function callGeminiPipeline(options: GeminiPipelineOptions, isStrea
         }
 
         const errorText = await response.text();
-        allErrors.push('[' + currentModel + ' Key ' + currentKeyIndex + '] ' + response.status + ': ' + errorText.substring(0, 200));
+        allErrors.push('[' + currentModel + ' Key ' + keyIdx + '] ' + response.status + ': ' + errorText.substring(0, 200));
 
-        // 404 indicates the model identifier does not exist or is deprecated — switch model immediately
-        if (response.status === 404) {
+        // 404 (deprecated), 400 (model-specific schema/config), and 503 (upstream model overload)
+        // affect all keys on the same model — switch to the next model immediately instead of wasting 25s+
+        if (response.status === 404 || response.status === 400 || response.status === 503) {
           break;
         }
 
-        // For other status codes (429 rate limit, 503 high demand, 500 server error), fail over to next API key
-        currentKeyIndex++;
+        // For per-key issues (429 rate limit, 401/403 key/billing, 500), rotate immediately to next API key
       } catch (err: any) {
-        allErrors.push('[' + currentModel + ' Key ' + currentKeyIndex + '] Exception: ' + err.message);
-        currentKeyIndex++;
+        allErrors.push('[' + currentModel + ' Key ' + keyIdx + '] Exception: ' + err.message);
+        // On timeout (AbortError), move to next faster model right away rather than timing out across all keys
+        if (err?.name === 'AbortError') {
+          break;
+        }
       }
     }
   }

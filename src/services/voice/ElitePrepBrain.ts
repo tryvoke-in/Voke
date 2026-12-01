@@ -101,7 +101,7 @@ export class ElitePrepBrain implements IVoiceBrain {
         // ================= ENGINE 2: DIRECT GEMINI DEV FALLBACK =================
         const proInterviewGeminiKey = import.meta.env.VITE_PRO_INTERVIEW_GEMINI_KEY || import.meta.env.VITE_GEMINI_API_KEY;
         if (!aiText && proInterviewGeminiKey && proInterviewGeminiKey.startsWith('AQ.')) {
-            const geminiModels = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest'];
+            const geminiModels = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.8-flash', 'gemini-3.5-flash'];
             for (const model of geminiModels) {
                 try {
                     console.log(`[ElitePrepBrain] Local fallback with Dedicated Gemini (${model}, Turn ${turnCount + 1})...`);
@@ -122,13 +122,18 @@ export class ElitePrepBrain implements IVoiceBrain {
                     const controller = new AbortController();
                     const timeoutId = setTimeout(() => controller.abort(), 4000);
 
+                    const genConfig: Record<string, any> = { temperature: 0.65, maxOutputTokens: 800 };
+                    if (!model.includes('flash-lite')) {
+                        genConfig.thinkingConfig = { thinkingBudget: 0 };
+                    }
+
                     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${proInterviewGeminiKey}`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
                             contents: contents.slice(-8),
                             systemInstruction: { parts: [{ text: sysPrompt + customDirective }] },
-                            generationConfig: { temperature: 0.65, maxOutputTokens: 800, thinkingConfig: { thinkingBudget: 0 } }
+                            generationConfig: genConfig
                         }),
                         signal: controller.signal
                     });

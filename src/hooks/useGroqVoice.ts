@@ -425,8 +425,12 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
             const directGeminiKey = import.meta.env.VITE_PRO_INTERVIEW_GEMINI_KEY || import.meta.env.VITE_GEMINI_API_KEY;
             if (directGeminiKey && directGeminiKey.startsWith('AQ.')) {
                 const rawBase64 = await blobToBase64(audioBlob);
-                for (const model of ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-flash-latest']) {
+                for (const model of ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.8-flash', 'gemini-3.5-flash']) {
                     try {
+                        const genConfig: Record<string, any> = { temperature: 0, maxOutputTokens: 300 };
+                        if (!model.includes('flash-lite')) {
+                            genConfig.thinkingConfig = { thinkingBudget: 0 };
+                        }
                         const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${directGeminiKey}`, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
@@ -438,7 +442,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                                         { inline_data: { mime_type: audioBlob.type || 'audio/webm', data: rawBase64 } }
                                     ]
                                 }],
-                                generationConfig: { temperature: 0, maxOutputTokens: 300, thinkingConfig: { thinkingBudget: 0 } }
+                                generationConfig: genConfig
                             })
                         });
                         if (res.ok) {
@@ -460,7 +464,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
             if (token) {
                 const wavBase64 = await blobToWavBase64(audioBlob);
                 if (wavBase64) {
-                    for (const model of ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-flash-latest']) {
+                    for (const model of ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.8-flash', 'gemini-3.5-flash']) {
                         try {
                             const proxyRes = await fetch(`${SUPABASE_URL}/functions/v1/groq-proxy`, {
                                 method: 'POST',
