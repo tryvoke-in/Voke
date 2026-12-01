@@ -809,15 +809,16 @@ CRITICAL INTERVIEW GUIDELINES:
 
     let sessionId = crypto.randomUUID();
 
-    // Start bounded video upload (max 20s) in parallel with AI evaluation so slow uploads never lose results
+    // Start bounded video upload (wait up to 35s) in parallel with AI evaluation; backfill late uploads
+    const rawVideoUploadPromise = uploadCandidateVideoToSupabase(
+      videoBlob,
+      sessionId,
+      user?.id || currentUser?.id,
+      collegeDrive?.id || driveId || 'candidates'
+    );
     const videoUploadPromise = Promise.race([
-      uploadCandidateVideoToSupabase(
-        videoBlob,
-        sessionId,
-        user?.id || currentUser?.id,
-        collegeDrive?.id || driveId || 'candidates'
-      ),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 20000))
+      rawVideoUploadPromise,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 35000))
     ]);
     setEvaluationStage("Analyzing speech transcript & evaluation metrics...");
 
@@ -1070,14 +1071,14 @@ CRITICAL INTERVIEW GUIDELINES:
           const isPassed = !isSevereFailure && finalScore >= benchmark && dontKnowCount === 0;
           const selectionVerdict: "SELECTED" | "NOT_SELECTED" = isPassed ? "SELECTED" : "NOT_SELECTED";
 
-          const syncResult = await collegeService.recordStudentDriveResultAsync({
+          const driveResultPayload = {
             driveId: effectiveDriveId,
             driveSnapshot: collegeDrive || {
               id: effectiveDriveId,
-              collegeName: targetCompany || "Tryvoke",
+              collegeName: (targetCompany && targetCompany !== "Google") ? targetCompany : "Tryvoke",
               title: customRole || targetRole || "Placement Drive",
               targetRole: targetRole || "Candidate",
-              interviewType: isAmbassadorRole ? "campus_ambassador" : isRoleHiringDrive ? "role_hiring" : "technical_ai",
+              interviewType: (isAmbassadorRole ? "campus_ambassador" : isRoleHiringDrive ? "role_hiring" : "technical_ai") as any,
               passingScore: benchmark,
             },
             studentEmail: activeEmail,
@@ -1096,7 +1097,21 @@ CRITICAL INTERVIEW GUIDELINES:
             visionReport: visionReport || undefined,
             antiCheatViolations,
             videoUrl: uploadedVideoUrl || undefined
-          });
+          };
+
+          const syncResult = await collegeService.recordStudentDriveResultAsync(driveResultPayload);
+
+          // If upload exceeded 35s cap but finished in background, backfill videoUrl once done
+          if (!uploadedVideoUrl && videoBlob && videoBlob.size > 0) {
+            rawVideoUploadPromise.then((lateUrl) => {
+              if (lateUrl) {
+                void collegeService.recordStudentDriveResultAsync({
+                  ...driveResultPayload,
+                  videoUrl: lateUrl,
+                });
+              }
+            }).catch(() => {});
+          }
 
           if (!syncResult.synced) {
             toast.warning("Saved locally — retrying sync with Placement Portal...");

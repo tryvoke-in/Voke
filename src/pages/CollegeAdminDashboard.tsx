@@ -159,20 +159,25 @@ const CollegeAdminDashboard = () => {
 
   useEffect(() => {
     setActiveReportSessionIdx(0);
+    setStudentReportData(null);
     if (selectedStudentForReport && college) {
+      let cancelled = false;
       setLoadingReportData(true);
       collegeService.getStudentDetailedReportAsync(selectedStudentForReport.email, college.id)
         .then(report => {
-          setStudentReportData(report);
+          if (!cancelled) setStudentReportData(report);
         })
         .catch(err => {
           console.error("Failed to load student assessment report:", err);
         })
         .finally(() => {
-          setLoadingReportData(false);
+          if (!cancelled) setLoadingReportData(false);
         });
+      return () => {
+        cancelled = true;
+      };
     } else {
-      setStudentReportData(null);
+      setLoadingReportData(false);
     }
   }, [selectedStudentForReport, college]);
 

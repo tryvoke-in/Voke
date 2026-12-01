@@ -2723,30 +2723,31 @@ export const collegeService = {
       console.error(`[CollegeService] ❌ Failed to sync candidate result after retries: ${cleanEmail}`);
     }
 
-    // 2. Fetch fresh remote drive first so candidate submission NEVER overwrites admin's edits,
-    // storing a compact candidate summary on the shared drive row so JSON never bloats localStorage/waitlist.
+    // 2. Fetch fresh remote drive first so candidate submission NEVER overwrites admin's edits
+    // (or overwrites a real drive with a synthetic fallback if remote fetch failed).
     try {
       const freshRemoteDrive = await this.getDriveByIdAsync(result.driveId, true);
-      const base = freshRemoteDrive || targetDrive;
-      const baseCandidates = base.candidates || [];
-      const compactSummary = compactCandidateForDriveRecord(candidateData);
-      const mergedCandidates = [
-        compactSummary,
-        ...baseCandidates.filter(c => c.studentEmail?.toLowerCase().trim() !== cleanEmail)
-      ];
-      const completedAll = mergedCandidates.filter(c => c.status === "Completed");
-      const scoredOnly = completedAll.filter(c => typeof c.score === "number" && !c.scorePending);
-      const mergedAvg = scoredOnly.length > 0
-        ? Math.round(scoredOnly.reduce((sum, c) => sum + (c.score || 0), 0) / scoredOnly.length)
-        : (candidateData.score || 0);
+      if (freshRemoteDrive) {
+        const baseCandidates = freshRemoteDrive.candidates || [];
+        const compactSummary = compactCandidateForDriveRecord(candidateData);
+        const mergedCandidates = [
+          compactSummary,
+          ...baseCandidates.filter(c => c.studentEmail?.toLowerCase().trim() !== cleanEmail)
+        ];
+        const completedAll = mergedCandidates.filter(c => c.status === "Completed");
+        const scoredOnly = completedAll.filter(c => typeof c.score === "number" && !c.scorePending);
+        const mergedAvg = scoredOnly.length > 0
+          ? Math.round(scoredOnly.reduce((sum, c) => sum + (c.score || 0), 0) / scoredOnly.length)
+          : (candidateData.score || 0);
 
-      await this.persistDriveToSupabase({
-        ...base,
-        candidatesCount: Math.max((base.targetEmails || []).length, mergedCandidates.length),
-        completedCount: completedAll.length,
-        avgScore: mergedAvg,
-        candidates: mergedCandidates
-      });
+        await this.persistDriveToSupabase({
+          ...freshRemoteDrive,
+          candidatesCount: Math.max((freshRemoteDrive.targetEmails || []).length, mergedCandidates.length),
+          completedCount: completedAll.length,
+          avgScore: mergedAvg,
+          candidates: mergedCandidates
+        });
+      }
     } catch (err) {
       console.warn("Supabase drive candidate merge error:", err);
     }
