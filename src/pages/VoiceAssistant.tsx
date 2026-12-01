@@ -1043,10 +1043,13 @@ CRITICAL INTERVIEW GUIDELINES:
               whats_wrong: evaluation.weaknesses || [],
               six_q_score: evaluation.six_q_score || null,
               personality_cluster: evaluation.personality_cluster || null,
-              body_language_score: visionReport?.overallNonVerbalScore || null,
-              vision_report: visionReport || null,
+              body_language_summary: visionReport?.overallNonVerbalScore != null
+                ? `Non-Verbal Score: ${visionReport.overallNonVerbalScore}%`
+                : null,
               analysis_result: {
                 ...evaluation,
+                body_language_score: visionReport?.overallNonVerbalScore || null,
+                vision_report: visionReport || null,
                 video_url: uploadedVideoUrl || null
               }
             } as any)
