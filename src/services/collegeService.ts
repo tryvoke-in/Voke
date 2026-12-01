@@ -3483,7 +3483,7 @@ export const collegeService = {
       if (sessionIdMatch?.[1]) {
         const { data: bySessionId } = await supabase
           .from('interview_sessions')
-          .select('id, transcript, video_url, created_at, interview_type, analysis_result')
+          .select('id, transcript, created_at, interview_type, analysis_result')
           .eq('id', sessionIdMatch[1])
           .limit(1);
 
@@ -3529,15 +3529,15 @@ export const collegeService = {
       if (targetUserId) {
         const { data: userSessions } = await supabase
           .from('interview_sessions')
-          .select('id, transcript, video_url, created_at, interview_type, analysis_result')
+          .select('id, transcript, created_at, interview_type, analysis_result')
           .eq('user_id', targetUserId)
           .order('created_at', { ascending: false })
           .limit(20);
 
         if (userSessions && userSessions.length > 0) {
           const scored = [...userSessions].sort((a: any, b: any) => {
-            const aVid = a.video_url || a.analysis_result?.video_url;
-            const bVid = b.video_url || b.analysis_result?.video_url;
+            const aVid = a.analysis_result?.video_url;
+            const bVid = b.analysis_result?.video_url;
             if (cleanVideo) {
               if (aVid === cleanVideo && bVid !== cleanVideo) return -1;
               if (bVid === cleanVideo && aVid !== cleanVideo) return 1;
@@ -3562,18 +3562,27 @@ export const collegeService = {
         }
       }
 
-      // 3. RPC fallback (allows College T&P portal logins to retrieve college interview_sessions transcripts safely)
-      const { data: rpcRows } = await (supabase as any).rpc('get_college_candidate_transcript', {
-        p_video_url: cleanVideo || null,
-        p_student_email: cleanEmail || null,
-        p_completed_at: !isNaN(completedMs) ? new Date(completedMs).toISOString() : null,
-      });
+      // 3. Check Supabase waitlist college_candidate_result directly (cross-device primary store, no new SQL needed)
+      if (cleanEmail && cleanEmail.includes("@")) {
+        const { data: candRows } = await supabase
+          .from('waitlist')
+          .select('phone_number, created_at')
+          .eq('status', 'college_candidate_result')
+          .ilike('email', `%__${cleanEmail}@candidate.voke.internal`)
+          .order('created_at', { ascending: false })
+          .limit(10);
 
-      const rpcRow = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows;
-      if (rpcRow?.transcript) {
-        const rpcEntries = normalizeTranscriptEntries(rpcRow.transcript);
-        if (rpcEntries.length > 0) {
-          return { entries: rpcEntries, source: "interview_session" };
+        if (candRows && candRows.length > 0) {
+          for (const row of candRows) {
+            if (!row.phone_number) continue;
+            try {
+              const parsed = JSON.parse(row.phone_number);
+              const tx = normalizeTranscriptEntries(parsed?.transcript);
+              if (tx.length > 0) {
+                return { entries: tx, source: "recorded_transcript" };
+              }
+            } catch { }
+          }
         }
       }
 

@@ -133,10 +133,15 @@ export default function CollegeAssessmentSession() {
     let activeStream: MediaStream | null = null;
     const initCamera = async () => {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 20, max: 24 }, facingMode: "user" },
-          audio: true
-        });
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+            audio: true
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        }
         activeStream = stream;
         mediaStreamRef.current = stream;
         setHasCameraPermission(true);
@@ -555,10 +560,11 @@ export default function CollegeAssessmentSession() {
         const { data: { session } } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
         const folder = session?.user?.id || drive?.id || driveId || 'candidates';
         const fileExt = videoBlob.type.includes('mp4') ? 'mp4' : 'webm';
+        const cleanMime = fileExt === 'mp4' ? 'video/mp4' : 'video/webm';
         const filePath = `${folder}/assessment-${drive?.id || driveId || 'drive'}-${Date.now()}.${fileExt}`;
         const uploadPromise = supabase.storage
           .from('video-interviews')
-          .upload(filePath, videoBlob, { contentType: videoBlob.type || 'video/webm', upsert: true });
+          .upload(filePath, videoBlob, { contentType: cleanMime, upsert: true });
         const uploadRes = await Promise.race([
           uploadPromise,
           new Promise<{ error: Error }>((resolve) => setTimeout(() => resolve({ error: new Error('Upload timeout') }), 20000))

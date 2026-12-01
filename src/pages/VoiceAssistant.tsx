@@ -198,10 +198,16 @@ const VoiceAssistant: React.FC = () => {
   const startCamera = async () => {
     try {
       console.log('[VoiceAssistant] Requesting camera and mic access...');
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 20, max: 24 }, facingMode: "user" },
-        audio: true
-      });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+          audio: true
+        });
+      } catch {
+        // Fallback to unconstrained video + audio so 30fps webcams / mobile devices never fail OverconstrainedError
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      }
       mediaStreamRef.current = stream;
       setHasCameraPermission(true);
       setIsCameraOn(true);
@@ -326,12 +332,13 @@ const VoiceAssistant: React.FC = () => {
     try {
       const folder = userId || fallbackFolder || 'candidates';
       const fileExt = videoBlob.type.includes('mp4') ? 'mp4' : 'webm';
+      const cleanMime = fileExt === 'mp4' ? 'video/mp4' : 'video/webm';
       const filePath = `${folder}/interview-${sessionId}.${fileExt}`;
 
       const { error: uploadError } = await supabase.storage
         .from('video-interviews')
         .upload(filePath, videoBlob, {
-          contentType: videoBlob.type || 'video/webm',
+          contentType: cleanMime,
           upsert: true
         });
 

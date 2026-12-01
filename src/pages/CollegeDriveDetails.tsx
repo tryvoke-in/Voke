@@ -141,27 +141,29 @@ const CollegeDriveDetails: React.FC = () => {
     }
 
     // Fallback: look up drive directly from Supabase across colleges (cross-device link)
-    const sessionCol = collegeService.getCollegeSession() || collegeService.getColleges()[0];
-    if (sessionCol) {
-      const sanitized = sanitizeAndRenameCollege(sessionCol);
-      collegeService.getCollegeDrivesAsync(sanitized.id).then((remoteDrives) => {
-        const synced = remoteDrives.find((d) => d.id === driveId);
-        if (synced) {
-          setDrive(synced);
-          setCollege(sanitized);
-          collegeService.getCollegeStudents(sanitized.id).then(setStudents);
-        } else {
-          toast.error("Drive not found.");
-          navigate("/college/dashboard");
+    (async () => {
+      try {
+        const colleges = await collegeService.getCollegesAsync();
+        const remoteDrive = await collegeService.getDriveByIdAsync(driveId, true);
+        const sessionCol =
+          (remoteDrive?.collegeId ? collegeService.getCollegeById(remoteDrive.collegeId) : undefined) ||
+          collegeService.getCollegeSession() ||
+          colleges[0];
+        if (sessionCol) {
+          const sanitized = sanitizeAndRenameCollege(sessionCol);
+          const remoteDrives = await collegeService.getCollegeDrivesAsync(sanitized.id);
+          const synced = remoteDrives.find((d) => d.id === driveId) || remoteDrive;
+          if (synced) {
+            setDrive(synced);
+            setCollege(sanitized);
+            void collegeService.getCollegeStudents(sanitized.id).then(setStudents);
+            return;
+          }
         }
-      }).catch(() => {
-        toast.error("Drive not found.");
-        navigate("/college/dashboard");
-      });
-    } else {
+      } catch { }
       toast.error("Drive not found.");
       navigate("/college/dashboard");
-    }
+    })();
   }, [driveId, navigate]);
 
   if (!drive) {
