@@ -304,7 +304,7 @@ const AdminUserDetails = () => {
   ];
 
   return (
-    <div className="min-h-screen bg-black text-white flex overflow-hidden font-sans selection:bg-sky-500/30">
+    <div className="dark min-h-screen bg-black text-white flex overflow-hidden font-sans selection:bg-sky-500/30">
       {/* Dynamic Background */}
       <div className="fixed inset-0 z-0 pointer-events-none">
         <div className="absolute top-0 right-0 w-[50%] h-[50%] bg-sky-900/10 rounded-full blur-[120px]" />

@@ -209,7 +209,7 @@ export const TractionChartWidget: React.FC<TractionChartWidgetProps> = ({
   };
 
   return (
-    <Card className="bg-white/5 border-white/10 backdrop-blur-md shadow-2xl overflow-hidden rounded-2xl">
+    <Card className="bg-zinc-900/60 border-white/10 text-white shadow-xl overflow-hidden rounded-2xl">
       <CardHeader className="pb-4 border-b border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <CardTitle className="text-xl font-bold text-white flex items-center gap-2 tracking-tight">

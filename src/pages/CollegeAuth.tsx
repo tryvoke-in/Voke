@@ -49,20 +49,33 @@ const CollegeAuth = () => {
 
     const requestedCollegeParam = searchParams.get("college") || searchParams.get("id");
     if (requestedCollegeParam) {
-      collegeService.getCollegesAsync().then(list => {
-        const matched = list.find(c => 
-          c.slug === requestedCollegeParam || 
-          c.id === requestedCollegeParam || 
+      const findMatch = (list: College[]) =>
+        list.find(c =>
+          c.slug === requestedCollegeParam ||
+          c.id === requestedCollegeParam ||
           c.shortName?.toLowerCase() === requestedCollegeParam.toLowerCase()
         );
-        if (matched) {
-          setEmail(matched.adminEmail);
-          const currentSession = collegeService.getCollegeSession();
-          if (currentSession && currentSession.id === matched.id) {
-            navigate(`/college/dashboard?college=${matched.id}`);
-          }
+
+      const cachedMatch = findMatch(collegeService.getColleges());
+      if (cachedMatch) {
+        setEmail(cachedMatch.adminEmail);
+        const currentSession = collegeService.getCollegeSession();
+        if (currentSession && currentSession.id === cachedMatch.id) {
+          navigate(`/college/dashboard?college=${cachedMatch.id}`);
+          return;
         }
-      });
+      } else {
+        collegeService.getCollegesAsync().then(list => {
+          const matched = findMatch(list);
+          if (matched) {
+            setEmail(matched.adminEmail);
+            const currentSession = collegeService.getCollegeSession();
+            if (currentSession && currentSession.id === matched.id) {
+              navigate(`/college/dashboard?college=${matched.id}`);
+            }
+          }
+        });
+      }
       return;
     }
 
@@ -116,7 +129,7 @@ const CollegeAuth = () => {
       return;
     }
 
-    if (!regPassword !== !regConfirmPassword || regPassword !== regConfirmPassword) {
+    if (regPassword !== regConfirmPassword) {
       toast.error("Passwords do not match. Please re-enter your password.");
       return;
     }
@@ -152,9 +165,8 @@ const CollegeAuth = () => {
 
   return (
     <div className="min-h-screen bg-background text-foreground selection:bg-blue-500/30 flex flex-col justify-center relative overflow-hidden px-4 py-12">
-      {/* Dynamic Background Mesh */}
-      <div className="absolute top-[-15%] left-[-10%] w-[600px] h-[600px] bg-gradient-to-br from-blue-600/10 via-blue-600/5 to-transparent dark:from-blue-600/25 dark:via-blue-600/15 rounded-full blur-[140px] pointer-events-none transform-gpu" />
-      <div className="absolute bottom-[-15%] right-[-10%] w-[600px] h-[600px] bg-gradient-to-tr from-indigo-600/8 via-blue-600/5 to-transparent dark:from-indigo-600/20 dark:via-blue-600/10 rounded-full blur-[150px] pointer-events-none transform-gpu" />
+      {/* Lightweight Background Accent */}
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(37,99,235,0.09),transparent_50%),radial-gradient(ellipse_at_bottom_right,rgba(79,70,229,0.08),transparent_50%)] pointer-events-none" />
       <div className="absolute inset-0 bg-[radial-gradient(rgba(0,0,0,0.04)_1px,transparent_1px)] dark:bg-[radial-gradient(rgba(255,255,255,0.02)_1px,transparent_1px)] [background-size:48px_48px] pointer-events-none -z-10" />
 
       {/* Top Brand Header */}
@@ -185,7 +197,7 @@ const CollegeAuth = () => {
 
       {/* Auth Container */}
       <div className="max-w-xl mx-auto w-full">
-        <Card className="bg-card/95 border-border shadow-2xl backdrop-blur-2xl overflow-hidden relative">
+        <Card className="bg-card border-border shadow-xl overflow-hidden relative">
           <div className="h-1 bg-blue-500" />
 
           <CardHeader className="pb-4">

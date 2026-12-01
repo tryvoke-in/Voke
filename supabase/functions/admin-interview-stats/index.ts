@@ -180,7 +180,7 @@ serve(async (req: Request) => {
     );
 
     const { data: { user }, error: userError } = await supabaseAdmin.auth.getUser(token);
-    if (userError || !user || !user.email || !ADMIN_EMAILS.includes(user.email)) {
+    if (userError || !user || !user.email || !ADMIN_EMAILS.includes(user.email.toLowerCase())) {
       return new Response(JSON.stringify({ error: "Unauthorized" }), {
         status: 403,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -188,10 +188,37 @@ serve(async (req: Request) => {
     }
 
     let forceRecount = false;
+    let action = "interview_stats";
     try {
       const body = await req.json();
       forceRecount = Boolean(body?.forceRecount);
+      if (typeof body?.action === "string") {
+        action = body.action;
+      }
     } catch { }
+
+    if (action === "fetch_analytics") {
+      const allActivities: any[] = [];
+      const pageSize = 1000;
+      let from = 0;
+      for (let page = 0; page < 20; page++) {
+        const { data, error } = await supabaseAdmin
+          .from("user_activities")
+          .select("id, user_id, user_email, session_id, event_type, page_path, action_details, user_agent, created_at")
+          .order("created_at", { ascending: false })
+          .range(from, from + pageSize - 1);
+
+        if (error || !Array.isArray(data) || data.length === 0) break;
+        allActivities.push(...data);
+        if (data.length < pageSize) break;
+        from += pageSize;
+      }
+
+      return new Response(
+        JSON.stringify({ activities: allActivities }),
+        { headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
 
     const todayKey = getISTDateKey(new Date());
 

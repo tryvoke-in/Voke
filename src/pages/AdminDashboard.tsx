@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -78,6 +78,58 @@ const formatRelativeTime = (dateString?: string | null) => {
   return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 };
 
+const isPositiveRecommendation = (value?: string | null) => {
+  if (!value) return false;
+  const normalized = String(value).trim().toLowerCase();
+  return (
+    normalized.startsWith("definitely") ||
+    normalized.startsWith("yes") ||
+    normalized === "sure" ||
+    normalized === "true"
+  );
+};
+
+const hasReportedIssue = (value?: string | null) => {
+  if (!value) return false;
+  const normalized = String(value)
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?,;:\s]+$/g, "");
+  if (!normalized) return false;
+  return ![
+    "none",
+    "no",
+    "na",
+    "n/a",
+    "nil",
+    "nothing",
+    "no issues",
+    "no issue",
+    "no bugs",
+    "no bug",
+    "none faced",
+    "-",
+    "--",
+  ].includes(normalized);
+};
+
+const stripCollegePrefix = (text?: string | null) => {
+  if (!text) return "";
+  return String(text).replace(/^\[College Assessment:\s*[^\]]+\]\s*/i, "").trim();
+};
+
+const isDefaultImprovementText = (text?: string | null) => {
+  if (!text) return true;
+  const normalized = String(text).trim().toLowerCase();
+  return (
+    !normalized ||
+    normalized === "no specific improvements needed, session went smoothly." ||
+    normalized === "none" ||
+    normalized === "n/a" ||
+    normalized === "na"
+  );
+};
+
 const AdminDashboard = () => {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState("overview");
@@ -136,33 +188,81 @@ const AdminDashboard = () => {
   const [feedbackSearchQuery, setFeedbackSearchQuery] = useState("");
   const [feedbackFilter, setFeedbackFilter] = useState<"all" | "college" | "bugs" | "low_rating">("all");
   const [adminSessionEmail, setAdminSessionEmail] = useState<string>("");
+  const [showFeedbackRlsHelp, setShowFeedbackRlsHelp] = useState(false);
+  const [visibleFeedbackCount, setVisibleFeedbackCount] = useState(25);
+  const [visibleUsersCount, setVisibleUsersCount] = useState(50);
+  const [visibleEngagementCount, setVisibleEngagementCount] = useState(50);
+  const [visibleActivityCount, setVisibleActivityCount] = useState(50);
+
+  const usersById = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const u of users) {
+      if (u?.id) map.set(u.id, u);
+    }
+    return map;
+  }, [users]);
+
+  const usersByEmail = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const u of users) {
+      if (u?.email) map.set(String(u.email).toLowerCase(), u);
+    }
+    return map;
+  }, [users]);
+
+  const activityIndex = useMemo(() => {
+    const byKey = new Map<string, {
+      sessions: Set<string>;
+      count: number;
+      latestAt: string | null;
+      location: string | null;
+    }>();
+
+    const record = (key: string, a: any) => {
+      let entry = byKey.get(key);
+      if (!entry) {
+        entry = { sessions: new Set<string>(), count: 0, latestAt: null, location: null };
+        byKey.set(key, entry);
+      }
+      entry.count += 1;
+      if (a.session_id) entry.sessions.add(a.session_id);
+      if (!entry.latestAt && a.created_at) entry.latestAt = a.created_at;
+      if (!entry.location && a.action_details?.ip_city) {
+        entry.location = `${a.action_details.ip_city}, ${a.action_details.ip_country || ''}`;
+      }
+    };
+
+    for (const a of activities) {
+      if (a.user_id) record(`id:${a.user_id}`, a);
+      if (a.user_email) record(`em:${String(a.user_email).toLowerCase()}`, a);
+    }
+    return byKey;
+  }, [activities]);
 
   const getUserActivitySummary = (user: any) => {
-    const userActs = activities.filter(a => a.user_id === user.id || (user.email && a.user_email === user.email));
-    const sessionIds = new Set(userActs.map(a => a.session_id).filter(Boolean));
-    const latestActivity = userActs[0];
-    const lastSeenDate = latestActivity?.created_at || user.updated_at || user.created_at;
-    const hasRevisited = sessionIds.size > 1;
-    const isOnlineNow = latestActivity?.created_at && (Date.now() - new Date(latestActivity.created_at).getTime() < 5 * 60 * 1000);
+    const idEntry = user?.id ? activityIndex.get(`id:${user.id}`) : undefined;
+    const emEntry = user?.email ? activityIndex.get(`em:${String(user.email).toLowerCase()}`) : undefined;
+    const entry = idEntry || emEntry;
+    const lastSeenDate = entry?.latestAt || user.updated_at || user.created_at;
+    const sessionsCount = entry?.sessions.size || 1;
+    const hasRevisited = sessionsCount > 1;
+    const isOnlineNow = Boolean(entry?.latestAt && (Date.now() - new Date(entry.latestAt).getTime() < 5 * 60 * 1000));
 
     return {
       lastSeenDate,
-      sessionsCount: sessionIds.size || 1,
-      pageViews: userActs.length || 0,
+      sessionsCount,
+      pageViews: entry?.count || 0,
       hasRevisited,
       isOnlineNow,
-      location: latestActivity?.action_details?.ip_city 
-        ? `${latestActivity.action_details.ip_city}, ${latestActivity.action_details.ip_country || ''}`
-        : (user.college_name || "Unknown")
+      location: entry?.location || user.college_name || "Unknown"
     };
   };
 
   const isNewUser = (userEmail?: string | null, userId?: string | null) => {
     if (!userEmail && !userId) return false;
-    const foundUser = users.find(u => 
-      (userId && u.id === userId) || 
-      (userEmail && u.email === userEmail)
-    );
+    const foundUser =
+      (userId ? usersById.get(userId) : undefined) ||
+      (userEmail ? usersByEmail.get(String(userEmail).toLowerCase()) : undefined);
     if (!foundUser || !foundUser.created_at) return false;
     const joinedMs = new Date(foundUser.created_at).getTime();
     if (isNaN(joinedMs)) return false;
@@ -174,56 +274,50 @@ const AdminDashboard = () => {
   const [analyticsFilterEvent, setAnalyticsFilterEvent] = useState("all");
   const [expandedActivityId, setExpandedActivityId] = useState<string | null>(null);
 
-  const filteredUsers = users.filter(user => {
-    const searchLower = searchQuery.toLowerCase();
-    const nameMatch = (user.full_name || "").toLowerCase().includes(searchLower);
-    const emailMatch = (user.email || "").toLowerCase().includes(searchLower);
-    const dateMatch = formatDate(user.created_at).toLowerCase().includes(searchLower);
-    return nameMatch || emailMatch || dateMatch;
-  });
+  const filteredUsers = useMemo(() => {
+    const searchLower = searchQuery.toLowerCase().trim();
+    if (!searchLower) return users;
+    return users.filter(user => {
+      const nameMatch = (user.full_name || "").toLowerCase().includes(searchLower);
+      const emailMatch = (user.email || "").toLowerCase().includes(searchLower);
+      const dateMatch = formatDate(user.created_at).toLowerCase().includes(searchLower);
+      return nameMatch || emailMatch || dateMatch;
+    });
+  }, [users, searchQuery]);
 
-  const filteredWaitlist = waitlist.filter(item => {
-    if (item.status === "interview_feedback" || (item.status && item.status.startsWith("college_"))) {
-      return false;
-    }
-    const searchLower = waitlistSearchQuery.toLowerCase();
-    const emailMatch = (item.email || "").toLowerCase().includes(searchLower);
-    const collegeMatch = (item.college_name || "").toLowerCase().includes(searchLower);
-    const phoneMatch = (item.phone_number || "").toLowerCase().includes(searchLower);
-    const dateMatch = formatDate(item.created_at).toLowerCase().includes(searchLower);
-    return emailMatch || collegeMatch || phoneMatch || dateMatch;
-  });
-
-  const filteredColleges = colleges.filter(item => {
+  const filteredColleges = useMemo(() => {
     const query = collegeSearchQuery.trim() || searchQuery.trim();
-    if (!query) return true;
+    if (!query) return colleges;
     const searchLower = query.toLowerCase();
-    const nameMatch = (item.name || "").toLowerCase().includes(searchLower);
-    const shortMatch = (item.shortName || "").toLowerCase().includes(searchLower);
-    const emailMatch = (item.adminEmail || "").toLowerCase().includes(searchLower);
-    const domainMatch = (item.domains || []).some(d => d.toLowerCase().includes(searchLower));
-    const locationMatch = (item.location || "").toLowerCase().includes(searchLower);
-    return nameMatch || shortMatch || emailMatch || domainMatch || locationMatch;
-  });
+    return colleges.filter(item => {
+      const nameMatch = (item.name || "").toLowerCase().includes(searchLower);
+      const shortMatch = (item.shortName || "").toLowerCase().includes(searchLower);
+      const emailMatch = (item.adminEmail || "").toLowerCase().includes(searchLower);
+      const domainMatch = (item.domains || []).some(d => d.toLowerCase().includes(searchLower));
+      const locationMatch = (item.location || "").toLowerCase().includes(searchLower);
+      return nameMatch || shortMatch || emailMatch || domainMatch || locationMatch;
+    });
+  }, [colleges, collegeSearchQuery, searchQuery]);
 
-  const sortedUsers = [...filteredUsers].sort((a, b) => {
-    if (!sortConfig) return 0;
-    
-    let aVal = a[sortConfig.key];
-    let bVal = b[sortConfig.key];
-    
-    if (sortConfig.key === 'created_at') {
+  const sortedUsers = useMemo(() => {
+    if (!sortConfig) return filteredUsers;
+    return [...filteredUsers].sort((a, b) => {
+      let aVal = a[sortConfig.key];
+      let bVal = b[sortConfig.key];
+
+      if (sortConfig.key === 'created_at') {
         aVal = new Date(aVal).getTime();
         bVal = new Date(bVal).getTime();
-    } else {
+      } else {
         aVal = (aVal || '').toLowerCase();
         bVal = (bVal || '').toLowerCase();
-    }
+      }
 
-    if (aVal < bVal) return sortConfig.direction === 'asc' ? -1 : 1;
-    if (aVal > bVal) return sortConfig.direction === 'asc' ? 1 : -1;
-    return 0;
-  });
+      if (aVal < bVal) return sortConfig.direction === 'asc' ? -1 : 1;
+      if (aVal > bVal) return sortConfig.direction === 'asc' ? 1 : -1;
+      return 0;
+    });
+  }, [filteredUsers, sortConfig]);
 
   const requestSort = (key: string) => {
     let direction: 'asc' | 'desc' = 'asc';
@@ -364,7 +458,7 @@ const AdminDashboard = () => {
     try {
       const { data, error } = await supabase
         .from('profiles')
-        .select('*');
+        .select('id, full_name, email, created_at, updated_at, role');
       
       if (error) throw error;
       setUsers(data || []);
@@ -381,7 +475,7 @@ const AdminDashboard = () => {
     try {
       const { data, error } = await supabase
         .from('waitlist')
-        .select('*')
+        .select('id, created_at, status')
         .order('created_at', { ascending: false });
       
       if (error) throw error;
@@ -562,24 +656,40 @@ const AdminDashboard = () => {
   const fetchAnalytics = async () => {
     setIsLoadingAnalytics(true);
     try {
-      // Paginate past PostgREST's 1,000-row single-query limit so all historical activities load
+      // 1. Try direct paginated query first
       const allActivities: any[] = [];
       const pageSize = 1000;
       let from = 0;
-      while (true) {
+      for (let page = 0; page < 20; page++) {
         const { data, error } = await supabase
           .from('user_activities')
-          .select('*')
+          .select('id, user_id, user_email, session_id, event_type, page_path, action_details, user_agent, created_at')
           .order('created_at', { ascending: false })
           .range(from, from + pageSize - 1);
 
-        if (error) throw error;
+        if (error) {
+          console.warn('Direct user_activities query notice:', error);
+          break;
+        }
         if (!data || data.length === 0) break;
         allActivities.push(...data);
         if (data.length < pageSize) break;
         from += pageSize;
       }
-      setActivities(allActivities);
+
+      if (allActivities.length > 0) {
+        setActivities(allActivities);
+        return;
+      }
+
+      // 2. Fallback via admin edge function (handles RLS across all admin emails)
+      const { data: fnData, error: fnErr } = await supabase.functions.invoke('admin-interview-stats', {
+        body: { action: 'fetch_analytics' }
+      });
+
+      if (fnErr) throw fnErr;
+      const fallbackRows = Array.isArray(fnData?.activities) ? fnData.activities : [];
+      setActivities(fallbackRows);
     } catch (error) {
       console.error('Error fetching analytics:', error);
       toast.error("Failed to fetch analytics logs");
@@ -835,32 +945,22 @@ const AdminDashboard = () => {
   }
 
   return (
-    <div className="min-h-screen bg-black text-white flex overflow-hidden font-sans selection:bg-sky-500/30">
-      {/* Dynamic Background */}
-      <div className="fixed inset-0 z-0 pointer-events-none">
-        <div className="absolute top-[-20%] left-[-10%] w-[50%] h-[50%] bg-sky-900/20 rounded-full blur-[120px]" />
-        <div className="absolute bottom-[-20%] right-[-10%] w-[50%] h-[50%] bg-blue-900/20 rounded-full blur-[120px]" />
-      </div>
-
+    <div className="dark min-h-screen bg-[#09090b] text-white flex overflow-hidden font-sans selection:bg-sky-500/30">
       {/* Sidebar */}
-      <motion.aside 
-        initial={{ x: -20, opacity: 0 }}
-        animate={{ x: 0, opacity: 1 }}
-        className="w-72 bg-white/5 backdrop-blur-xl border-r border-white/10 flex flex-col relative z-20"
-      >
+      <aside className="w-72 bg-zinc-950 border-r border-white/10 flex flex-col relative z-20 shrink-0">
         <div className="p-8 flex items-center gap-3">
           <img 
             src="/images/voke_logo.png" 
             alt="Voke Logo" 
-            className="w-10 h-10 object-contain shadow-lg shadow-sky-500/20"
+            className="w-10 h-10 object-contain"
           />
           <div>
-            <span className="text-xl font-bold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-white via-white to-white/40 block leading-none">Voke</span>
+            <span className="text-xl font-bold tracking-tight text-white block leading-none">Voke</span>
             <span className="text-xs text-gray-400 uppercase tracking-wider font-medium">Admin Portal</span>
           </div>
         </div>
 
-        <nav className="flex-1 px-4 space-y-2">
+        <nav className="flex-1 px-4 space-y-1.5">
           {[
             { id: "overview", label: "Overview", icon: LayoutDashboard },
             { id: "feedback", label: "Interview Feedback", icon: Star },
@@ -876,22 +976,14 @@ const AdminDashboard = () => {
             <button
               key={item.id}
               onClick={() => setActiveTab(item.id)}
-              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 group relative overflow-hidden ${
+              className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl transition-colors cursor-pointer ${
                 activeTab === item.id 
-                  ? "bg-sky-600 text-white shadow-lg shadow-sky-600/20" 
+                  ? "bg-sky-600 text-white" 
                   : "text-gray-400 hover:text-white hover:bg-white/5"
               }`}
             >
-              <item.icon className={`w-5 h-5 ${activeTab === item.id ? "animate-pulse" : ""}`} />
-              <span className="font-medium">{item.label}</span>
-              {activeTab === item.id && (
-                <motion.div
-                  layoutId="activeTab"
-                  className="absolute inset-0 bg-white/10 mix-blend-overlay"
-                  initial={false}
-                  transition={{ type: "spring", stiffness: 500, damping: 30 }}
-                />
-              )}
+              <item.icon className="w-4 h-4 shrink-0" />
+              <span className="font-medium text-sm">{item.label}</span>
             </button>
           ))}
         </nav>
@@ -916,12 +1008,12 @@ const AdminDashboard = () => {
             Logout
           </Button>
         </div>
-      </motion.aside>
+      </aside>
 
       {/* Main Content */}
       <main className="flex-1 overflow-y-auto relative z-10">
         {/* Header */}
-        <header className="h-20 flex items-center justify-between px-8 sticky top-0 z-30 bg-black/50 backdrop-blur-md border-b border-white/5">
+        <header className="h-20 flex items-center justify-between px-8 sticky top-0 z-30 bg-[#09090b]/95 border-b border-white/5">
           <div>
             <h2 className="text-2xl font-bold capitalize tracking-tight">{activeTab}</h2>
             <p className="text-sm text-gray-500">Welcome back, here's what's happening today.</p>
@@ -970,28 +1062,17 @@ const AdminDashboard = () => {
         </header>
 
         <div className="p-8 space-y-8">
-          <AnimatePresence mode="wait">
             {activeTab === "overview" && (
-              <motion.div
-                key="overview"
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -20 }}
-                transition={{ duration: 0.3 }}
-                className="space-y-8"
-              >
+              <div className="space-y-8">
                 {/* Stats Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                   {stats.map((stat, i) => (
-                    <motion.div
+                    <div
                       key={i}
-                      initial={{ opacity: 0, y: 20 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: i * 0.1 }}
-                      className="group relative overflow-hidden rounded-3xl bg-white/5 border border-white/10 p-6 hover:bg-white/10 transition-all duration-300"
+                      className="group relative overflow-hidden rounded-2xl bg-zinc-900/70 border border-white/10 p-6 hover:bg-zinc-900 transition-colors"
                     >
                       <div className="flex justify-between items-start mb-4 relative z-10">
-                        <div className={`p-3 rounded-2xl ${stat.bg}`}>
+                        <div className={`p-3 rounded-xl ${stat.bg}`}>
                           <stat.icon className={`w-6 h-6 ${stat.color}`} />
                         </div>
                         <div className="flex items-center gap-1.5">
@@ -1016,7 +1097,7 @@ const AdminDashboard = () => {
                         </div>
                       </div>
                       <div className="space-y-1 relative z-10">
-                        <h3 className="text-3xl font-bold">{stat.value}</h3>
+                        <h3 className="text-3xl font-bold text-white tabular-nums">{stat.value}</h3>
                         <p className="text-sm text-gray-400">{stat.title}</p>
                         {(stat as any).subtitle && (
                           <p className="text-[11px] text-gray-500 truncate" title={(stat as any).subtitle}>
@@ -1024,21 +1105,7 @@ const AdminDashboard = () => {
                           </p>
                         )}
                       </div>
-                      {/* Mini Sparkline */}
-                      <div className="absolute bottom-0 left-0 right-0 h-16 opacity-20 group-hover:opacity-30 transition-opacity">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <AreaChart data={stat.data.map((val, i) => ({ value: val }))}>
-                            <Area 
-                              type="monotone" 
-                              dataKey="value" 
-                              stroke="currentColor" 
-                              fill="currentColor" 
-                              className={stat.color} 
-                            />
-                          </AreaChart>
-                        </ResponsiveContainer>
-                      </div>
-                    </motion.div>
+                    </div>
                   ))}
                 </div>
 
@@ -1055,9 +1122,9 @@ const AdminDashboard = () => {
                     />
                   </div>
 
-                  <Card className="bg-white/5 border-white/10 backdrop-blur-sm">
+                  <Card className="bg-zinc-900/60 border-white/10 text-white">
                     <CardHeader>
-                      <CardTitle>System Logs</CardTitle>
+                      <CardTitle className="text-white">System Logs</CardTitle>
                     </CardHeader>
                     <CardContent>
                       <div className="space-y-4">
@@ -1088,9 +1155,9 @@ const AdminDashboard = () => {
                 </div>
 
                 {/* Recent Users Table */}
-                <Card className="bg-white/5 border-white/10 backdrop-blur-sm overflow-hidden">
+                <Card className="bg-zinc-900/60 border-white/10 text-white overflow-hidden">
                   <CardHeader className="flex flex-row items-center justify-between">
-                    <CardTitle>Recent Registrations</CardTitle>
+                    <CardTitle className="text-white">Recent Registrations</CardTitle>
                     <Button variant="ghost" size="sm" className="text-sky-400 hover:text-sky-300">View All</Button>
                   </CardHeader>
                   <CardContent className="p-0">
@@ -1177,35 +1244,22 @@ const AdminDashboard = () => {
                     </Table>
                   </CardContent>
                 </Card>
-              </motion.div>
+              </div>
             )}
 
             {activeTab === "campaigns" && (
-              <motion.div
-                key="campaigns"
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -20 }}
-                transition={{ duration: 0.3 }}
-              >
+              <div>
                 <InfluencerCampaignsTab
                   activities={activities}
                   users={users}
                   isLoading={isLoadingAnalytics}
                   onRefresh={fetchAnalytics}
                 />
-              </motion.div>
+              </div>
             )}
 
             {activeTab === "colleges" && (
-              <motion.div
-                key="colleges"
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -20 }}
-                transition={{ duration: 0.3 }}
-                className="space-y-6"
-              >
+              <div className="space-y-6">
                 {/* Stats Summary Strip */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                   <div className="rounded-2xl bg-white/5 border border-white/10 p-5 flex items-center gap-4">
@@ -1247,10 +1301,10 @@ const AdminDashboard = () => {
                 </div>
 
                 {/* College Directory Card */}
-                <Card className="bg-white/5 border-white/10 backdrop-blur-sm overflow-hidden">
+                <Card className="bg-zinc-900/60 border-white/10 text-white overflow-hidden">
                   <CardHeader className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
                     <div>
-                      <CardTitle className="flex items-center gap-2">
+                      <CardTitle className="flex items-center gap-2 text-white">
                         <Building2 className="w-5 h-5 text-blue-400" />
                         Partner Colleges & Universities
                         <span className="ml-2 px-2.5 py-0.5 rounded-full bg-blue-500/10 border border-blue-500/20 text-xs text-blue-400 font-medium">
@@ -1471,7 +1525,7 @@ const AdminDashboard = () => {
                     </div>
                   </div>
                 )}
-              </motion.div>
+              </div>
             )}
 
             {activeTab === "analytics" && ((allActivities) => {
@@ -1509,14 +1563,7 @@ const AdminDashboard = () => {
                 .reduce((sum, [, c]) => sum + c, 0);
 
               return (
-                <motion.div
-                  key="analytics"
-                  initial={{ opacity: 0, x: 20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: -20 }}
-                  transition={{ duration: 0.3 }}
-                  className="space-y-8 animate-in fade-in duration-300"
-                >
+                <div className="space-y-8">
                   {/* Analytics Control Bar */}
                   <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 bg-white/5 border border-white/10 p-4 rounded-2xl">
                     <div>
@@ -1603,12 +1650,12 @@ const AdminDashboard = () => {
                       bg: "bg-amber-500/10"
                     }
                   ].map((card, i) => (
-                    <Card key={i} className="bg-white/5 border-white/10 shadow-xl overflow-hidden group hover:bg-white/10 transition-all duration-300">
+                    <Card key={i} className="bg-white/5 border-white/10 text-white shadow-xl overflow-hidden group hover:bg-white/10 transition-all duration-300">
                       <CardContent className="p-6 relative">
                         <div className="flex justify-between items-start">
                           <div>
                             <p className="text-sm font-medium text-gray-400">{card.title}</p>
-                            <h3 className="text-3xl font-extrabold mt-2 tracking-tight">{card.value}</h3>
+                            <h3 className="text-3xl font-extrabold text-white mt-2 tracking-tight tabular-nums">{card.value}</h3>
                           </div>
                           <div className={`p-3 rounded-2xl ${card.color} ${card.bg} group-hover:scale-110 transition-transform duration-300`}>
                             <card.icon className="w-6 h-6" />
@@ -1621,10 +1668,10 @@ const AdminDashboard = () => {
                 </div>
 
                 {/* Main Activity Chart */}
-                <Card className="bg-white/5 border-white/10 shadow-xl">
+                <Card className="bg-zinc-900/60 border-white/10 text-white shadow-xl">
                   <CardHeader>
-                    <CardTitle className="text-xl font-bold flex items-center gap-2">
-                      <TrendingUp className="w-5 h-5 text-sky-400 animate-pulse" />
+                    <CardTitle className="text-xl font-bold text-white flex items-center gap-2">
+                      <TrendingUp className="w-5 h-5 text-sky-400" />
                       Web Activity Trends
                     </CardTitle>
                     <p className="text-xs text-gray-400">Daily IST breakdown of page views, unique visits, signups, and interviews</p>
@@ -1720,9 +1767,9 @@ const AdminDashboard = () => {
                 {/* Popular Breakdown Cards */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                   {/* Top Pages */}
-                  <Card className="bg-white/5 border-white/10 shadow-xl">
+                  <Card className="bg-white/5 border-white/10 text-white shadow-xl">
                     <CardHeader>
-                      <CardTitle className="text-lg font-bold">Top Pages Visited</CardTitle>
+                      <CardTitle className="text-lg font-bold text-white">Top Pages Visited</CardTitle>
                       <p className="text-xs text-gray-400">Routes with highest hit rates</p>
                     </CardHeader>
                     <CardContent>
@@ -1765,9 +1812,9 @@ const AdminDashboard = () => {
                   </Card>
 
                   {/* User Locations Analysis */}
-                  <Card className="bg-white/5 border-white/10 shadow-xl">
+                  <Card className="bg-white/5 border-white/10 text-white shadow-xl">
                     <CardHeader>
-                      <CardTitle className="text-lg font-bold">User Demographics (Locations)</CardTitle>
+                      <CardTitle className="text-lg font-bold text-white">User Demographics (Locations)</CardTitle>
                       <p className="text-xs text-gray-400">Total users grouped by country and city</p>
                     </CardHeader>
                     <CardContent>
@@ -1820,10 +1867,10 @@ const AdminDashboard = () => {
                 </div>
 
                 {/* User Engagement Summary (Visits Breakdown) */}
-                <Card className="bg-white/5 border-white/10 shadow-xl">
+                <Card className="bg-white/5 border-white/10 text-white shadow-xl">
                   <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                     <div>
-                      <CardTitle className="text-lg font-bold flex items-center gap-2">
+                      <CardTitle className="text-lg font-bold text-white flex items-center gap-2">
                         <Users className="w-5 h-5 text-emerald-400" />
                         User Engagement Summary
                       </CardTitle>
@@ -1879,7 +1926,7 @@ const AdminDashboard = () => {
                                 let targetKey: string | null = null;
 
                                 if (activity.user_id) {
-                                  const matchingUser = users.find(u => u.id === activity.user_id);
+                                  const matchingUser = usersById.get(activity.user_id);
                                   if (matchingUser?.email && userStats[matchingUser.email]) {
                                     targetKey = matchingUser.email;
                                   }
@@ -1968,62 +2015,79 @@ const AdminDashboard = () => {
                               );
                             }
 
-                            return breakdown.map((userBreakdown, index) => (
-                              <TableRow key={index} className="border-white/10 hover:bg-white/5">
-                                <TableCell className="font-medium text-gray-300">
-                                  {userBreakdown.userId ? (() => {
-                                    const profile = users.find(u => u.id === userBreakdown.userId);
-                                    const displayName = profile?.full_name 
-                                      ? `${profile.full_name} (${userBreakdown.email})` 
-                                      : (userBreakdown.name ? `${userBreakdown.name} (${userBreakdown.email})` : userBreakdown.email);
-                                    return (
+                            return (
+                              <>
+                                {breakdown.slice(0, visibleEngagementCount).map((userBreakdown, index) => (
+                                  <TableRow key={userBreakdown.userId || userBreakdown.email || index} className="border-white/10 hover:bg-white/5">
+                                    <TableCell className="font-medium text-gray-300">
+                                      {userBreakdown.userId ? (() => {
+                                        const profile = usersById.get(userBreakdown.userId);
+                                        const displayName = profile?.full_name 
+                                          ? `${profile.full_name} (${userBreakdown.email})` 
+                                          : (userBreakdown.name ? `${userBreakdown.name} (${userBreakdown.email})` : userBreakdown.email);
+                                        return (
+                                          <button
+                                            onClick={() => navigate(`/admin/users/${userBreakdown.userId}`)}
+                                            className="text-sky-400 hover:text-sky-300 hover:underline font-semibold text-left transition-colors cursor-pointer"
+                                          >
+                                            {displayName}
+                                          </button>
+                                        );
+                                      })() : (
+                                        <span className="text-gray-500 italic">{userBreakdown.email}</span>
+                                      )}
+                                    </TableCell>
+                                    <TableCell className="font-bold text-sky-400">
+                                      <div className="space-y-0.5">
+                                        <div className="text-sky-300 font-bold">{userBreakdown.visitCount} visits</div>
+                                        {userBreakdown.visitCount > 1 && (
+                                          <Badge variant="outline" className="bg-emerald-500/10 text-emerald-400 text-[10px] border-0 py-0 px-1.5 font-medium">
+                                            Revisited
+                                          </Badge>
+                                        )}
+                                      </div>
+                                    </TableCell>
+                                    <TableCell className="text-gray-300 text-sm">
+                                      {userBreakdown.pageViews} hits
+                                    </TableCell>
+                                    <TableCell className="text-gray-300 text-sm">
+                                      {userBreakdown.location || 'Unknown'}
+                                    </TableCell>
+                                    <TableCell className="text-gray-300 font-mono text-sm">
+                                      {formatDuration(userBreakdown.totalDuration)}
+                                    </TableCell>
+                                    <TableCell className="text-gray-400 text-sm">
+                                      <div className="space-y-0.5">
+                                        <div className="flex items-center gap-1.5 font-medium">
+                                          <span className={`w-2 h-2 rounded-full ${
+                                            Date.now() - new Date(userBreakdown.lastActive).getTime() < 5 * 60 * 1000 
+                                              ? "bg-emerald-400" 
+                                              : "bg-gray-500"
+                                          }`} />
+                                          <span className="text-gray-200">{formatRelativeTime(userBreakdown.lastActive)}</span>
+                                        </div>
+                                        <div className="text-[11px] text-gray-500 font-mono">
+                                          {new Date(userBreakdown.lastActive).toLocaleString('en-GB')}
+                                        </div>
+                                      </div>
+                                    </TableCell>
+                                  </TableRow>
+                                ))}
+                                {breakdown.length > visibleEngagementCount && (
+                                  <TableRow className="border-white/10">
+                                    <TableCell colSpan={6} className="text-center py-3">
                                       <button
-                                        onClick={() => navigate(`/admin/users/${userBreakdown.userId}`)}
-                                        className="text-sky-400 hover:text-sky-300 hover:underline font-semibold text-left transition-colors cursor-pointer"
+                                        type="button"
+                                        onClick={() => setVisibleEngagementCount(prev => prev + 50)}
+                                        className="text-xs font-medium text-sky-400 hover:text-sky-300 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition-colors cursor-pointer"
                                       >
-                                        {displayName}
+                                        Show more ({breakdown.length - visibleEngagementCount} remaining)
                                       </button>
-                                    );
-                                  })() : (
-                                    <span className="text-gray-500 italic">{userBreakdown.email}</span>
-                                  )}
-                                </TableCell>
-                                <TableCell className="font-bold text-sky-400">
-                                  <div className="space-y-0.5">
-                                    <div className="text-sky-300 font-bold">{userBreakdown.visitCount} visits</div>
-                                    {userBreakdown.visitCount > 1 && (
-                                      <Badge variant="outline" className="bg-emerald-500/10 text-emerald-400 text-[10px] border-0 py-0 px-1.5 font-medium">
-                                        Revisited
-                                      </Badge>
-                                    )}
-                                  </div>
-                                </TableCell>
-                                <TableCell className="text-gray-300 text-sm">
-                                  {userBreakdown.pageViews} hits
-                                </TableCell>
-                                <TableCell className="text-gray-300 text-sm">
-                                  {userBreakdown.location || 'Unknown'}
-                                </TableCell>
-                                <TableCell className="text-gray-300 font-mono text-sm">
-                                  {formatDuration(userBreakdown.totalDuration)}
-                                </TableCell>
-                                <TableCell className="text-gray-400 text-sm">
-                                  <div className="space-y-0.5">
-                                    <div className="flex items-center gap-1.5 font-medium">
-                                      <span className={`w-2 h-2 rounded-full ${
-                                        Date.now() - new Date(userBreakdown.lastActive).getTime() < 5 * 60 * 1000 
-                                          ? "bg-emerald-400 animate-pulse" 
-                                          : "bg-gray-500"
-                                      }`} />
-                                      <span className="text-gray-200">{formatRelativeTime(userBreakdown.lastActive)}</span>
-                                    </div>
-                                    <div className="text-[11px] text-gray-500 font-mono">
-                                      {new Date(userBreakdown.lastActive).toLocaleString('en-GB')}
-                                    </div>
-                                  </div>
-                                </TableCell>
-                              </TableRow>
-                            ));
+                                    </TableCell>
+                                  </TableRow>
+                                )}
+                              </>
+                            );
                           })()}
                         </TableBody>
                       </Table>
@@ -2032,10 +2096,10 @@ const AdminDashboard = () => {
                 </Card>
 
                 {/* Live Activity Log Table */}
-                <Card className="bg-white/5 border-white/10 shadow-xl">
+                <Card className="bg-white/5 border-white/10 text-white shadow-xl">
                   <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                     <div>
-                      <CardTitle className="text-lg font-bold">Activity Logs</CardTitle>
+                      <CardTitle className="text-lg font-bold text-white">Activity Logs</CardTitle>
                       <p className="text-xs text-gray-400">Granular view of user activities on the website</p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -2093,7 +2157,7 @@ const AdminDashboard = () => {
                               </TableRow>
                             </TableHeader>
                             <TableBody>
-                              {filtered.map((activity) => {
+                              {filtered.slice(0, visibleActivityCount).map((activity) => {
                                 const isExpanded = expandedActivityId === activity.id;
                                 const isGuest = !activity.user_email;
                                 
@@ -2162,6 +2226,19 @@ const AdminDashboard = () => {
                                   </>
                                 );
                               })}
+                              {filtered.length > visibleActivityCount && (
+                                <TableRow className="border-white/10">
+                                  <TableCell colSpan={5} className="text-center py-3">
+                                    <button
+                                      type="button"
+                                      onClick={() => setVisibleActivityCount(prev => prev + 50)}
+                                      className="text-xs font-medium text-sky-400 hover:text-sky-300 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition-colors cursor-pointer"
+                                    >
+                                      Show more ({filtered.length - visibleActivityCount} remaining)
+                                    </button>
+                                  </TableCell>
+                                </TableRow>
+                              )}
                             </TableBody>
                           </Table>
                         </div>
@@ -2169,21 +2246,15 @@ const AdminDashboard = () => {
                     })()}
                   </CardContent>
                 </Card>
-              </motion.div>
+              </div>
             );
           })(activities)}
 
             {activeTab === "users" && (
-              <motion.div
-                key="users"
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                transition={{ duration: 0.3 }}
-              >
-                <Card className="bg-white/5 border-white/10 backdrop-blur-sm">
+              <div>
+                <Card className="bg-zinc-900/60 border-white/10 text-white">
                   <CardHeader className="flex flex-row items-center justify-between">
-                    <CardTitle className="flex items-center gap-2">
+                    <CardTitle className="flex items-center gap-2 text-white">
                       <Users className="w-5 h-5 text-blue-400" />
                       User Management
                       <span className="ml-2 px-2.5 py-0.5 rounded-full bg-white/10 text-xs text-gray-400 font-normal">
@@ -2251,111 +2322,119 @@ const AdminDashboard = () => {
                               </TableCell>
                             </TableRow>
                           ) : (
-                            sortedUsers.map((user) => {
-                              const summary = getUserActivitySummary(user);
-                              return (
-                                <TableRow 
-                                  key={user.id} 
-                                  className="border-white/10 hover:bg-white/5 cursor-pointer transition-colors"
-                                  onClick={() => navigate(`/admin/users/${user.id}`)}
-                                >
-                                  <TableCell className="font-medium text-gray-200">
-                                    {user.full_name || "N/A"}
-                                  </TableCell>
-                                  <TableCell className="text-gray-400">{user.email || "N/A"}</TableCell>
-                                  <TableCell className="text-gray-400">
-                                    {formatDate(user.created_at)}
-                                  </TableCell>
-                                  <TableCell>
-                                    <div className="space-y-0.5">
-                                      <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-200">
-                                        <span className={`w-2 h-2 rounded-full ${summary.isOnlineNow ? "bg-emerald-400 animate-pulse" : "bg-gray-500"}`} />
-                                        <span>{formatRelativeTime(summary.lastSeenDate)}</span>
+                            <>
+                              {sortedUsers.slice(0, visibleUsersCount).map((user) => {
+                                const summary = getUserActivitySummary(user);
+                                return (
+                                  <TableRow 
+                                    key={user.id} 
+                                    className="border-white/10 hover:bg-white/5 cursor-pointer transition-colors"
+                                    onClick={() => navigate(`/admin/users/${user.id}`)}
+                                  >
+                                    <TableCell className="font-medium text-gray-200">
+                                      {user.full_name || "N/A"}
+                                    </TableCell>
+                                    <TableCell className="text-gray-400">{user.email || "N/A"}</TableCell>
+                                    <TableCell className="text-gray-400">
+                                      {formatDate(user.created_at)}
+                                    </TableCell>
+                                    <TableCell>
+                                      <div className="space-y-0.5">
+                                        <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-200">
+                                          <span className={`w-2 h-2 rounded-full ${summary.isOnlineNow ? "bg-emerald-400" : "bg-gray-500"}`} />
+                                          <span>{formatRelativeTime(summary.lastSeenDate)}</span>
+                                        </div>
+                                        <div className="text-[10px] text-gray-400">
+                                          {summary.hasRevisited ? (
+                                            <span className="text-emerald-400 font-medium bg-emerald-500/10 px-1.5 py-0.5 rounded">
+                                              Revisited ({summary.sessionsCount} visits)
+                                            </span>
+                                          ) : (
+                                            <span className="text-gray-500">1 visit</span>
+                                          )}
+                                        </div>
                                       </div>
-                                      <div className="text-[10px] text-gray-400">
-                                        {summary.hasRevisited ? (
-                                          <span className="text-emerald-400 font-medium bg-emerald-500/10 px-1.5 py-0.5 rounded">
-                                            Revisited ({summary.sessionsCount} visits)
-                                          </span>
-                                        ) : (
-                                          <span className="text-gray-500">1 visit</span>
-                                        )}
-                                      </div>
-                                    </div>
-                                  </TableCell>
-                                  <TableCell className="text-gray-400">
-                                    {summary.location}
-                                  </TableCell>
-                                  <TableCell>
-                                    <Badge variant="outline" className="bg-emerald-500/10 text-emerald-400 border-0">
-                                      Active
-                                    </Badge>
-                                  </TableCell>
-                                  <TableCell className="text-right">
-                                    <Button variant="ghost" size="icon" className="h-8 w-8 hover:text-red-400">
-                                      <Trash2 className="w-4 h-4" />
-                                    </Button>
+                                    </TableCell>
+                                    <TableCell className="text-gray-400">
+                                      {summary.location}
+                                    </TableCell>
+                                    <TableCell>
+                                      <Badge variant="outline" className="bg-emerald-500/10 text-emerald-400 border-0">
+                                        Active
+                                      </Badge>
+                                    </TableCell>
+                                    <TableCell className="text-right">
+                                      <Button variant="ghost" size="icon" className="h-8 w-8 hover:text-red-400">
+                                        <Trash2 className="w-4 h-4" />
+                                      </Button>
+                                    </TableCell>
+                                  </TableRow>
+                                );
+                              })}
+                              {sortedUsers.length > visibleUsersCount && (
+                                <TableRow className="border-white/10">
+                                  <TableCell colSpan={7} className="text-center py-3">
+                                    <button
+                                      type="button"
+                                      onClick={() => setVisibleUsersCount(prev => prev + 50)}
+                                      className="text-xs font-medium text-sky-400 hover:text-sky-300 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition-colors cursor-pointer"
+                                    >
+                                      Show more ({sortedUsers.length - visibleUsersCount} remaining)
+                                    </button>
                                   </TableCell>
                                 </TableRow>
-                              );
-                            })
+                              )}
+                            </>
                           )}
                         </TableBody>
                       </Table>
                     </div>
                   </CardContent>
                 </Card>
-              </motion.div>
+              </div>
             )}
 
             {activeTab === "community" && (
-              <motion.div
-                key="community"
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                transition={{ duration: 0.3 }}
-                className="space-y-6"
-              >
+              <div className="space-y-6">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                  <Card className="bg-white/5 border-white/10 backdrop-blur-sm">
+                  <Card className="bg-zinc-900/60 border-white/10 text-white">
                     <CardContent className="p-6 flex items-center gap-4">
                       <div className="p-3 rounded-xl bg-blue-500/10 text-blue-400">
                         <MessageSquare className="w-6 h-6" />
                       </div>
                       <div>
                         <p className="text-sm text-gray-400">Total Posts</p>
-                        <h3 className="text-2xl font-bold">1,234</h3>
+                        <h3 className="text-2xl font-bold text-white">1,234</h3>
                       </div>
                     </CardContent>
                   </Card>
-                  <Card className="bg-white/5 border-white/10 backdrop-blur-sm">
+                  <Card className="bg-zinc-900/60 border-white/10 text-white">
                     <CardContent className="p-6 flex items-center gap-4">
                       <div className="p-3 rounded-xl bg-red-500/10 text-red-400">
                         <Flag className="w-6 h-6" />
                       </div>
                       <div>
                         <p className="text-sm text-gray-400">Reported Content</p>
-                        <h3 className="text-2xl font-bold">15</h3>
+                        <h3 className="text-2xl font-bold text-white">15</h3>
                       </div>
                     </CardContent>
                   </Card>
-                  <Card className="bg-white/5 border-white/10 backdrop-blur-sm">
+                  <Card className="bg-zinc-900/60 border-white/10 text-white">
                     <CardContent className="p-6 flex items-center gap-4">
                       <div className="p-3 rounded-xl bg-emerald-500/10 text-emerald-400">
                         <Activity className="w-6 h-6" />
                       </div>
                       <div>
                         <p className="text-sm text-gray-400">Active Users</p>
-                        <h3 className="text-2xl font-bold">423</h3>
+                        <h3 className="text-2xl font-bold text-white">423</h3>
                       </div>
                     </CardContent>
                   </Card>
                 </div>
 
-                <Card className="bg-white/5 border-white/10 backdrop-blur-sm">
+                <Card className="bg-zinc-900/60 border-white/10 text-white">
                   <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
+                    <CardTitle className="flex items-center gap-2 text-white">
                       <Flag className="w-5 h-5 text-red-400" />
                       Moderation Queue
                     </CardTitle>
@@ -2404,24 +2483,17 @@ const AdminDashboard = () => {
                     </Table>
                   </CardContent>
                 </Card>
-              </motion.div>
+              </div>
             )}
 
             {activeTab === "blogs" && (
-              <motion.div
-                key="blogs"
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                transition={{ duration: 0.3 }}
-                className="space-y-6"
-              >
+              <div className="space-y-6">
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                   {/* Create Blog Form */}
                   <div className="lg:col-span-2 space-y-6">
-                    <Card className="bg-white/5 border-white/10 backdrop-blur-sm">
+                    <Card className="bg-zinc-900/60 border-white/10 text-white">
                       <CardHeader>
-                        <CardTitle className="flex items-center gap-2">
+                        <CardTitle className="flex items-center gap-2 text-white">
                           <Plus className="w-5 h-5 text-sky-400" />
                           Create New Blog
                         </CardTitle>
@@ -2488,9 +2560,9 @@ const AdminDashboard = () => {
 
                   {/* Existing Blogs List */}
                   <div className="space-y-6">
-                    <Card className="bg-white/5 border-white/10 backdrop-blur-sm h-full">
+                    <Card className="bg-zinc-900/60 border-white/10 text-white h-full">
                       <CardHeader>
-                        <CardTitle className="flex items-center gap-2">
+                        <CardTitle className="flex items-center gap-2 text-white">
                           <FileText className="w-5 h-5 text-emerald-400" />
                           Recent Blogs
                         </CardTitle>
@@ -2524,21 +2596,14 @@ const AdminDashboard = () => {
                     </Card>
                   </div>
                 </div>
-              </motion.div>
+              </div>
             )}
 
             {activeTab === "challenges" && (
-              <motion.div
-                key="challenges"
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -20 }}
-                transition={{ duration: 0.3 }}
-                className="space-y-6"
-              >
-                 <Card className="bg-white/5 border-white/10 backdrop-blur-sm">
+              <div className="space-y-6">
+                 <Card className="bg-zinc-900/60 border-white/10 text-white">
                     <CardHeader>
-                      <CardTitle className="flex items-center gap-2">
+                      <CardTitle className="flex items-center gap-2 text-white">
                         <Code2 className="w-5 h-5 text-orange-400" />
                         Create Daily Challenge
                       </CardTitle>
@@ -2612,17 +2677,10 @@ const AdminDashboard = () => {
                       </div>
                     </CardContent>
                  </Card>
-              </motion.div>
+              </div>
             )}
             {activeTab === "settings" && (
-              <motion.div
-                key="settings"
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                transition={{ duration: 0.3 }}
-                className="relative pb-24"
-              >
+              <div className="relative pb-24">
                 <div className="mb-8">
                   <h3 className="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-sky-400 to-blue-400">
                     System Control Center
@@ -2632,15 +2690,11 @@ const AdminDashboard = () => {
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
                   {/* Platform Settings Card */}
-                  <motion.div 
-                    initial={{ y: 20, opacity: 0 }}
-                    animate={{ y: 0, opacity: 1 }}
-                    transition={{ delay: 0.1 }}
-                  >
-                    <Card className="h-full bg-black/40 border-white/10 backdrop-blur-xl hover:border-sky-500/30 transition-all duration-500 group overflow-hidden">
+                  <div>
+                    <Card className="h-full bg-zinc-900/80 border-white/10 text-white hover:border-sky-500/30 transition-all duration-500 group overflow-hidden">
                       <div className="absolute inset-0 bg-gradient-to-br from-sky-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
                       <CardHeader>
-                        <CardTitle className="flex items-center gap-3 text-xl">
+                        <CardTitle className="flex items-center gap-3 text-xl text-white">
                           <div className="p-2 rounded-lg bg-sky-500/10 text-sky-400 group-hover:text-sky-300 transition-colors">
                             <Settings className="w-6 h-6" />
                           </div>
@@ -2695,18 +2749,14 @@ const AdminDashboard = () => {
                         </div>
                       </CardContent>
                     </Card>
-                  </motion.div>
+                  </div>
 
                   {/* Security Policy Card */}
-                  <motion.div 
-                    initial={{ y: 20, opacity: 0 }}
-                    animate={{ y: 0, opacity: 1 }}
-                    transition={{ delay: 0.2 }}
-                  >
-                    <Card className="h-full bg-black/40 border-white/10 backdrop-blur-xl hover:border-emerald-500/30 transition-all duration-500 group overflow-hidden">
+                  <div>
+                    <Card className="h-full bg-zinc-900/80 border-white/10 text-white hover:border-emerald-500/30 transition-all duration-500 group overflow-hidden">
                       <div className="absolute inset-0 bg-gradient-to-br from-emerald-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
                       <CardHeader>
-                        <CardTitle className="flex items-center gap-3 text-xl">
+                        <CardTitle className="flex items-center gap-3 text-xl text-white">
                           <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-400 group-hover:text-emerald-300 transition-colors">
                             <Shield className="w-6 h-6" />
                           </div>
@@ -2749,19 +2799,14 @@ const AdminDashboard = () => {
                         </div>
                       </CardContent>
                     </Card>
-                  </motion.div>
+                  </div>
 
                   {/* Notifications Card */}
-                  <motion.div 
-                    initial={{ y: 20, opacity: 0 }}
-                    animate={{ y: 0, opacity: 1 }}
-                    transition={{ delay: 0.3 }}
-                    className="lg:col-span-2 xl:col-span-1"
-                  >
-                    <Card className="h-full bg-black/40 border-white/10 backdrop-blur-xl hover:border-orange-500/30 transition-all duration-500 group overflow-hidden">
+                  <div className="lg:col-span-2 xl:col-span-1">
+                    <Card className="h-full bg-zinc-900/80 border-white/10 text-white hover:border-orange-500/30 transition-all duration-500 group overflow-hidden">
                       <div className="absolute inset-0 bg-gradient-to-br from-orange-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
                       <CardHeader>
-                        <CardTitle className="flex items-center gap-3 text-xl">
+                        <CardTitle className="flex items-center gap-3 text-xl text-white">
                           <div className="p-2 rounded-lg bg-orange-500/10 text-orange-400 group-hover:text-orange-300 transition-colors">
                             <Bell className="w-6 h-6" />
                           </div>
@@ -2792,16 +2837,12 @@ const AdminDashboard = () => {
                         </div>
                       </CardContent>
                     </Card>
-                  </motion.div>
+                  </div>
                 </div>
 
                 {/* Floating Action Bar */}
-                <motion.div 
-                  initial={{ y: 100 }}
-                  animate={{ y: 0 }}
-                  className="fixed bottom-8 right-8 left-8 md:left-80 z-40"
-                >
-                  <div className="bg-gray-900/80 backdrop-blur-xl border border-white/10 p-4 rounded-2xl shadow-2xl flex items-center justify-between max-w-4xl mx-auto">
+                <div className="fixed bottom-8 right-8 left-8 md:left-80 z-40">
+                  <div className="bg-zinc-900 border border-white/10 p-4 rounded-2xl shadow-2xl flex items-center justify-between max-w-4xl mx-auto">
                     <div className="flex items-center gap-3 text-sm text-gray-400 px-2">
                       <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
                       All systems operational
@@ -2831,22 +2872,15 @@ const AdminDashboard = () => {
                       </Button>
                     </div>
                   </div>
-                </motion.div>
-              </motion.div>
+                </div>
+              </div>
             )}
 
             {activeTab === "locations" && (
-              <motion.div
-                key="locations"
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -20 }}
-                transition={{ duration: 0.3 }}
-                className="space-y-6"
-              >
-                <Card className="bg-white/5 border-white/10 backdrop-blur-sm">
+              <div className="space-y-6">
+                <Card className="bg-zinc-900/60 border-white/10 text-white">
                   <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
+                    <CardTitle className="flex items-center gap-2 text-white">
                       <MapPin className="w-5 h-5 text-sky-400" />
                       Manage Monitored Locations
                     </CardTitle>
@@ -2908,14 +2942,23 @@ const AdminDashboard = () => {
                     </div>
                   </CardContent>
                 </Card>
-              </motion.div>
+              </div>
             )}
 
             {activeTab === "feedback" && (() => {
               const q = feedbackSearchQuery.toLowerCase().trim();
+              const itemHasIssue = (f: any) =>
+                hasReportedIssue(f.bugs_faced) || hasReportedIssue(f.input_issues);
+
+              const collegeCount = feedbackEntries.filter((f) =>
+                Boolean(f.collegeContext || (f.collegeLabel && f.collegeLabel !== "Platform Interview"))
+              ).length;
+              const bugCount = feedbackEntries.filter(itemHasIssue).length;
+              const lowRatingCount = feedbackEntries.filter((f) => f.rating > 0 && f.rating <= 3).length;
+
               const filteredFeedback = feedbackEntries.filter((f) => {
                 const isCollege = Boolean(f.collegeContext || (f.collegeLabel && f.collegeLabel !== "Platform Interview"));
-                const hasBugs = Boolean((f.bugs_faced && f.bugs_faced.trim() && f.bugs_faced.toLowerCase() !== "none") || (f.input_issues && f.input_issues.trim() && f.input_issues.toLowerCase() !== "none"));
+                const hasBugs = itemHasIssue(f);
                 if (feedbackFilter === "college" && !isCollege) return false;
                 if (feedbackFilter === "bugs" && !hasBugs) return false;
                 if (feedbackFilter === "low_rating" && f.rating > 3) return false;
@@ -2924,9 +2967,10 @@ const AdminDashboard = () => {
                   (f.studentEmail || "").toLowerCase().includes(q) ||
                   (f.studentName || "").toLowerCase().includes(q) ||
                   (f.collegeLabel || "").toLowerCase().includes(q) ||
-                  (f.liked || "").toLowerCase().includes(q) ||
+                  stripCollegePrefix(f.liked).toLowerCase().includes(q) ||
                   (f.improvements || "").toLowerCase().includes(q) ||
-                  (f.bugs_faced || "").toLowerCase().includes(q)
+                  (f.bugs_faced || "").toLowerCase().includes(q) ||
+                  (f.input_issues || "").toLowerCase().includes(q)
                 );
               });
 
@@ -2934,219 +2978,267 @@ const AdminDashboard = () => {
                 ? (feedbackEntries.reduce((sum, f) => sum + (f.rating || 0), 0) / feedbackEntries.length).toFixed(1)
                 : "0.0";
               const recommendable = feedbackEntries.filter((f) => f.recommended);
+              const positiveCount = recommendable.filter((f) => isPositiveRecommendation(f.recommended)).length;
               const recommendPct = recommendable.length > 0
-                ? Math.round((recommendable.filter((f) => String(f.recommended).toLowerCase().startsWith("yes")).length / recommendable.length) * 100)
+                ? Math.round((positiveCount / recommendable.length) * 100)
                 : 0;
-              const bugCount = feedbackEntries.filter((f) =>
-                (f.bugs_faced && f.bugs_faced.trim() && f.bugs_faced.toLowerCase() !== "none") ||
-                (f.input_issues && f.input_issues.trim() && f.input_issues.toLowerCase() !== "none")
-              ).length;
 
               return (
-                <motion.div
-                  key="feedback"
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -20 }}
-                  transition={{ duration: 0.3 }}
-                  className="space-y-6"
-                >
-                  {/* Summary Metrics */}
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                    <Card className="bg-white/5 border-white/10 backdrop-blur-sm">
-                      <CardContent className="p-5">
-                        <p className="text-xs text-gray-400 uppercase tracking-wider">Total Feedback</p>
-                        <p className="text-3xl font-extrabold text-white mt-1 font-mono">{feedbackEntries.length}</p>
-                        <p className="text-xs text-gray-500 mt-1">Submitted responses</p>
-                      </CardContent>
-                    </Card>
-                    <Card className="bg-white/5 border-white/10 backdrop-blur-sm">
-                      <CardContent className="p-5">
-                        <p className="text-xs text-gray-400 uppercase tracking-wider">Average Rating</p>
-                        <p className="text-3xl font-extrabold text-amber-400 mt-1 font-mono">{avgRating} / 5</p>
-                        <p className="text-xs text-gray-500 mt-1">Post-interview score</p>
-                      </CardContent>
-                    </Card>
-                    <Card className="bg-white/5 border-white/10 backdrop-blur-sm">
-                      <CardContent className="p-5">
-                        <p className="text-xs text-gray-400 uppercase tracking-wider">Recommend Voke</p>
-                        <p className="text-3xl font-extrabold text-emerald-400 mt-1 font-mono">{recommendPct}%</p>
-                        <p className="text-xs text-gray-500 mt-1">Would recommend</p>
-                      </CardContent>
-                    </Card>
-                    <Card className="bg-white/5 border-white/10 backdrop-blur-sm">
-                      <CardContent className="p-5">
-                        <p className="text-xs text-gray-400 uppercase tracking-wider">Bugs / Mic Issues</p>
-                        <p className="text-3xl font-extrabold text-rose-400 mt-1 font-mono">{bugCount}</p>
-                        <p className="text-xs text-gray-500 mt-1">Reported issues</p>
-                      </CardContent>
-                    </Card>
+                <div className="space-y-5">
+                  {/* Clean 4-Column Summary Strip */}
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div className="rounded-xl bg-zinc-900/70 border border-zinc-800 px-4 py-3.5">
+                      <p className="text-xs text-zinc-400">Total Feedback</p>
+                      <p className="text-2xl font-semibold text-white mt-1 tabular-nums">{feedbackEntries.length}</p>
+                      <p className="text-[11px] text-zinc-500 mt-1">Submitted responses</p>
+                    </div>
+                    <div className="rounded-xl bg-zinc-900/70 border border-zinc-800 px-4 py-3.5">
+                      <p className="text-xs text-zinc-400">Average Rating</p>
+                      <div className="flex items-baseline gap-1.5 mt-1">
+                        <span className="text-2xl font-semibold text-white tabular-nums">{avgRating}</span>
+                        <span className="text-xs text-zinc-500">/ 5</span>
+                      </div>
+                      <p className="text-[11px] text-zinc-500 mt-1">Post-interview score</p>
+                    </div>
+                    <div className="rounded-xl bg-zinc-900/70 border border-zinc-800 px-4 py-3.5">
+                      <p className="text-xs text-zinc-400">Recommend Voke</p>
+                      <p className="text-2xl font-semibold text-white mt-1 tabular-nums">{recommendPct}%</p>
+                      <p className="text-[11px] text-zinc-500 mt-1">{positiveCount} of {recommendable.length} respondents</p>
+                    </div>
+                    <div className="rounded-xl bg-zinc-900/70 border border-zinc-800 px-4 py-3.5">
+                      <p className="text-xs text-zinc-400">Bugs / Mic Issues</p>
+                      <p className={`text-2xl font-semibold mt-1 tabular-nums ${bugCount > 0 ? "text-rose-400" : "text-white"}`}>
+                        {bugCount}
+                      </p>
+                      <p className="text-[11px] text-zinc-500 mt-1">Reported issues</p>
+                    </div>
                   </div>
 
-                  {/* Filter Controls */}
-                  <Card className="bg-white/5 border-white/10 backdrop-blur-sm">
-                    <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <CardTitle className="flex items-center gap-2 text-lg">
-                        <Star className="w-5 h-5 text-amber-400 fill-amber-400" />
-                        Post-Interview Candidate &amp; User Feedback ({filteredFeedback.length})
-                      </CardTitle>
+                  {/* Clean Detailed Feedback Feed */}
+                  <div className="rounded-xl bg-zinc-900/50 border border-zinc-800 overflow-hidden">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3.5 border-b border-zinc-800/90">
+                      <div className="flex items-center gap-2.5">
+                        <h3 className="text-sm font-semibold text-white">Post-Interview Candidate &amp; User Feedback</h3>
+                        <span className="text-xs text-zinc-500 tabular-nums">({filteredFeedback.length})</span>
+                      </div>
+
                       <div className="flex items-center gap-2 flex-wrap">
-                        {[
-                          { id: "all", label: "All" },
-                          { id: "college", label: "College & Hiring Drives" },
-                          { id: "bugs", label: "Bugs / Issues" },
-                          { id: "low_rating", label: "Rating ≤ 3★" },
-                        ].map((tab) => (
-                          <Button
-                            key={tab.id}
-                            size="sm"
-                            variant={feedbackFilter === tab.id ? "default" : "outline"}
-                            onClick={() => setFeedbackFilter(tab.id as any)}
-                            className={feedbackFilter === tab.id
-                              ? "bg-sky-600 hover:bg-sky-700 text-white text-xs h-8"
-                              : "bg-white/5 border-white/10 text-gray-300 hover:bg-white/10 text-xs h-8"}
-                          >
-                            {tab.label}
-                          </Button>
-                        ))}
-                        <Button
-                          size="sm"
-                          variant="outline"
+                        <div className="inline-flex items-center rounded-lg bg-zinc-950 border border-zinc-800 p-0.5">
+                          {[
+                            { id: "all", label: `All (${feedbackEntries.length})` },
+                            { id: "college", label: `College & Drives (${collegeCount})` },
+                            { id: "bugs", label: `Bugs / Issues (${bugCount})` },
+                            { id: "low_rating", label: `≤ 3★ (${lowRatingCount})` },
+                          ].map((tab) => (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => setFeedbackFilter(tab.id as any)}
+                              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                                feedbackFilter === tab.id
+                                  ? "bg-zinc-800 text-white"
+                                  : "text-zinc-400 hover:text-zinc-200"
+                              }`}
+                            >
+                              {tab.label}
+                            </button>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
                           onClick={fetchFeedback}
                           disabled={isLoadingFeedback}
-                          className="bg-white/5 border-white/10 text-gray-300 hover:bg-white/10 text-xs h-8 gap-1.5"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-800 bg-zinc-950 hover:bg-zinc-800 text-xs text-zinc-300 transition-colors cursor-pointer disabled:opacity-50"
                         >
                           <RefreshCw className={`w-3.5 h-3.5 ${isLoadingFeedback ? "animate-spin" : ""}`} />
                           Refresh
-                        </Button>
+                        </button>
                       </div>
-                    </CardHeader>
+                    </div>
 
-                    <CardContent className="space-y-4">
-                      {isLoadingFeedback ? (
-                        <div className="py-12 text-center text-gray-400 text-sm">Loading interview feedback...</div>
-                      ) : filteredFeedback.length === 0 ? (
-                        <div className="py-8 px-6 text-center text-gray-400 text-sm border border-dashed border-white/10 rounded-xl space-y-4">
-                          <p>
-                            {feedbackEntries.length === 0
-                              ? "No feedback rows returned for the current Supabase session yet."
-                              : "No feedback entries match the active search or filter."}
-                          </p>
-                          {feedbackEntries.length === 0 && (
-                            <div className="max-w-2xl mx-auto p-4 rounded-xl bg-amber-500/10 border border-amber-500/25 text-left text-xs text-amber-200 space-y-2">
-                              <p className="font-semibold text-amber-300">
-                                Why past `user_feedback` rows may be hidden{adminSessionEmail ? ` for ${adminSessionEmail}` : ""}:
-                              </p>
-                              <p className="text-amber-100/80 leading-relaxed">
-                                Supabase&apos;s <code className="px-1 py-0.5 rounded bg-black/40">user_feedback</code> table initially restricts <code className="px-1 py-0.5 rounded bg-black/40">SELECT</code> to <code className="px-1 py-0.5 rounded bg-black/40">sharma.priyanshu3434@gmail.com</code>. Run the RLS migration once in Supabase SQL Editor to view all historical submissions across all Admin emails:
-                              </p>
-                              <div className="flex items-center gap-2 flex-wrap pt-1">
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  onClick={() => {
-                                    const sql = `DROP POLICY IF EXISTS "Admins can view feedback" ON public.user_feedback;\nCREATE POLICY "Admins can view feedback"\n  ON public.user_feedback FOR SELECT\n  USING (\n    (auth.jwt() ->> 'email') IN (\n      'sharma.priyanshu3434@gmail.com',\n      'nikhilbhor201@gmail.com',\n      'ompawar396@gmail.com'${adminSessionEmail && !["sharma.priyanshu3434@gmail.com", "nikhilbhor201@gmail.com", "ompawar396@gmail.com"].includes(adminSessionEmail) ? `,\n      '${adminSessionEmail}'` : ""}\n    )\n  );`;
-                                    navigator.clipboard.writeText(sql);
-                                    toast.success("Copied Supabase RLS SQL to clipboard!");
-                                  }}
-                                  className="bg-amber-500 hover:bg-amber-600 text-black font-semibold text-xs h-8"
-                                >
-                                  Copy Supabase RLS SQL
-                                </Button>
-                                <a
-                                  href="https://supabase.com/dashboard/project/ubktoscausselrtpuxux/sql/new"
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 text-xs font-semibold text-sky-300 hover:underline px-2 py-1"
-                                >
-                                  Open Supabase SQL Editor <ExternalLink className="w-3 h-3" />
-                                </a>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      ) : (
-                        filteredFeedback.map((item) => (
-                          <div key={item.id} className="p-4 rounded-xl bg-black/40 border border-white/10 space-y-3">
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                              <div className="flex items-center gap-3 flex-wrap">
-                                <Badge className="bg-amber-500/15 text-amber-300 border-amber-500/30 font-mono text-xs px-2.5 py-0.5 flex items-center gap-1">
-                                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                                  {item.rating}/5
-                                </Badge>
-                                <div>
-                                  <span className="font-semibold text-white text-sm">{item.studentName || item.studentEmail}</span>
-                                  <span className="text-xs text-gray-400 font-mono ml-2">{item.studentEmail}</span>
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <Badge className="bg-sky-500/15 text-sky-300 border-sky-500/30 text-[11px]">
-                                  {item.collegeLabel}
-                                </Badge>
-                                <span className="text-xs text-gray-500">
-                                  {item.createdAt ? `${formatDate(item.createdAt)} • ${formatRelativeTime(item.createdAt)}` : "Recently"}
-                                </span>
-                              </div>
-                            </div>
-
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                              {item.liked && (
-                                <div className="p-3 rounded-lg bg-emerald-500/5 border border-emerald-500/20">
-                                  <span className="text-emerald-400 font-semibold uppercase tracking-wider text-[10px] block mb-1">
-                                    What They Liked
-                                  </span>
-                                  <p className="text-gray-200 leading-relaxed">{item.liked}</p>
-                                </div>
-                              )}
-                              {item.improvements && (
-                                <div className="p-3 rounded-lg bg-amber-500/5 border border-amber-500/20">
-                                  <span className="text-amber-400 font-semibold uppercase tracking-wider text-[10px] block mb-1">
-                                    Suggested Improvements
-                                  </span>
-                                  <p className="text-gray-200 leading-relaxed">{item.improvements}</p>
-                                </div>
-                              )}
-                            </div>
-
-                            {(item.bugs_faced || item.input_issues) && (
-                              <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/25 text-xs flex items-start gap-2">
-                                <Bug className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                                <div className="space-y-1">
-                                  {item.bugs_faced && <p className="text-rose-200"><strong>Bugs:</strong> {item.bugs_faced}</p>}
-                                  {item.input_issues && <p className="text-rose-200"><strong>Input / Mic Issues:</strong> {item.input_issues}</p>}
+                    {isLoadingFeedback ? (
+                      <div className="py-14 text-center text-zinc-400 text-sm">Loading feedback...</div>
+                    ) : filteredFeedback.length === 0 ? (
+                      <div className="py-12 px-6 text-center space-y-3">
+                        <p className="text-sm text-zinc-400">
+                          {feedbackEntries.length === 0
+                            ? "No feedback responses found for this session."
+                            : "No responses match your current filter."}
+                        </p>
+                        {feedbackEntries.length === 0 && (
+                          <div className="space-y-3">
+                            <button
+                              type="button"
+                              onClick={() => setShowFeedbackRlsHelp((prev) => !prev)}
+                              className="text-xs text-zinc-500 hover:text-zinc-300 underline underline-offset-4 cursor-pointer"
+                            >
+                              {showFeedbackRlsHelp ? "Hide RLS instructions" : "Expecting older rows? Check Supabase RLS policy"}
+                            </button>
+                            {showFeedbackRlsHelp && (
+                              <div className="max-w-xl mx-auto p-4 rounded-lg bg-zinc-950 border border-zinc-800 text-left text-xs text-zinc-300 space-y-2.5">
+                                <p className="text-zinc-400 leading-relaxed">
+                                  Historical <code className="px-1 py-0.5 rounded bg-zinc-900 text-zinc-200">user_feedback</code> rows require a <code className="px-1 py-0.5 rounded bg-zinc-900 text-zinc-200">SELECT</code> policy for your admin email{adminSessionEmail ? ` (${adminSessionEmail})` : ""}.
+                                </p>
+                                <div className="flex items-center gap-3 flex-wrap">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const sql = `DROP POLICY IF EXISTS "Admins can view feedback" ON public.user_feedback;\nCREATE POLICY "Admins can view feedback"\n  ON public.user_feedback FOR SELECT\n  USING (\n    (auth.jwt() ->> 'email') IN (\n      'sharma.priyanshu3434@gmail.com',\n      'nikhilbhor201@gmail.com',\n      'ompawar396@gmail.com'${adminSessionEmail && !["sharma.priyanshu3434@gmail.com", "nikhilbhor201@gmail.com", "ompawar396@gmail.com"].includes(adminSessionEmail) ? `,\n      '${adminSessionEmail}'` : ""}\n    )\n  );`;
+                                      navigator.clipboard.writeText(sql);
+                                      toast.success("Copied SQL policy to clipboard");
+                                    }}
+                                    className="px-3 py-1.5 rounded-md bg-zinc-800 hover:bg-zinc-700 text-white font-medium text-xs cursor-pointer"
+                                  >
+                                    Copy SQL Policy
+                                  </button>
+                                  <a
+                                    href="https://supabase.com/dashboard/project/ubktoscausselrtpuxux/sql/new"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-xs text-sky-400 hover:underline"
+                                  >
+                                    Open SQL Editor <ExternalLink className="w-3 h-3" />
+                                  </a>
                                 </div>
                               </div>
                             )}
-
-                            <div className="flex flex-wrap gap-2 pt-1 text-[11px] text-gray-400">
-                              {item.technical_performance && (
-                                <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10">Tech: {item.technical_performance}</span>
-                              )}
-                              {item.difficulty_level && (
-                                <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10">Difficulty: {item.difficulty_level}</span>
-                              )}
-                              {item.feedback_helpfulness && (
-                                <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10">Helpful: {item.feedback_helpfulness}</span>
-                              )}
-                              {item.recommended && (
-                                <span className="px-2 py-0.5 rounded bg-white/5 border border-white/10 flex items-center gap-1">
-                                  <ThumbsUp className="w-3 h-3 text-emerald-400" /> Recommend: {item.recommended}
-                                </span>
-                              )}
-                              {(item.modes_practiced || []).map((m: string, idx: number) => (
-                                <span key={idx} className="px-2 py-0.5 rounded bg-sky-500/10 border border-sky-500/20 text-sky-300">{m}</span>
-                              ))}
-                            </div>
                           </div>
-                        ))
-                      )}
-                    </CardContent>
-                  </Card>
-                </motion.div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-zinc-800/80">
+                        {filteredFeedback.slice(0, visibleFeedbackCount).map((item) => {
+                          const likedText = stripCollegePrefix(item.liked);
+                          const hasCustomImprovement = !isDefaultImprovementText(item.improvements);
+                          const improvementText = item.improvements?.trim() || "No specific improvements mentioned.";
+                          const realBug = hasReportedIssue(item.bugs_faced);
+                          const realMicIssue = hasReportedIssue(item.input_issues);
+                          const ratingTone =
+                            item.rating >= 4
+                              ? "text-emerald-400 border-emerald-500/25"
+                              : item.rating === 3
+                                ? "text-amber-400 border-amber-500/25"
+                                : "text-rose-400 border-rose-500/25";
+
+                          return (
+                            <div
+                              key={item.id}
+                              className="px-5 py-4 hover:bg-white/[0.02] transition-colors space-y-3"
+                            >
+                              {/* Row Header */}
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+                                  <span className={`inline-flex items-center gap-1 text-xs font-semibold tabular-nums px-2 py-0.5 rounded-md bg-zinc-950 border ${ratingTone}`}>
+                                    {item.rating}/5 ★
+                                  </span>
+                                  <span className="font-medium text-sm text-zinc-100 truncate">
+                                    {item.studentName || item.studentEmail}
+                                  </span>
+                                  {item.studentEmail && item.studentEmail !== item.studentName && (
+                                    <span className="text-xs text-zinc-500 truncate">{item.studentEmail}</span>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-2.5 shrink-0 text-xs text-zinc-500">
+                                  <span className="px-2 py-0.5 rounded-md bg-zinc-800/80 text-zinc-300 text-[11px]">
+                                    {item.collegeLabel}
+                                  </span>
+                                  <span className="tabular-nums">
+                                    {item.createdAt ? `${formatDate(item.createdAt)} · ${formatRelativeTime(item.createdAt)}` : "Recent"}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* 2-Column Detailed Written Feedback (Neutral SaaS surface) */}
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                <div className="rounded-lg bg-zinc-950/70 border border-zinc-800/90 p-3 space-y-1">
+                                  <p className="text-[11px] font-medium text-zinc-400">What They Liked</p>
+                                  <p className="text-xs text-zinc-200 leading-relaxed">
+                                    {likedText || "—"}
+                                  </p>
+                                </div>
+                                <div className="rounded-lg bg-zinc-950/70 border border-zinc-800/90 p-3 space-y-1">
+                                  <p className="text-[11px] font-medium text-zinc-400">Suggested Improvements</p>
+                                  <p className={`text-xs leading-relaxed ${hasCustomImprovement ? "text-zinc-200" : "text-zinc-500"}`}>
+                                    {improvementText}
+                                  </p>
+                                </div>
+                              </div>
+
+                              {/* Detailed Bugs & Input Issues */}
+                              {realBug || realMicIssue ? (
+                                <div className="rounded-lg bg-rose-950/20 border border-rose-500/25 px-3.5 py-2.5 text-xs text-rose-200 space-y-1">
+                                  {realBug && (
+                                    <p>
+                                      <span className="font-medium text-rose-400 mr-1.5">Bugs Faced:</span>
+                                      {item.bugs_faced}
+                                    </p>
+                                  )}
+                                  {realMicIssue && (
+                                    <p>
+                                      <span className="font-medium text-rose-400 mr-1.5">Input / Mic Issues:</span>
+                                      {item.input_issues}
+                                    </p>
+                                  )}
+                                </div>
+                              ) : (
+                                <p className="text-xs text-zinc-500">
+                                  Bugs Faced: {item.bugs_faced || "None"} · Input / Mic Issues: {item.input_issues || "None"}
+                                </p>
+                              )}
+
+                              {/* 6-Column Detailed Assessment Breakdown Grid */}
+                              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-4 gap-y-2 pt-2 border-t border-zinc-800/60 text-xs">
+                                <div>
+                                  <span className="text-[11px] text-zinc-500 block">Modes Practiced</span>
+                                  <span className="text-zinc-300">
+                                    {Array.isArray(item.modes_practiced) && item.modes_practiced.length > 0
+                                      ? item.modes_practiced.join(", ")
+                                      : "—"}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-[11px] text-zinc-500 block">Tech Performance</span>
+                                  <span className="text-zinc-300">{item.technical_performance || "—"}</span>
+                                </div>
+                                <div>
+                                  <span className="text-[11px] text-zinc-500 block">Difficulty</span>
+                                  <span className="text-zinc-300">{item.difficulty_level || "—"}</span>
+                                </div>
+                                <div>
+                                  <span className="text-[11px] text-zinc-500 block">AI Feedback Helpfulness</span>
+                                  <span className="text-zinc-300">{item.feedback_helpfulness || "—"}</span>
+                                </div>
+                                <div>
+                                  <span className="text-[11px] text-zinc-500 block">Most Valuable Part</span>
+                                  <span className="text-zinc-300">{item.valuable_feedback_part || "—"}</span>
+                                </div>
+                                <div>
+                                  <span className="text-[11px] text-zinc-500 block">Would Recommend</span>
+                                  <span className="text-zinc-300">{item.recommended || "—"}</span>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                        {filteredFeedback.length > visibleFeedbackCount && (
+                          <div className="px-5 py-3 text-center">
+                            <button
+                              type="button"
+                              onClick={() => setVisibleFeedbackCount(prev => prev + 25)}
+                              className="text-xs font-medium text-sky-400 hover:text-sky-300 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition-colors cursor-pointer"
+                            >
+                              Show more ({filteredFeedback.length - visibleFeedbackCount} remaining)
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
               );
             })()}
 
-          </AnimatePresence>
         </div>
       </main>
     </div>

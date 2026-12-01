@@ -806,39 +806,6 @@ export const collegeService = {
 
     let matchedCollege = findCollege(colleges);
 
-    // Direct Database Fallback if not found in memory/localStorage
-    if (!matchedCollege) {
-      try {
-        const { data: dbColleges } = await supabase
-          .from('waitlist')
-          .select('*')
-          .eq('status', 'college_registration');
-
-        if (dbColleges && dbColleges.length > 0) {
-          const fetchedColleges: College[] = [];
-          for (const row of dbColleges) {
-            if (row.phone_number) {
-              try {
-                const c: College = JSON.parse(row.phone_number);
-                if (c && !isBannedOrInappropriate(c)) {
-                  fetchedColleges.push(sanitizeAndRenameCollege(c));
-                }
-              } catch {}
-            }
-          }
-          matchedCollege = findCollege(fetchedColleges);
-          if (matchedCollege) {
-            _inMemoryColleges = [...colleges.filter(c => c.id !== matchedCollege!.id), matchedCollege];
-            if (typeof localStorage !== "undefined" && localStorage.setItem) {
-              localStorage.setItem(STORAGE_KEYS.COLLEGES, JSON.stringify(_inMemoryColleges));
-            }
-          }
-        }
-      } catch (e) {
-        console.warn("Direct DB fallback error during auth:", e);
-      }
-    }
-
     if (!matchedCollege) {
       return {
         success: false,
