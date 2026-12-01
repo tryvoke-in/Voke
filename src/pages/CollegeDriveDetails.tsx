@@ -437,11 +437,14 @@ const CollegeDriveDetails: React.FC = () => {
                 <TableBody>
                   {drive.candidates && drive.candidates.length > 0 ? (
                     drive.candidates.map((candidate) => {
-                      const hasAttempted =
-                        candidate.status === "Completed" &&
-                        candidate.score !== undefined;
+                      const isCompleted = candidate.status === "Completed";
+                      const hasScored =
+                        isCompleted &&
+                        typeof candidate.score === "number" &&
+                        !candidate.scorePending;
+                      const isScorePending = isCompleted && !hasScored;
                       const isCandidatePassed =
-                        hasAttempted &&
+                        hasScored &&
                         (candidate.selectionVerdict === "SELECTED" ||
                           (candidate.score !== undefined &&
                             candidate.score >= (drive.passingScore || 75)));
@@ -463,7 +466,7 @@ const CollegeDriveDetails: React.FC = () => {
                           <TableCell>
                             <Badge
                               className={`text-[10px] uppercase tracking-wider ${
-                                candidate.status === "Completed"
+                                isCompleted
                                   ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
                                   : "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30"
                               }`}
@@ -472,7 +475,7 @@ const CollegeDriveDetails: React.FC = () => {
                             </Badge>
                           </TableCell>
                           <TableCell className="text-center font-bold font-mono">
-                            {candidate.score !== undefined ? (
+                            {hasScored ? (
                               <span
                                 className={
                                   isCandidatePassed
@@ -482,6 +485,10 @@ const CollegeDriveDetails: React.FC = () => {
                               >
                                 {candidate.score}%
                               </span>
+                            ) : isScorePending ? (
+                              <span className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                                Feedback Logged
+                              </span>
                             ) : (
                               <span className="text-muted-foreground/50">
                                 -
@@ -489,12 +496,16 @@ const CollegeDriveDetails: React.FC = () => {
                             )}
                           </TableCell>
                           <TableCell className="text-center">
-                            {!hasAttempted ? (
+                            {!isCompleted ? (
                               <Badge
                                 variant="outline"
                                 className="text-[10px] border-border text-muted-foreground"
                               >
                                 Pending
+                              </Badge>
+                            ) : isScorePending ? (
+                              <Badge className="bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30 text-[10px] font-bold px-2 py-0.5">
+                                SUBMITTED (PENDING SYNC)
                               </Badge>
                             ) : isCandidatePassed ? (
                               <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-[10px] font-bold px-2 py-0.5">
@@ -507,7 +518,7 @@ const CollegeDriveDetails: React.FC = () => {
                             )}
                           </TableCell>
                           <TableCell className="text-right">
-                            {hasAttempted ? (
+                            {isCompleted ? (
                               <div className="inline-flex items-center gap-2 justify-end">
                                 {candidate.videoUrl && (
                                   <Badge
@@ -577,16 +588,22 @@ const CollegeDriveDetails: React.FC = () => {
                 </DialogTitle>
                 <Badge
                   className={
-                    (selectedCandidateForReport.candidate.score || 0) >=
-                    (selectedCandidateForReport.drive.passingScore || 75)
-                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-xs px-2.5 py-0.5 font-bold uppercase"
-                      : "bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30 text-xs px-2.5 py-0.5 font-bold uppercase"
+                    selectedCandidateForReport.candidate.scorePending ||
+                    typeof selectedCandidateForReport.candidate.score !== "number"
+                      ? "bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30 text-xs px-2.5 py-0.5 font-bold uppercase"
+                      : (selectedCandidateForReport.candidate.score || 0) >=
+                          (selectedCandidateForReport.drive.passingScore || 75)
+                        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-xs px-2.5 py-0.5 font-bold uppercase"
+                        : "bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30 text-xs px-2.5 py-0.5 font-bold uppercase"
                   }
                 >
-                  {(selectedCandidateForReport.candidate.score || 0) >=
-                  (selectedCandidateForReport.drive.passingScore || 75)
-                    ? "🎉 SELECTED"
-                    : "NOT SELECTED"}
+                  {selectedCandidateForReport.candidate.scorePending ||
+                  typeof selectedCandidateForReport.candidate.score !== "number"
+                    ? "SUBMITTED (PENDING SYNC)"
+                    : (selectedCandidateForReport.candidate.score || 0) >=
+                        (selectedCandidateForReport.drive.passingScore || 75)
+                      ? "🎉 SELECTED"
+                      : "NOT SELECTED"}
                 </Badge>
               </div>
               <DialogDescription className="text-xs text-muted-foreground mt-1">
@@ -623,13 +640,19 @@ const CollegeDriveDetails: React.FC = () => {
                   </div>
                   <div
                     className={`text-3xl font-extrabold font-mono ${
-                      (selectedCandidateForReport.candidate.score || 0) >=
-                      (selectedCandidateForReport.drive.passingScore || 75)
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : "text-rose-600 dark:text-rose-400"
+                      selectedCandidateForReport.candidate.scorePending ||
+                      typeof selectedCandidateForReport.candidate.score !== "number"
+                        ? "text-blue-600 dark:text-blue-400"
+                        : (selectedCandidateForReport.candidate.score || 0) >=
+                            (selectedCandidateForReport.drive.passingScore || 75)
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : "text-rose-600 dark:text-rose-400"
                     }`}
                   >
-                    {selectedCandidateForReport.candidate.score}%
+                    {typeof selectedCandidateForReport.candidate.score === "number" &&
+                    !selectedCandidateForReport.candidate.scorePending
+                      ? `${selectedCandidateForReport.candidate.score}%`
+                      : "--"}
                   </div>
                   <div className="text-[10px] text-muted-foreground mt-1 font-medium">
                     Threshold:{" "}

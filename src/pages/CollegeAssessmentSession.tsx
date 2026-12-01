@@ -523,12 +523,8 @@ export default function CollegeAssessmentSession() {
     setFinalScore(calculatedScore);
     const passed = antiCheatViolations < 3 && calculatedScore >= benchmark;
     setIsPassed(passed);
-    setIsCompleted(true);
 
-    // Trigger mandatory interview feedback dialog
-    setShowMandatoryFeedback(true);
-
-    // Stop compressed medium-quality recorder & upload to Supabase Storage
+    // Stop compressed medium-quality recorder & upload to Supabase Storage (bounded 20s timeout)
     let uploadedVideoUrl: string | undefined;
     try {
       const videoBlob = await new Promise<Blob | null>((resolve) => {
@@ -557,13 +553,17 @@ export default function CollegeAssessmentSession() {
 
       if (videoBlob && videoBlob.size > 0) {
         const { data: { session } } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
-        const folder = session?.user?.id || drive?.id || 'candidates';
+        const folder = session?.user?.id || drive?.id || driveId || 'candidates';
         const fileExt = videoBlob.type.includes('mp4') ? 'mp4' : 'webm';
-        const filePath = `${folder}/assessment-${drive?.id || 'drive'}-${Date.now()}.${fileExt}`;
-        const { error: uploadErr } = await supabase.storage
+        const filePath = `${folder}/assessment-${drive?.id || driveId || 'drive'}-${Date.now()}.${fileExt}`;
+        const uploadPromise = supabase.storage
           .from('video-interviews')
           .upload(filePath, videoBlob, { contentType: videoBlob.type || 'video/webm', upsert: true });
-        if (!uploadErr) {
+        const uploadRes = await Promise.race([
+          uploadPromise,
+          new Promise<{ error: Error }>((resolve) => setTimeout(() => resolve({ error: new Error('Upload timeout') }), 20000))
+        ]);
+        if (!uploadRes?.error) {
           const { data: urlData } = supabase.storage.from('video-interviews').getPublicUrl(filePath);
           uploadedVideoUrl = urlData?.publicUrl;
         }
@@ -572,13 +572,17 @@ export default function CollegeAssessmentSession() {
       console.warn("Assessment video upload skipped:", vidErr);
     }
 
-    // Save to college service
-    if (drive) {
-      collegeService.recordStudentDriveResult({
-        driveId: drive.id,
+    // Await durable college portal persistence BEFORE completing & opening feedback dialog
+    const effectiveDriveId = drive?.id || driveId;
+    if (effectiveDriveId) {
+      await collegeService.recordStudentDriveResultAsync({
+        driveId: effectiveDriveId,
+        driveSnapshot: drive || undefined,
         studentEmail,
         studentName,
         score: calculatedScore,
+        isPassed: passed,
+        selectionVerdict: passed ? "SELECTED" : "NOT_SELECTED",
         durationMinutes: Math.max(1, Math.round((Date.now() - sessionStartTime) / 60000)),
         feedback: passed
           ? `Candidate achieved ${calculatedScore}%, demonstrating strong technical fundamentals across responses.`
@@ -594,6 +598,9 @@ export default function CollegeAssessmentSession() {
         videoUrl: uploadedVideoUrl
       });
     }
+
+    setIsCompleted(true);
+    setShowMandatoryFeedback(true);
   };
 
   const handleAutoFinishOnTimeout = () => {

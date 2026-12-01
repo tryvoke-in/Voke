@@ -68,6 +68,7 @@ const VoiceAssistant: React.FC = () => {
   const [userEmail, setUserEmail] = useState<string>('');
 
   const standardBrainRef = useRef(new StandardVoiceBrain());
+  const triggerEndInterviewRef = useRef<(() => void) | null>(null);
 
   const {
     status,
@@ -152,11 +153,15 @@ const VoiceAssistant: React.FC = () => {
     isActive: status === LiveStatus.CONNECTED,
     onTerminate: () => {
       console.warn('[VoiceAssistant] Interview terminated by AntiCheat (3 strikes exceeded)');
-      disconnect();
+      toast.error('Interview terminated due to repeated tab switching or window blur violations. Recording attempt...');
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
-      toast.error('Interview terminated due to repeated tab switching or window blur violations.');
+      if (triggerEndInterviewRef.current) {
+        triggerEndInterviewRef.current();
+      } else {
+        disconnect();
+      }
     }
   });
 
@@ -792,25 +797,28 @@ CRITICAL INTERVIEW GUIDELINES:
     isEndingRef.current = true;
     disconnect();
     setIsSaving(true);
-    setEvaluationStage("Uploading compressed interview video & analyzing responses...");
+    setEvaluationStage("Saving response transcript & uploading interview video...");
     const videoBlob = await stopVideoRecordingAsync();
 
     const activeRole = customRole.trim() || targetRole;
     const activeCompany = customCompany.trim() || targetCompany;
 
     const { data: { user } } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
-    const activeEmail = user?.email || (collegeDrive?.targetEmails && collegeDrive.targetEmails[0]) || "student@voke.in";
+    const activeEmail = (user?.email || userEmail || currentUser?.email || (collegeDrive?.targetEmails && collegeDrive.targetEmails[0]) || "student@voke.in").toLowerCase().trim();
     const candidateName = candidateProfileName || user?.user_metadata?.full_name || activeEmail.split("@")[0].replace(/[._]/g, " ");
 
     let sessionId = crypto.randomUUID();
 
-    // Upload medium-quality compressed candidate video to Supabase Storage immediately (runs for every candidate)
-    const uploadedVideoUrl = await uploadCandidateVideoToSupabase(
-      videoBlob,
-      sessionId,
-      user?.id,
-      collegeDrive?.id || driveId || 'candidates'
-    );
+    // Start bounded video upload (max 20s) in parallel with AI evaluation so slow uploads never lose results
+    const videoUploadPromise = Promise.race([
+      uploadCandidateVideoToSupabase(
+        videoBlob,
+        sessionId,
+        user?.id || currentUser?.id,
+        collegeDrive?.id || driveId || 'candidates'
+      ),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 20000))
+    ]);
     setEvaluationStage("Analyzing speech transcript & evaluation metrics...");
 
     try {
@@ -954,6 +962,9 @@ CRITICAL INTERVIEW GUIDELINES:
         console.warn("[VoiceAssistant] Remote evaluation skipped/failed:", evalErr);
       }
 
+      // Wait for bounded video upload right before saving session & college drive record
+      const uploadedVideoUrl = await videoUploadPromise;
+
       const serializedTranscript = logs.map((log, idx) => ({
         id: log.id || `voice-turn-${idx}`,
         role: (log.role === 'user' ? 'user' : 'assistant') as 'user' | 'assistant',
@@ -964,13 +975,14 @@ CRITICAL INTERVIEW GUIDELINES:
       }));
 
       // Build complete session object
+      const effectiveUserId = user?.id || currentUser?.id || null;
       const sessionPayload = {
         id: sessionId,
-        user_id: user?.id || null,
+        user_id: effectiveUserId,
         role: `${activeRole} (${activeCompany})`,
         time_limit_minutes: Math.ceil(duration / 60) || 1,
         status: 'completed',
-        interview_type: collegeDrive ? 'college_assessment' : 'pro_interview',
+        interview_type: (collegeDrive || driveId) ? 'college_assessment' : 'pro_interview',
         interview_mode: interviewMode === 'coding' ? 'mixed' : 'pro_interview',
         transcript: serializedTranscript,
         total_duration_seconds: duration,
@@ -985,7 +997,6 @@ CRITICAL INTERVIEW GUIDELINES:
         personality_cluster: evaluation.personality_cluster || null,
         body_language_score: visionReport?.overallNonVerbalScore || null,
         vision_report: visionReport || null,
-        video_url: uploadedVideoUrl || null,
         analysis_result: {
           ...evaluation,
           video_url: uploadedVideoUrl || null
@@ -1000,18 +1011,18 @@ CRITICAL INTERVIEW GUIDELINES:
         console.warn("[VoiceAssistant] Local storage cache warning:", storageErr);
       }
 
-      // Attempt Supabase insert safely if user authenticated
-      if (user?.id) {
+      // Attempt Supabase insert safely if user authenticated (without non-existent top-level video_url column)
+      if (effectiveUserId) {
         try {
           const { data: insertedData, error: dbError } = await supabase
             .from('interview_sessions')
             .insert({
               id: sessionId,
-              user_id: user.id,
+              user_id: effectiveUserId,
               role: `${activeRole} (${activeCompany})`,
               time_limit_minutes: Math.ceil(duration / 60) || 1,
               status: 'completed',
-              interview_type: collegeDrive ? 'college_assessment' : 'pro_interview',
+              interview_type: (collegeDrive || driveId) ? 'college_assessment' : 'pro_interview',
               interview_mode: interviewMode === 'coding' ? 'mixed' : 'pro_interview',
               transcript: serializedTranscript,
               total_duration_seconds: duration,
@@ -1026,7 +1037,6 @@ CRITICAL INTERVIEW GUIDELINES:
               personality_cluster: evaluation.personality_cluster || null,
               body_language_score: visionReport?.overallNonVerbalScore || null,
               vision_report: visionReport || null,
-              video_url: uploadedVideoUrl || null,
               analysis_result: {
                 ...evaluation,
                 video_url: uploadedVideoUrl || null
@@ -1038,8 +1048,10 @@ CRITICAL INTERVIEW GUIDELINES:
           if (insertedData?.id) {
             sessionId = insertedData.id;
             sessionPayload.id = insertedData.id;
-            localStorage.setItem(`voke_voice_session_${sessionId}`, JSON.stringify(sessionPayload));
-            localStorage.setItem("voke_last_voice_session", JSON.stringify(sessionPayload));
+            try {
+              localStorage.setItem(`voke_voice_session_${sessionId}`, JSON.stringify(sessionPayload));
+              localStorage.setItem("voke_last_voice_session", JSON.stringify(sessionPayload));
+            } catch { }
           } else if (dbError) {
             console.warn("[VoiceAssistant] DB insert notice:", dbError);
           }
@@ -1048,16 +1060,26 @@ CRITICAL INTERVIEW GUIDELINES:
         }
       }
 
-      // Synchronize candidate score, transcript, and selection status to College Admin Portal
-      if (collegeDrive) {
+      // Synchronize candidate score, transcript, and selection status to College Admin Portal (awaited!)
+      const effectiveDriveId = collegeDrive?.id || driveId;
+      if (effectiveDriveId) {
+        setEvaluationStage("Syncing official assessment record to Placement Portal...");
         try {
           const finalScore = typeof evaluation.score === "number" ? Math.max(0, Math.min(100, Math.round(evaluation.score))) : 0;
-          const benchmark = collegeDrive.passingScore || 75;
+          const benchmark = collegeDrive?.passingScore || 75;
           const isPassed = !isSevereFailure && finalScore >= benchmark && dontKnowCount === 0;
           const selectionVerdict: "SELECTED" | "NOT_SELECTED" = isPassed ? "SELECTED" : "NOT_SELECTED";
 
-          collegeService.recordStudentDriveResult({
-            driveId: collegeDrive.id,
+          const syncResult = await collegeService.recordStudentDriveResultAsync({
+            driveId: effectiveDriveId,
+            driveSnapshot: collegeDrive || {
+              id: effectiveDriveId,
+              collegeName: targetCompany || "Tryvoke",
+              title: customRole || targetRole || "Placement Drive",
+              targetRole: targetRole || "Candidate",
+              interviewType: isAmbassadorRole ? "campus_ambassador" : isRoleHiringDrive ? "role_hiring" : "technical_ai",
+              passingScore: benchmark,
+            },
             studentEmail: activeEmail,
             studentName: candidateName,
             score: finalScore,
@@ -1076,14 +1098,18 @@ CRITICAL INTERVIEW GUIDELINES:
             videoUrl: uploadedVideoUrl || undefined
           });
 
+          if (!syncResult.synced) {
+            toast.warning("Saved locally — retrying sync with Placement Portal...");
+          }
+
           try {
             const calSaved = localStorage.getItem("voke_user_calendar_events_v2");
             if (calSaved) {
               const calEvents = JSON.parse(calSaved);
               const filteredCal = calEvents.filter((e: any) =>
-                e.id !== `college-drive-${collegeDrive.id}` &&
-                e.id !== collegeDrive.id &&
-                (!e.link || !e.link.includes(collegeDrive.id))
+                e.id !== `college-drive-${effectiveDriveId}` &&
+                e.id !== effectiveDriveId &&
+                (!e.link || !e.link.includes(effectiveDriveId))
               );
               localStorage.setItem("voke_user_calendar_events_v2", JSON.stringify(filteredCal));
             }
@@ -1114,6 +1140,14 @@ CRITICAL INTERVIEW GUIDELINES:
         toast.success("Interview completed! Please submit feedback to view your official evaluation scorecard.");
       }
       setShowMandatoryFeedback(true);
+    }
+  };
+
+  triggerEndInterviewRef.current = () => {
+    if (logs.length > 0 && !isEndingRef.current && !isSaving) {
+      void handleEndInterview();
+    } else {
+      disconnect();
     }
   };
 
