@@ -32,12 +32,15 @@ export function loadKeyPool(): string[] {
 
   for (let i = 1; i <= 10; i++) {
     pushUnique(Deno.env.get(`GROQ_KEY_${i}`) || "");
+    pushUnique(Deno.env.get(`GROQ_API_KEY${i}`) || "");
+    pushUnique(Deno.env.get(`GROQ_API_KEY_${i}`) || "");
   }
   const csvKeys = (Deno.env.get("GROQ_API_KEYS") || "").split(",");
   for (const k of csvKeys) {
     pushUnique(k);
   }
   pushUnique(Deno.env.get("GROQ_API_KEY") || "");
+  pushUnique(Deno.env.get("Groq NEW KEY") || "");
 
   return keys;
 }
