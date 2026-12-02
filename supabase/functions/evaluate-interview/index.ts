@@ -125,6 +125,7 @@ Deno.serve(async (req: Request) => {
 
     let aiContent = "";
     let success = false;
+    let providerUsed = "";
 
     // STEP 3: Gemini 3.8 Flash via Gemini Pipeline
     console.log("Executing Step 3: Gemini 3.8 Flash Final Report Evaluation...");
@@ -138,6 +139,7 @@ Deno.serve(async (req: Request) => {
 
     if (geminiRes.ok && geminiRes.aiContent) {
       aiContent = geminiRes.aiContent;
+      providerUsed = geminiRes.providerInfo?.apiLabel || geminiRes.modelName || "gemini";
       success = true;
     } else {
       console.warn("Gemini pipeline failed on all keys. Falling back to load-balanced Groq pool...");
@@ -153,6 +155,7 @@ Deno.serve(async (req: Request) => {
         });
         if (groqRes.ok && groqRes.aiContent) {
           aiContent = groqRes.aiContent;
+          providerUsed = `(llama-3.3-70b • groq_${(groqRes.keyIndex ?? 0) + 1})`;
           success = true;
         }
       } catch (groqErr) {
@@ -180,7 +183,7 @@ Deno.serve(async (req: Request) => {
       result = JSON.parse(jsonSub);
     }
 
-    return new Response(JSON.stringify(result), {
+    return new Response(JSON.stringify({ ...result, apiLabel: providerUsed }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
 

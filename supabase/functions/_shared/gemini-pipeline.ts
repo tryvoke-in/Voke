@@ -75,16 +75,25 @@ export async function callGeminiPipeline(options: GeminiPipelineOptions, isStrea
   );
 
   let allErrors: string[] = [];
+  const pipelineStartMs = Date.now();
+  const MAX_GEMINI_WALL_MS = 9000; // Leave generous Edge Function budget for Groq failover
   const startOffset = keys.length > 0 ? (roundRobinCounter++ % keys.length) : 0;
   const rotatedIndices = Array.from({ length: keys.length }, (_, i) => (startOffset + i) % keys.length);
   const healthyKeyIndices = rotatedIndices.filter(idx => !isGeminiKeyInCooldown(keys[idx]));
   const cooldownKeyIndices = rotatedIndices.filter(idx => isGeminiKeyInCooldown(keys[idx]));
-  const orderedKeyIndices = [...healthyKeyIndices, ...cooldownKeyIndices];
+  // Cap per-model attempts so one degraded model doesn't burn the entire wall budget
+  const orderedKeyIndices = [...healthyKeyIndices, ...cooldownKeyIndices].slice(0, Math.max(2, Math.min(keys.length, 4)));
 
   // 1. Try Google Gemini models in sequence, load-shifting across configured healthy keys first
   for (const currentModel of modelsToTry) {
+    if (Date.now() - pipelineStartMs >= MAX_GEMINI_WALL_MS) {
+      allErrors.push(`[gemini-budget] Reached ${MAX_GEMINI_WALL_MS}ms budget; failing over to Groq pool`);
+      break;
+    }
     const isFlashLite = currentModel.includes('flash-lite');
     for (const keyIdx of orderedKeyIndices) {
+      const remainingMs = MAX_GEMINI_WALL_MS - (Date.now() - pipelineStartMs);
+      if (remainingMs <= 800) break;
       const apiKey = keys[keyIdx];
       let timeoutId: number | undefined;
       try {
@@ -110,7 +119,7 @@ export async function callGeminiPipeline(options: GeminiPipelineOptions, isStrea
         const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + currentModel + ':' + endpoint + (isStream ? '&key=' : '?key=') + apiKey;
 
         const controller = new AbortController();
-        timeoutId = setTimeout(() => controller.abort(), 5000);
+        timeoutId = setTimeout(() => controller.abort(), Math.min(4000, remainingMs));
 
         const response = await fetch(url, {
           method: 'POST',
