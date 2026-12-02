@@ -180,7 +180,7 @@ const CollegeDriveDetails: React.FC = () => {
   const currentOrigin = typeof window !== "undefined" ? window.location.origin : "https://tryvoke.in";
   const interviewLink =
     (drive.interviewUrl ? drive.interviewUrl.replace(/^https?:\/\/[^/]+/, currentOrigin) : null) ||
-    `${currentOrigin}/adaptive-interview?role=${encodeURIComponent(drive.targetRole)}&driveId=${drive.id}`;
+    `${currentOrigin}/college/assessment/${drive.id}?role=${encodeURIComponent(drive.targetRole)}`;
 
   const customQuestions =
     drive.customQuestions && drive.customQuestions.length > 0

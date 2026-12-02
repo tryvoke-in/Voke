@@ -1,4 +1,5 @@
 import { callGeminiPipeline } from "../_shared/gemini-pipeline.ts";
+import { callGroqWithRotation } from "../_shared/groq-key-pool.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -139,35 +140,23 @@ Deno.serve(async (req: Request) => {
       aiContent = geminiRes.aiContent;
       success = true;
     } else {
-      console.warn("Gemini 3.1 Flash Lite failed on all keys. Falling back to Groq...");
-      const GROQ_API_KEY = Deno.env.get("GROQ_API_KEY");
-      if (GROQ_API_KEY) {
-        try {
-          const formattedMessages = [
+      console.warn("Gemini pipeline failed on all keys. Falling back to load-balanced Groq pool...");
+      try {
+        const groqRes = await callGroqWithRotation({
+          model: "llama-3.3-70b-versatile",
+          messages: [
             { role: "system", content: systemPrompt },
             ...messages
-          ];
-          const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${GROQ_API_KEY}`,
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              model: "llama-3.3-70b-versatile",
-              messages: formattedMessages,
-              temperature: 0.3,
-              response_format: { type: "json_object" },
-            }),
-          });
-          if (groqRes.ok) {
-            const groqData = await groqRes.json();
-            aiContent = groqData.choices?.[0]?.message?.content || "";
-            if (aiContent) success = true;
-          }
-        } catch (groqErr) {
-          console.error("Groq fallback failed:", groqErr);
+          ],
+          temperature: 0.3,
+          responseFormatJson: true,
+        });
+        if (groqRes.ok && groqRes.aiContent) {
+          aiContent = groqRes.aiContent;
+          success = true;
         }
+      } catch (groqErr) {
+        console.error("Groq pool fallback failed:", groqErr);
       }
     }
 

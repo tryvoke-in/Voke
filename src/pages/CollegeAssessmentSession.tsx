@@ -1,308 +1,298 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams, useParams } from "react-router-dom";
-import Editor from '@monaco-editor/react';
-import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
-import { 
-  Building2, GraduationCap, Clock, Send, Mic, MicOff, CheckCircle2, 
-  AlertCircle, Sparkles, ArrowRight, ShieldCheck, Trophy, Award, 
-  HelpCircle, ChevronRight, RotateCcw, Check, X, FileText, ArrowLeft,
-  Loader2, Play, Volume2, Video, VideoOff, Camera, Code2, Terminal,
-  User, Bot, Radio, RefreshCw, Layers, BookOpen
+import Editor from "@monaco-editor/react";
+import ReactMarkdown from "react-markdown";
+import { motion } from "motion/react";
+import {
+  Building2, Clock, Send, Mic, CheckCircle2, AlertCircle, Sparkles,
+  ArrowLeft, Loader2, Play, Volume2, Video, VideoOff, Camera, Code2,
+  Terminal, User, FileText, LogOut, ShieldCheck, ShieldAlert,
+  ChevronDown, ChevronUp, BookOpen
 } from "lucide-react";
 import { toast } from "sonner";
-import { motion, AnimatePresence } from "motion/react";
-import { 
-  collegeService, CollegeScheduledDrive, CollegeCustomQuestion, CandidateQuestionAnswer, ScheduledDriveCandidate, InterviewTranscriptEntry
-} from "@/services/collegeService";
-import { useVoiceChat } from "@/hooks/useVoiceChat";
-import { executeCode } from "@/utils/codeExecutor";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { AudioVisualizerSimple } from "@/components/AudioVisualizerSimple";
 import { FeedbackFormDialog } from "@/components/FeedbackFormDialog";
-import { useInterviewVision } from "@/hooks/useInterviewVision";
 import { VisionTelemetryHUD } from "@/components/vision/VisionTelemetryHUD";
 import { NonVerbalScorecard } from "@/components/vision/NonVerbalScorecard";
-import { FinalVisionReport } from "@/types/vision";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { useGroqVoice } from "@/hooks/useGroqVoice";
+import { useInterviewVision } from "@/hooks/useInterviewVision";
 import { useAntiCheat } from "@/hooks/useAntiCheat";
+import { useTokenCounter } from "@/contexts/TokenContext";
+import { StandardVoiceBrain } from "@/services/voice/StandardVoiceBrain";
+import { loadUserProfileContext } from "@/utils/profileContext";
+import { executeCode, SupportedLanguage } from "@/utils/codeExecutor";
+import {
+  collegeService,
+  CollegeScheduledDrive,
+  CollegeCustomQuestion,
+  CandidateQuestionAnswer,
+  ScheduledDriveCandidate,
+  InterviewTranscriptEntry
+} from "@/services/collegeService";
+import { LiveStatus } from "@/types/voice";
+import { FinalVisionReport } from "@/types/vision";
 
-const MANDATORY_INTRO_QUESTION: CollegeCustomQuestion = {
-  id: "mandatory-intro-q1",
-  question: "Please introduce yourself, your academic background, core technical skills, and key projects you have built.",
-  type: "behavioral",
-  difficulty: "Easy",
-  expectedAnswerOrKeyPoints: "Clear summary of name, degree/specialization, primary programming languages and frameworks, architectural overview of notable projects, problem solving approach, and career goals."
-};
+const DONT_KNOW_PATTERNS = [
+  "don't know", "dont know", "no idea", "not sure", "idk", "have no idea",
+  "skip", "pass", "cannot answer", "can't answer", "cant answer",
+  "no clue", "haven't studied", "haven't prepared", "don't remember",
+  "dont remember", "no answer", "leave this", "leave it"
+];
+
+const DEFAULT_AMBASSADOR_QUESTIONS = [
+  "First, what do you know about Tryvoke and what problem does it solve for students?",
+  "How will you promote Tryvoke across your campus to drive real student sign-ups and active interview practice?",
+  "Suppose a student asks you, 'How do I use Tryvoke and why should I try it?' — explain step-by-step how you would guide them.",
+  "If students say they are too busy with exams or assignments, how will you persuade them to take a 10-minute mock interview on Tryvoke?",
+  "How would you organize a 100+ student offline Tryvoke workshop or drive in your college, including faculty/HOD approvals and Instagram/WhatsApp outreach?",
+  "How will you balance your semester exams and classes with your weekly Campus Ambassador goals?"
+];
+
+function stripControlTags(text: string): string {
+  return (text || "")
+    .replace(/\[START_CODING\]/gi, "")
+    .replace(/\[END_CODING\]/gi, "")
+    .replace(/\[CODING_ROUND\]/gi, "")
+    .replace(/\[INTERVIEW_COMPLETE\]/gi, "")
+    .replace(/\[VERDICT:[^\]]*\]/gi, "")
+    .replace(/\[REASON:[^\]]*\]/gi, "")
+    .replace(/\[Coding (?:Challenge|Question)[^\]]*\]:?/gi, "")
+    .split("[DETAILED_FEEDBACK]")[0]
+    .trim();
+}
+
+function buildConversationAnswers(
+  logs: { role: string; text: string }[],
+  plannedQuestions: CollegeCustomQuestion[]
+): CandidateQuestionAnswer[] {
+  const pairs: { assistant: string; user: string }[] = [];
+  let pendingQ = "";
+
+  for (const entry of logs) {
+    const clean = stripControlTags(entry.text || "");
+    if (!clean) continue;
+    if (entry.role === "assistant") {
+      if (pendingQ && pairs.length === 0) {
+        pendingQ = clean;
+      } else {
+        pendingQ = pendingQ ? `${pendingQ}\n${clean}` : clean;
+      }
+    } else if (entry.role === "user") {
+      pairs.push({
+        assistant: pendingQ || "Interview Discussion",
+        user: clean,
+      });
+      pendingQ = "";
+    }
+  }
+
+  if (pairs.length === 0) {
+    return plannedQuestions.slice(0, 1).map((q, idx) => ({
+      questionId: q.id || `q-${idx}`,
+      question: q.question,
+      studentAnswer: "(No candidate response recorded)",
+      score: 0,
+      aiFeedback: "No spoken or written response was captured.",
+    }));
+  }
+
+  return pairs.map((p, idx) => ({
+    questionId: plannedQuestions[idx]?.id || `turn-${idx + 1}`,
+    question: p.assistant,
+    studentAnswer: p.user,
+    score: 0,
+    aiFeedback: "",
+  }));
+}
 
 export default function CollegeAssessmentSession() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const params = useParams();
-  
-  const driveId = params.driveId || searchParams.get("driveId") || "";
+
+  const driveId = params.driveId || searchParams.get("driveId") || searchParams.get("drive") || "";
   const roleParam = searchParams.get("role") || "";
+  const typeParam = searchParams.get("type") || "";
 
   const [loading, setLoading] = useState(true);
   const [drive, setDrive] = useState<CollegeScheduledDrive | null>(null);
+  const [currentUser, setCurrentUser] = useState<any>(null);
   const [studentEmail, setStudentEmail] = useState<string>("");
-  const [studentName, setStudentName] = useState<string>("");
-  
-  // Assessment Progression State
-  const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
-  const [currentAnswer, setCurrentAnswer] = useState("");
-  const [isSubmittingTurn, setIsSubmittingTurn] = useState(false);
-  const [turnAnswers, setTurnAnswers] = useState<CandidateQuestionAnswer[]>([]);
-  const questionShownAtRef = useRef<string>(new Date().toISOString());
-  const conversationLogRef = useRef<InterviewTranscriptEntry[]>([]);
-  const [activeFeedback, setActiveFeedback] = useState<{ score: number; feedback: string } | null>(null);
-  
-  // Pro Video & Audio Media State
+  const [studentName, setStudentName] = useState<string>("Candidate");
+  const [resumeContextText, setResumeContextText] = useState<string>("");
+  const [alreadyCompletedRecord, setAlreadyCompletedRecord] = useState<ScheduledDriveCandidate | null>(null);
+
+  // Voice Studio & Brain (Exact Pro conversational flow)
+  const standardBrainRef = useRef(new StandardVoiceBrain());
+  const { startTracking, stopTracking, resetCounter } = useTokenCounter();
+  const {
+    status,
+    connect,
+    disconnect,
+    isUserSpeaking,
+    isAiSpeaking,
+    volume,
+    logs,
+    sendHiddenContext,
+    sendMessage,
+    submitCurrentSpeech,
+    speakText
+  } = useGroqVoice({ brain: standardBrainRef.current });
+
+  const isConnected = status === LiveStatus.CONNECTED;
+
+  // Mode, Coding IDE, Typed Fallback & Transcript Drawer
+  const [interviewMode, setInterviewMode] = useState<"voice" | "coding">("voice");
+  const [isTranscriptOpen, setIsTranscriptOpen] = useState<boolean>(true);
+  const [typedReply, setTypedReply] = useState<string>("");
+  const [isSendingTyped, setIsSendingTyped] = useState<boolean>(false);
+  const [isAllQuestionsDone, setIsAllQuestionsDone] = useState<boolean>(false);
+  const [interviewerNote, setInterviewerNote] = useState<string | null>(null);
+  const [problemStatement, setProblemStatement] = useState<string>(
+    "Waiting for coding challenge prompt..."
+  );
+  const [code, setCode] = useState<string>("# Write your solution / implementation here\ndef solve():\n    pass");
+  const [codeLanguage, setCodeLanguage] = useState<SupportedLanguage>("python");
+  const [codeOutput, setCodeOutput] = useState<string>("");
+  const [isRunningCode, setIsRunningCode] = useState<boolean>(false);
+  const [isSubmittingCode, setIsSubmittingCode] = useState<boolean>(false);
+  const hasNotifiedCompletionRef = useRef(false);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // Track Detection (All College Tracks inside College Module)
+  const isAmbassadorRole =
+    (drive?.interviewType as string) === "campus_ambassador" ||
+    (drive?.targetRole || "").toLowerCase().includes("ambassador") ||
+    (drive?.title || "").toLowerCase().includes("ambassador") ||
+    typeParam.toLowerCase().includes("ambassador") ||
+    roleParam.toLowerCase().includes("ambassador");
+
+  const isRoleHiringDrive =
+    !isAmbassadorRole && (
+      (drive?.interviewType as string) === "role_hiring" ||
+      typeParam.toLowerCase() === "role_hiring"
+    );
+
+  const isOpenSequentialTrack = isAmbassadorRole || isRoleHiringDrive;
+
+  // Camera & Compressed MediaRecorder
   const videoRef = useRef<HTMLVideoElement>(null);
+  const miniVideoRef = useRef<HTMLVideoElement>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const videoRecorderRef = useRef<MediaRecorder | null>(null);
   const videoChunksRef = useRef<Blob[]>([]);
   const [isCameraOn, setIsCameraOn] = useState<boolean>(true);
   const [hasCameraPermission, setHasCameraPermission] = useState<boolean>(false);
-  const [isAiSpeaking, setIsAiSpeaking] = useState<boolean>(false);
+  const [isRecordingVideo, setIsRecordingVideo] = useState<boolean>(false);
 
-  // Completed / Results State (declared before hooks that read isCompleted / alreadyCompletedRecord)
+  // Finalization, Evaluation & Scorecard State
   const [isCompleted, setIsCompleted] = useState(false);
-  const [alreadyCompletedRecord, setAlreadyCompletedRecord] = useState<ScheduledDriveCandidate | null>(null);
-  const [finalScore, setFinalScore] = useState(0);
-  const [isPassed, setIsPassed] = useState(false);
-  const [sessionStartTime] = useState<number>(Date.now());
-  const [timeLeftSeconds, setTimeLeftSeconds] = useState(45 * 60);
   const [isEvaluatingFinal, setIsEvaluatingFinal] = useState(false);
+  const [evaluationStage, setEvaluationStage] = useState<string>("");
+  const [finalScore, setFinalScore] = useState(0);
+  const [finalFeedbackText, setFinalFeedbackText] = useState("");
+  const [finalMetrics, setFinalMetrics] = useState<{
+    technical_accuracy: number;
+    communication: number;
+    problem_solving: number;
+  } | null>(null);
+  const [evaluatedAnswers, setEvaluatedAnswers] = useState<CandidateQuestionAnswer[]>([]);
+  const [savedVisionReport, setSavedVisionReport] = useState<FinalVisionReport | null>(null);
   const [aiEvalError, setAiEvalError] = useState<string | null>(null);
+  const [timeLeftSeconds, setTimeLeftSeconds] = useState(45 * 60);
+  const [showMandatoryFeedback, setShowMandatoryFeedback] = useState(false);
+  const [hasCompletedFeedback, setHasCompletedFeedback] = useState(false);
 
-  // Vision & Non-Verbal Telemetry Engine
+  const sessionStartTimeRef = useRef<number>(Date.now());
+  const isEndingRef = useRef<boolean>(false);
+  const triggerEndRef = useRef<((force?: boolean) => void) | null>(null);
+
+  // Vision & Non-Verbal Telemetry Engine (Eye contact, reading detection, posture, composure)
+  const activeVisionVideoRef = interviewMode === "coding" ? miniVideoRef : videoRef;
   const {
     telemetry: visionTelemetry,
     alerts: visionAlerts,
     getFinalVisionReport
   } = useInterviewVision({
-    videoRef,
-    isActive: isCameraOn && !isCompleted && !loading && !alreadyCompletedRecord,
+    videoRef: activeVisionVideoRef,
+    isActive: isCameraOn && isConnected && !isCompleted && !loading && !alreadyCompletedRecord,
     config: {
       enableReadingDetection: true,
       enablePostureAlerts: true,
       targetFPS: 7
     }
   });
-  const [savedVisionReport, setSavedVisionReport] = useState<FinalVisionReport | null>(null);
 
-  // Browser Proctoring & Anti-Cheat Engine (Tab switch, window blur, DevTools, copy-paste)
+  // Browser Proctoring & Anti-Cheat Engine (Tab switch, window blur, DevTools, copy-paste, 3-strike terminate)
   const { violationCount: antiCheatViolations, AntiCheatOverlay } = useAntiCheat({
-    isActive: !isCompleted && !loading && !alreadyCompletedRecord,
+    isActive: isConnected && !isCompleted && !loading && !alreadyCompletedRecord,
     onTerminate: () => {
-      console.warn('[CollegeAssessment] Assessment terminated by AntiCheat (3 strikes exceeded)');
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-      toast.error('Assessment terminated due to repeated tab switching or window blur violations.');
-      void finishAssessment(turnAnswers);
-    }
-  });
-
-  const [isCodeEditorOpen, setIsCodeEditorOpen] = useState<boolean>(false);
-  const [codeSnippet, setCodeSnippet] = useState<string>("# Write your solution / implementation here\ndef solve():\n    pass");
-  const [codeLanguage, setCodeLanguage] = useState<"python" | "javascript" | "java" | "cpp">("python");
-  const [codeOutput, setCodeOutput] = useState<string>("");
-  const [isExecutingCode, setIsExecutingCode] = useState<boolean>(false);
-
-  // Mandatory Feedback state
-  const [showMandatoryFeedback, setShowMandatoryFeedback] = useState(false);
-  const [hasCompletedFeedback, setHasCompletedFeedback] = useState(false);
-
-  // Voice Chat Hook for microphone speech-to-text
-  const { isListening, startListening, stopListening, isSupported } = useVoiceChat({
-    onTranscript: (text) => {
-      setCurrentAnswer(prev => prev ? `${prev} ${text}` : text);
-    }
-  });
-
-  // Load drive and student context
-  useEffect(() => {
-    loadAssessmentData();
-  }, [driveId]);
-
-  // Setup live camera + compressed medium-quality recorder for Supabase Storage
-  useEffect(() => {
-    let activeStream: MediaStream | null = null;
-    const initCamera = async () => {
-      try {
-        let stream: MediaStream;
-        try {
-          stream = await navigator.mediaDevices.getUserMedia({
-            video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
-            audio: true
-          });
-        } catch {
-          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-        }
-        activeStream = stream;
-        mediaStreamRef.current = stream;
-        setHasCameraPermission(true);
-        setIsCameraOn(true);
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-        }
-
-        try {
-          const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
-            ? 'video/webm;codecs=vp9,opus'
-            : MediaRecorder.isTypeSupported('video/webm')
-              ? 'video/webm'
-              : 'video/mp4';
-          let recorder: MediaRecorder;
-          try {
-            recorder = new MediaRecorder(stream, {
-              mimeType,
-              videoBitsPerSecond: 380000,
-              audioBitsPerSecond: 48000
-            });
-          } catch {
-            recorder = new MediaRecorder(stream, { mimeType });
-          }
-          videoChunksRef.current = [];
-          recorder.ondataavailable = (e) => {
-            if (e.data && e.data.size > 0) videoChunksRef.current.push(e.data);
-          };
-          recorder.start(1000);
-          videoRecorderRef.current = recorder;
-        } catch (recErr) {
-          console.warn("Assessment video recorder note:", recErr);
-        }
-      } catch (e) {
-        console.warn("Camera permission denied or not available:", e);
-        setHasCameraPermission(false);
-      }
-    };
-
-    initCamera();
-
-    return () => {
-      if (videoRecorderRef.current && videoRecorderRef.current.state !== 'inactive') {
-        try { videoRecorderRef.current.stop(); } catch { }
-      }
-      if (activeStream) {
-        activeStream.getTracks().forEach(t => t.stop());
-      }
-      if (mediaStreamRef.current) {
-        mediaStreamRef.current.getTracks().forEach(t => t.stop());
-      }
-    };
-  }, []);
-
-  // Timer countdown
-  useEffect(() => {
-    if (isCompleted || !drive || alreadyCompletedRecord) return;
-    const timer = setInterval(() => {
-      setTimeLeftSeconds(prev => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          handleAutoFinishOnTimeout();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [isCompleted, drive]);
-
-  const loadAssessmentData = async () => {
-    try {
-      // 1. Get authenticated student profile
-      const { data: { session } } = await supabase.auth.getSession();
-      const email = session?.user?.email || "anurag.s25561@nst.rishihood.edu.in";
-      const name = session?.user?.user_metadata?.full_name || email.split("@")[0].replace(/[._]/g, " ");
-      setStudentEmail(email);
-      setStudentName(name);
-
-      // 2. Fetch target drive (check local, Supabase, and /api/college-drives)
-      let targetDrive: CollegeScheduledDrive | undefined;
-      if (driveId) {
-        targetDrive = collegeService.getDriveById(driveId) || await collegeService.getDriveByIdAsync(driveId);
-      }
-
-      if (!targetDrive) {
-        const drives = await collegeService.getCollegeDrivesAsync("college-nst");
-        targetDrive = drives.find(d => d.id === driveId) || drives[0];
-      }
-
-      if (targetDrive) {
-        setDrive(targetDrive);
-        setTimeLeftSeconds((targetDrive.durationMinutes || 45) * 60);
-
-        // Single-attempt enforcement: block retakes if this candidate already submitted
-        const completed = await collegeService.hasCandidateCompletedDriveAsync(targetDrive.id, email);
-        if (completed) {
-          setAlreadyCompletedRecord(completed);
-        }
-      } else {
-        toast.error("Assessment drive not found.");
-        navigate("/dashboard");
-      }
-    } catch (e) {
-      console.error("Failed to load drive:", e);
-      toast.error("Error loading assessment session.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Build the strict randomized question set for this candidate:
-  // QUESTION 1 IS ALWAYS: MANDATORY_INTRO_QUESTION
-  // Followed by randomized theoretical questions (e.g. 8) + coding challenge (e.g. 1)
-  const questions: CollegeCustomQuestion[] = (() => {
-    if (!drive) return [MANDATORY_INTRO_QUESTION];
-    const sampledCustom = collegeService.sampleQuestionsForCandidate(drive, studentEmail);
-    return [MANDATORY_INTRO_QUESTION, ...sampledCustom];
-  })();
-
-  const currentQ = questions[currentQuestionIndex] || questions[0];
-  const isCurrentCoding = currentQ?.type === "coding";
-
-  // Speak question aloud using Text-to-Speech whenever currentQuestionIndex changes
-  const speakCurrentQuestion = () => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    
-    window.speechSynthesis.cancel();
-    const prefix = currentQuestionIndex === 0 
-      ? "Welcome. " 
-      : isCurrentCoding 
-        ? `Question ${currentQuestionIndex + 1}, Coding Challenge. ` 
-        : `Question ${currentQuestionIndex + 1}, Theoretical Question. `;
-    const textToSpeak = `${prefix}${currentQ.question}`;
-    const utterance = new SpeechSynthesisUtterance(textToSpeak);
-    utterance.rate = 1.0;
-    utterance.pitch = 1.0;
-    
-    utterance.onstart = () => setIsAiSpeaking(true);
-    utterance.onend = () => setIsAiSpeaking(false);
-    utterance.onerror = () => setIsAiSpeaking(false);
-
-    window.speechSynthesis.speak(utterance);
-  };
-
-  useEffect(() => {
-    if (!loading && drive && !isCompleted && currentQ) {
-      questionShownAtRef.current = new Date().toISOString();
-      speakCurrentQuestion();
-      if (currentQ.type === "coding") {
-        setIsCodeEditorOpen(true);
-      } else {
-        setIsCodeEditorOpen(false);
-      }
-    }
-    return () => {
+      console.warn("[CollegeAssessment] Assessment terminated by AntiCheat (3 strikes exceeded)");
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
       }
-    };
-  }, [currentQuestionIndex, loading, drive?.id]);
+      toast.error("Assessment terminated due to repeated tab switching or window blur violations. Recording attempt...");
+      if (triggerEndRef.current) {
+        triggerEndRef.current(true);
+      } else {
+        disconnect();
+      }
+    }
+  });
+
+  // Auto-scroll live dialogue transcript
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [logs]);
+
+  // Keep camera stream bound cleanly whenever UI view mounts/toggles between standby, call, and coding IDE
+  useEffect(() => {
+    if (videoRef.current && mediaStreamRef.current) {
+      videoRef.current.srcObject = mediaStreamRef.current;
+    }
+    if (miniVideoRef.current && mediaStreamRef.current) {
+      miniVideoRef.current.srcObject = mediaStreamRef.current;
+    }
+  }, [hasCameraPermission, isCameraOn, interviewMode, status, loading, isCompleted, alreadyCompletedRecord]);
+
+  // Camera initialization + cleanup
+  const startCamera = async () => {
+    try {
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+          audio: true
+        });
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      }
+      mediaStreamRef.current = stream;
+      setHasCameraPermission(true);
+      setIsCameraOn(true);
+      if (videoRef.current) videoRef.current.srcObject = stream;
+      if (miniVideoRef.current) miniVideoRef.current.srcObject = stream;
+    } catch (err) {
+      console.warn("[CollegeAssessment] Camera/Mic permission denied or unavailable:", err);
+      setHasCameraPermission(false);
+    }
+  };
+
+  const stopCamera = () => {
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+    setHasCameraPermission(false);
+  };
 
   const toggleCamera = () => {
     if (mediaStreamRef.current) {
@@ -312,306 +302,725 @@ export default function CollegeAssessmentSession() {
         setIsCameraOn(videoTrack.enabled);
       }
     } else {
-      setIsCameraOn(!isCameraOn);
+      setIsCameraOn((prev) => !prev);
+    }
+  };
+
+  const startVideoRecording = () => {
+    if (!mediaStreamRef.current) return;
+    try {
+      const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus")
+        ? "video/webm;codecs=vp9,opus"
+        : MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")
+          ? "video/webm;codecs=vp8,opus"
+          : MediaRecorder.isTypeSupported("video/webm")
+            ? "video/webm"
+            : "video/mp4";
+
+      let recorder: MediaRecorder;
+      try {
+        recorder = new MediaRecorder(mediaStreamRef.current, {
+          mimeType,
+          videoBitsPerSecond: 380000,
+          audioBitsPerSecond: 48000,
+        });
+      } catch {
+        recorder = new MediaRecorder(mediaStreamRef.current, { mimeType });
+      }
+
+      videoChunksRef.current = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) videoChunksRef.current.push(e.data);
+      };
+      recorder.start(1000);
+      videoRecorderRef.current = recorder;
+      setIsRecordingVideo(true);
+    } catch (e) {
+      console.warn("[CollegeAssessment] Video recorder failed to start:", e);
+    }
+  };
+
+  const stopVideoRecordingAsync = (): Promise<Blob | null> => {
+    return new Promise((resolve) => {
+      const recorder = videoRecorderRef.current;
+      if (!recorder || recorder.state === "inactive") {
+        setIsRecordingVideo(false);
+        if (videoChunksRef.current.length > 0) {
+          resolve(new Blob(videoChunksRef.current, { type: recorder?.mimeType || "video/webm" }));
+        } else {
+          resolve(null);
+        }
+        return;
+      }
+
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        setIsRecordingVideo(false);
+        resolve(
+          videoChunksRef.current.length > 0
+            ? new Blob(videoChunksRef.current, { type: recorder.mimeType || "video/webm" })
+            : null
+        );
+      };
+      recorder.addEventListener("stop", finish, { once: true });
+      try { recorder.requestData(); } catch { }
+      try { recorder.stop(); } catch { finish(); }
+      setTimeout(finish, 1500);
+    });
+  };
+
+  const uploadCandidateVideoToSupabase = async (
+    videoBlob: Blob | null,
+    sessionId: string,
+    userId?: string | null,
+    fallbackFolder?: string
+  ): Promise<string | null> => {
+    if (!videoBlob || videoBlob.size === 0) return null;
+    try {
+      const folder = userId || fallbackFolder || "candidates";
+      const fileExt = videoBlob.type.includes("mp4") ? "mp4" : "webm";
+      const cleanMime = fileExt === "mp4" ? "video/mp4" : "video/webm";
+      const filePath = `${folder}/interview-${sessionId}.${fileExt}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from("video-interviews")
+        .upload(filePath, videoBlob, { contentType: cleanMime, upsert: true });
+
+      if (uploadError) {
+        console.warn("[CollegeAssessment] Video upload error:", uploadError);
+        return null;
+      }
+
+      const { data: urlData } = supabase.storage.from("video-interviews").getPublicUrl(filePath);
+      return urlData?.publicUrl || null;
+    } catch (err) {
+      console.warn("[CollegeAssessment] Video upload exception:", err);
+      return null;
+    }
+  };
+
+  // Initial load: auth user, profile context, drive data, single-attempt lock, camera
+  useEffect(() => {
+    void loadAssessmentData();
+    void startCamera();
+    return () => {
+      stopCamera();
+      disconnect();
+    };
+  }, [driveId]);
+
+  const loadAssessmentData = async () => {
+    try {
+      const { data: { user } } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
+      let resolvedUser = user;
+      if (!resolvedUser) {
+        const { data: { session } } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+        resolvedUser = session?.user || null;
+      }
+
+      if (!resolvedUser?.email) {
+        const intended = window.location.pathname + window.location.search;
+        navigate(`/auth?redirect=${encodeURIComponent(intended)}`);
+        return;
+      }
+
+      setCurrentUser(resolvedUser);
+      const email = resolvedUser.email.toLowerCase().trim();
+      setStudentEmail(email);
+
+      let displayName =
+        resolvedUser.user_metadata?.full_name ||
+        email.split("@")[0].replace(/[._]/g, " ");
+
+      try {
+        const profileCtx = await loadUserProfileContext();
+        if (profileCtx) {
+          if (profileCtx.fullName) displayName = profileCtx.fullName;
+          if (profileCtx.context) setResumeContextText(profileCtx.context);
+        }
+      } catch { }
+      setStudentName(displayName);
+
+      // Resolve drive strictly from Supabase first so cross-device shared links always work
+      let targetDrive: CollegeScheduledDrive | undefined;
+      if (driveId) {
+        targetDrive = (await collegeService.getDriveByIdAsync(driveId, true)) || collegeService.getDriveById(driveId);
+      }
+      if (!targetDrive) {
+        const colleges = await collegeService.getCollegesAsync().catch(() => []);
+        for (const col of colleges) {
+          const drives = await collegeService.getCollegeDrivesAsync(col.id).catch(() => []);
+          const found = drives.find((d) => d.id === driveId);
+          if (found) {
+            targetDrive = found;
+            break;
+          }
+        }
+      }
+
+      if (targetDrive) {
+        setDrive(targetDrive);
+        setTimeLeftSeconds((targetDrive.durationMinutes || 30) * 60);
+
+        const completed = await collegeService.hasCandidateCompletedDriveAsync(targetDrive.id, email);
+        if (completed) {
+          setAlreadyCompletedRecord(completed);
+        }
+      } else {
+        toast.error("Assessment drive not found.");
+        navigate("/dashboard");
+      }
+    } catch (e) {
+      console.error("[CollegeAssessment] Failed to load drive:", e);
+      toast.error("Error loading assessment session.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Start / stop video recorder + fullscreen when call connects
+  useEffect(() => {
+    if (isConnected) {
+      sessionStartTimeRef.current = Date.now();
+      startVideoRecording();
+      if (document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => { });
+      }
+    } else {
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => { });
+      }
+    }
+  }, [isConnected]);
+
+  // Timer countdown while connected
+  useEffect(() => {
+    if (!isConnected || isCompleted || !drive || alreadyCompletedRecord) return;
+    const timer = setInterval(() => {
+      setTimeLeftSeconds((prev) => {
+        if (prev <= 1) {
+          clearInterval(timer);
+          toast.warning("Assessment time expired. Finalizing submission...");
+          if (triggerEndRef.current) triggerEndRef.current(true);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isConnected, isCompleted, drive?.id, alreadyCompletedRecord]);
+
+  // Monitor AI messages for [START_CODING], [END_CODING], [DETAILED_FEEDBACK], and [INTERVIEW_COMPLETE]
+  useEffect(() => {
+    if (logs.length === 0) return;
+    const lastMsg = logs[logs.length - 1];
+    if (lastMsg.role !== "assistant") return;
+
+    const isCodingTrigger =
+      !isOpenSequentialTrack && (
+        lastMsg.text.includes("[START_CODING]") ||
+        lastMsg.text.includes("[Coding Challenge") ||
+        lastMsg.text.includes("[Coding Question")
+      );
+
+    if (isCodingTrigger && interviewMode !== "coding") {
+      setInterviewMode("coding");
+      const cleanProblem = stripControlTags(lastMsg.text);
+      setProblemStatement(cleanProblem || "Write and test your solution in the Code Workspace.");
+      toast.info("Coding phase unlocked! Explain your approach, write code, and submit for discussion.");
+    }
+
+    if (lastMsg.text.includes("[END_CODING]") && interviewMode !== "voice") {
+      setInterviewMode("voice");
+      toast.success("Coding phase completed. Returning to 1-on-1 voice dialogue.");
+    }
+
+    if (lastMsg.text.includes("[DETAILED_FEEDBACK]")) {
+      const parts = lastMsg.text.split("[DETAILED_FEEDBACK]");
+      if (parts[1]?.trim()) {
+        setInterviewerNote(parts[1].trim());
+      }
+    }
+
+    if (
+      lastMsg.text.includes("[INTERVIEW_COMPLETE]") ||
+      lastMsg.text.includes("[VERDICT:PASS]") ||
+      lastMsg.text.includes("[VERDICT:FAIL]")
+    ) {
+      setIsAllQuestionsDone(true);
+      if (!hasNotifiedCompletionRef.current) {
+        hasNotifiedCompletionRef.current = true;
+        toast.success(
+          "All interview topics covered! Click the red 'End Interview' button below to submit your assessment.",
+          { duration: 12000 }
+        );
+      }
+    }
+  }, [logs, interviewMode, isOpenSequentialTrack]);
+
+  // Enter key shortcut to submit spoken speech (identical to Pro Studio)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Enter" && !e.shiftKey && isConnected && interviewMode === "voice") {
+        const target = e.target as HTMLElement;
+        if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+        e.preventDefault();
+        submitCurrentSpeech();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isConnected, interviewMode, submitCurrentSpeech]);
+
+  const buildPlannedQuestions = (): CollegeCustomQuestion[] => {
+    if (!drive) return [];
+    if (isAmbassadorRole) {
+      const custom = (drive.customQuestions || []).filter(
+        (q) => q.type !== "coding" && q.question?.trim()
+      );
+      if (custom.length > 0) return custom;
+      return DEFAULT_AMBASSADOR_QUESTIONS.map((question, idx) => ({
+        id: `amb-default-${idx + 1}`,
+        question,
+        type: "behavioral",
+        difficulty: "Medium",
+      }));
+    }
+
+    if (isRoleHiringDrive) {
+      const roleLabel = drive.targetRole || roleParam || "this role";
+      const custom = (drive.customQuestions || []).filter((q) => q.question?.trim());
+      if (custom.length > 0) return custom;
+      return [
+        `First, introduce yourself briefly and tell me what draws you to the ${roleLabel} role at ${drive.collegeName}.`,
+        `Walk me through your core hands-on skills relevant to ${roleLabel} and how you apply them in real work.`,
+        `Tell me about a real project or task you owned from start to finish — what problem did you solve and how did you iterate after feedback?`,
+        `How do you document your decisions, collaborate with teammates, and stay consistent with weekly deadlines?`
+      ].map((question, idx) => ({
+        id: `role-default-${idx + 1}`,
+        question,
+        type: "behavioral",
+        difficulty: "Medium",
+      }));
+    }
+
+    const introQ: CollegeCustomQuestion = {
+      id: "mandatory-intro-q1",
+      question: "Please introduce yourself, your academic background, core technical skills, and key projects you have built.",
+      type: "behavioral",
+      difficulty: "Easy",
+    };
+    const sampled = collegeService.sampleQuestionsForCandidate(drive, studentEmail);
+    return [introQ, ...sampled];
+  };
+
+  const handleStartCollegeInterview = async () => {
+    if (!drive) return;
+    const completed = await collegeService.hasCandidateCompletedDriveAsync(drive.id, studentEmail);
+    if (completed) {
+      setAlreadyCompletedRecord(completed);
+      toast.error("You have already completed this assessment. Re-attempts are not allowed.");
+      return;
+    }
+
+    isEndingRef.current = false;
+    setIsAllQuestionsDone(false);
+    hasNotifiedCompletionRef.current = false;
+    resetCounter();
+    startTracking();
+
+    if (!hasCameraPermission) {
+      await startCamera();
+    }
+
+    const planned = buildPlannedQuestions();
+    const roleLabel = drive.targetRole || roleParam || "Placement Role";
+
+    if (isAmbassadorRole) {
+      const orderedQuestions = planned.map((q) => q.question.trim());
+      const greeting = `Hi ${studentName}, thanks for joining the Campus Ambassador interview for ${drive.collegeName}! I'm excited to chat with you today. To kick things off — ${orderedQuestions[0]}`;
+      const prompt = `You are a warm, sharp Campus Growth & Student Ambassador Lead conducting a realistic 1-on-1 voice interview (NOT a robotic Q&A survey) for ${studentName} at ${drive.collegeName}.
+[TARGET_QUESTIONS:${orderedQuestions.length}]
+
+ORDERED QUESTION PLAN (Follow STRICTLY in exact sequence #1 -> #2 -> #3..., Question #1 was just asked in the greeting):
+${orderedQuestions.map((q, i) => `${i + 1}. ${q}`).join("\n")}
+
+HOW TO INTERVIEW LIKE A REAL HUMAN (EXACT PRO CONVERSATIONAL STYLE):
+1. CONVERSATIONAL & REACTIVE: Always react naturally in a few words to what the candidate just shared (acknowledge specific details, show curiosity, never use robotic lines like "Thank you. Next question:").
+2. DEEP PROBING LIKE PRO: If their answer to the current question is vague, brief, OR brings up an idea worth elaborating, ask ONE crisp follow-up digging deeper into THAT SAME answer BEFORE advancing to the next numbered question.
+3. TRYVOKE / VOKE CHECK: Only if Question #1 asks about Voke/Tryvoke and they don't know it, explain casually in 1 natural sentence and continue naturally.
+4. STRICT WHITELIST & ORDER: Cover ONLY the exact ${orderedQuestions.length} numbered topics above in sequence. NEVER ask coding, DSA, or engineering questions.
+5. SPOKEN LENGTH: 1-3 natural short sentences (max ~45 words) ending with ONE clear question.
+6. COMPLETION: Only after ALL ${orderedQuestions.length} topics are covered, thank them warmly, tell them to click the red "End Interview" button on screen to submit, and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' at the very end.`;
+
+      await connect({ systemPrompt: prompt, initialGreeting: greeting });
+      return;
+    }
+
+    if (isRoleHiringDrive) {
+      const orderedQuestions = planned.map((q) => q.question.trim());
+      const greeting = `Hi ${studentName}, thanks for joining the ${roleLabel} interview for ${drive.collegeName}! I'm excited to chat with you today. To kick things off — ${orderedQuestions[0]}`;
+      const prompt = `You are a warm, sharp Lead Interviewer conducting a realistic 1-on-1 voice interview (NOT a robotic survey) for ${studentName} applying for ${roleLabel} at ${drive.collegeName}.
+[INTERVIEW_TRACK:ROLE_HIRING]
+[TARGET_ROLE:${roleLabel}]
+[TARGET_QUESTIONS:${orderedQuestions.length}]
+${drive.instructions ? `ROLE BRIEF & FOCUS: ${drive.instructions}\n` : ""}
+ORDERED QUESTION PLAN (Follow STRICTLY in exact sequence #1 -> #2 -> #3..., Question #1 was just asked in the greeting):
+${orderedQuestions.map((q, i) => `${i + 1}. ${q}`).join("\n")}
+
+HOW TO INTERVIEW LIKE A REAL HUMAN (EXACT PRO CONVERSATIONAL STYLE):
+1. CONVERSATIONAL & REACTIVE: React naturally in a few words to what the candidate actually shared before moving forward. Avoid robotic lines like "Thank you. Next question:".
+2. PROBE FOR REAL HANDS-ON DEPTH: If their answer is brief, buzzword-heavy, or mentions a concrete project/outcome worth exploring, ask ONE crisp follow-up digging deeper into THAT exact point BEFORE moving to the next numbered question.
+3. STRICT WHITELIST & ROLE FOCUS (NO CODE EDITOR): Stay strictly focused on ${roleLabel} and the configured questions above. NEVER trigger coding puzzles or Campus Ambassador promotion questions.
+4. SPOKEN LENGTH: 1-3 short natural sentences (max ~45 words) ending with ONE question.
+5. COMPLETION: Only after ALL ${orderedQuestions.length} topics are covered, thank them warmly, tell them to click the red "End Interview" button on screen to submit, and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]' at the very end.`;
+
+      await connect({ systemPrompt: prompt, initialGreeting: greeting });
+      return;
+    }
+
+    // College Technical & Placement Track (Full Conversational Pro Voice + Adaptive Follow-ups + Coding Studio)
+    const techPlanLines = planned.map((q) =>
+      q.type === "coding" ? `[CODING_ROUND] ${q.question.trim()}` : q.question.trim()
+    );
+    const greeting = `Welcome ${studentName} to your ${drive.collegeName} placement interview for ${roleLabel}! I'm glad you're here today. ${techPlanLines[0]}`;
+    const techPrompt = `You are an expert Senior Engineer at ${drive.collegeName} conducting a realistic 1-on-1 Pro voice placement interview for ${studentName} applying for ${roleLabel}.
+[INTERVIEW_TRACK:COLLEGE_TECHNICAL]
+[TARGET_ROLE:${roleLabel}]
+[TARGET_QUESTIONS:${techPlanLines.length}]
+${drive.instructions ? `DRIVE INSTRUCTIONS: ${drive.instructions}\n` : ""}
+${resumeContextText ? `CANDIDATE PROFILE/RESUME CONTEXT:\n${resumeContextText}\n` : ""}
+ORDERED QUESTION PLAN (Follow in sequence #1 -> #2 -> #3..., Question #1 was just asked in the greeting):
+${techPlanLines.map((q, i) => `${i + 1}. ${q}`).join("\n")}
+
+HOW TO INTERVIEW LIKE THE PRO MODULE:
+1. CONVERSATIONAL & REACTIVE: Always react naturally in 1 short sentence to what the candidate actually explained or built before asking your next question. Never use robotic lines like "Thank you. Next question:".
+2. DEEP FOLLOW-UP PROBING: If their explanation is brief, surface-level, OR mentions an interesting architectural choice, database, API, or project, ask ONE sharp follow-up digging deeper ("under the hood", trade-offs, edge cases) BEFORE advancing to the next numbered question.
+3. CODING QUESTIONS: Only when you reach a topic prefixed with [CODING_ROUND], output "[START_CODING]" and present the coding problem clearly so the Live Code Workspace opens automatically. Do NOT open coding early during theoretical topics.
+4. SPOKEN LENGTH: 1-3 concise natural sentences (under ~45 words) ending with ONE clear question.
+5. COMPLETION: After ALL ${techPlanLines.length} planned questions (and follow-ups/coding discussion) are covered, thank them warmly, instruct them to click the red "End Interview" button on screen to submit, and append '[INTERVIEW_COMPLETE] [VERDICT:PASS]' or '[INTERVIEW_COMPLETE] [VERDICT:FAIL]'.`;
+
+    await connect({ systemPrompt: techPrompt, initialGreeting: greeting });
+  };
+
+  const handleSendTypedReply = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const text = typedReply.trim();
+    if (!text || !isConnected || isSendingTyped) return;
+    setIsSendingTyped(true);
+    setTypedReply("");
+    try {
+      await sendMessage(text);
+    } finally {
+      setIsSendingTyped(false);
     }
   };
 
   const handleRunCode = async () => {
-    setIsExecutingCode(true);
+    setIsRunningCode(true);
+    setCodeOutput("Executing code...\n");
     try {
-      const res = await executeCode(codeSnippet, codeLanguage);
-      setCodeOutput(res.logs.join('\\n') || res.error || "Execution completed with 0 errors.");
-      toast.success("Code executed successfully!");
-    } catch (e: any) {
-      setCodeOutput(`Execution Error: ${e?.message || e}`);
+      const res = await executeCode(
+        code,
+        codeLanguage,
+        (log) => setCodeOutput((prev) => (prev === "Executing code...\n" ? log : prev + log)),
+        () => { },
+        ""
+      );
+      if (res?.error) {
+        setCodeOutput((prev) => `${prev}\nError: ${res.error}`.trim());
+      } else if (res?.logs?.length) {
+        setCodeOutput(res.logs.join("\n"));
+      }
+    } catch (err: any) {
+      setCodeOutput(`Execution Error: ${err?.message || err}`);
     } finally {
-      setIsExecutingCode(false);
+      setIsRunningCode(false);
     }
   };
 
-  // Record answer and advance to next question (NO AI call per question)
-  const handleSubmitAnswer = async () => {
-    let combinedResponse = currentAnswer.trim();
-    if (isCodeEditorOpen && codeSnippet.trim() && !codeSnippet.includes("# Write your solution here")) {
-      combinedResponse += `\n\n[Candidate Code Submission (${codeLanguage})]:\n${codeSnippet}`;
+  const handleSubmitCode = async () => {
+    if (!isConnected) return;
+    setIsSubmittingCode(true);
+    try {
+      const prompt = `USER SUBMITTED CODE (${codeLanguage}):\n\`\`\`${codeLanguage}\n${code}\n\`\`\`\n\nOUTPUT:\n${codeOutput || "(No console output)"}\n\nINSTRUCTION: React concisely and ask a sharp follow-up question about their time/space complexity, data structure choice, or edge cases.`;
+      await sendHiddenContext(prompt);
+      toast.success("Code submitted for interviewer review!");
+    } catch {
+      toast.error("Failed to submit code to interviewer.");
+    } finally {
+      setIsSubmittingCode(false);
     }
+  };
 
-    if (!combinedResponse || combinedResponse.length < 5) {
-      toast.error("Please speak or write your response before submitting.");
+  const handleEndAssessment = async (forceTerminate = false) => {
+    if (isEndingRef.current || isEvaluatingFinal) return;
+    if (!forceTerminate && logs.length === 0) {
+      toast.error("No conversation recorded yet.");
       return;
     }
 
-    if (isListening) {
-      stopListening();
-    }
-
-    setIsSubmittingTurn(true);
-
-    try {
-      // Store answer locally — NO AI call during interview
-      const turnResult: CandidateQuestionAnswer = {
-        questionId: currentQ.id,
-        question: currentQ.question,
-        studentAnswer: combinedResponse,
-        score: 0,      // Will be populated by batch AI eval at the end
-        aiFeedback: "" // Will be populated by batch AI eval at the end
-      };
-
-      const answeredAt = new Date().toISOString();
-      conversationLogRef.current = [
-        ...conversationLogRef.current,
-        {
-          id: `ai-${currentQuestionIndex}-${Date.now()}`,
-          role: "assistant",
-          text: `Q${currentQuestionIndex + 1}: ${currentQ.question}`,
-          timestamp: questionShownAtRef.current,
-        },
-        {
-          id: `user-${currentQuestionIndex}-${Date.now()}`,
-          role: "user",
-          text: combinedResponse,
-          timestamp: answeredAt,
-        },
-      ];
-
-      const updatedAnswers = [...turnAnswers, turnResult];
-      setTurnAnswers(updatedAnswers);
-
-      // Clear response input for next question
-      setCurrentAnswer("");
-      setCodeSnippet("# Write your solution / implementation here\ndef solve():\n    pass");
-      setCodeOutput("");
-
-      if (currentQuestionIndex + 1 < questions.length) {
-        // Advance to next question instantly without delay
-        setCurrentQuestionIndex(prev => prev + 1);
-        setIsSubmittingTurn(false);
-      } else {
-        // All questions answered — trigger batch AI evaluation
-        await finishAssessment(updatedAnswers);
-      }
-    } catch (e) {
-      console.error("Submission error:", e);
-      toast.error("Failed to record response. Please retry.");
-      setIsSubmittingTurn(false);
-    }
-  };
-
-  const finishAssessment = async (allAnswers: CandidateQuestionAnswer[]) => {
-    setIsSubmittingTurn(false);
+    isEndingRef.current = true;
+    stopTracking();
+    disconnect();
     setIsEvaluatingFinal(true);
     setAiEvalError(null);
+    setEvaluationStage("Stopping video stream & capturing non-verbal telemetry...");
+
+    const videoBlob = await stopVideoRecordingAsync();
+    const sessionId = crypto.randomUUID();
+
+    // Start bounded video upload (35s) in parallel with AI evaluation; backfill late uploads automatically
+    const rawVideoUploadPromise = uploadCandidateVideoToSupabase(
+      videoBlob,
+      sessionId,
+      currentUser?.id,
+      drive?.id || driveId || "candidates"
+    );
+    const videoUploadPromise = Promise.race([
+      rawVideoUploadPromise,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 35000))
+    ]);
 
     const visionReport = getFinalVisionReport();
-    if (visionReport) {
-      setSavedVisionReport(visionReport);
+    if (visionReport) setSavedVisionReport(visionReport);
+
+    const planned = buildPlannedQuestions();
+    const structuredAnswers = buildConversationAnswers(logs, planned);
+    const userResponses = logs
+      .filter((l) => l.role === "user")
+      .map((l) => stripControlTags(l.text || ""))
+      .filter(Boolean);
+
+    let dontKnowCount = 0;
+    let substantiveCount = 0;
+    for (const resp of userResponses) {
+      const lower = resp.toLowerCase();
+      const words = resp.split(/\s+/).filter(Boolean);
+      if (DONT_KNOW_PATTERNS.some((p) => lower.includes(p))) {
+        dontKnowCount++;
+      } else if (words.length > 4 && resp.length >= 15) {
+        substantiveCount++;
+      }
     }
 
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
+    const totalResponses = userResponses.length;
+    const isSevereFailure =
+      totalResponses === 0 ||
+      dontKnowCount >= Math.max(1, Math.ceil(totalResponses * 0.35)) ||
+      (substantiveCount === 0 && totalResponses > 0);
 
     const benchmark = drive?.passingScore || 75;
-    let finalAnswers = allAnswers;
-    let calculatedScore = 75; // Fallback
+    let calculatedScore =
+      totalResponses === 0
+        ? 0
+        : isSevereFailure
+          ? Math.min(28, Math.max(5, 15 - dontKnowCount * 3 + substantiveCount * 4))
+          : dontKnowCount > 0
+            ? Math.min(52, Math.max(25, 40 + substantiveCount * 4 - dontKnowCount * 12))
+            : Math.min(88, Math.max(58, 62 + substantiveCount * 4));
+
+    let evalFeedback = isSevereFailure
+      ? "The candidate did not provide sufficient substantive responses during the session."
+      : "Candidate participated across the assessment topics with structured responses.";
+    let evalMetrics = {
+      technical_accuracy: calculatedScore,
+      communication: isSevereFailure ? Math.min(35, calculatedScore + 5) : Math.min(92, calculatedScore + 5),
+      problem_solving: calculatedScore,
+    };
+    let finalAnswers: CandidateQuestionAnswer[] = structuredAnswers.map((a) => ({
+      ...a,
+      score: calculatedScore,
+      aiFeedback: "Evaluated from full conversational interview response.",
+    }));
+
+    setEvaluationStage("Running load-balanced AI verbal & competency evaluation...");
 
     try {
-      // Single batch AI call for all answers at end of exam through distributed load balancer
-      const { data: evalResult, error: evalError } = await supabase.functions.invoke(
-        "college-interview-evaluator",
-        {
-          body: {
-            answers: allAnswers.map(a => ({
-              questionId: a.questionId,
-              question: a.question,
-              studentAnswer: a.studentAnswer,
-            })),
-            visionTelemetry: visionReport,
-            driveInfo: {
-              targetRole: drive?.targetRole || "Software Engineer",
-              collegeName: drive?.collegeName || "Partner College",
-              passingScore: benchmark,
-              driveTitle: drive?.title,
-            },
-          },
-        }
-      );
+      const formattedMessages = logs.map((l) => ({
+        role: l.role,
+        content: stripControlTags(l.text || l.text)
+      }));
 
-      let finalEvalData = evalResult;
+      // Call distributed load-balanced College Evaluator (5-key Groq Redis pool + Gemini failover)
+      // AND evaluate-interview (multi-key Gemini + Groq pool) in parallel when responses exist
+      if (userResponses.length > 0) {
+        const [batchRes, proEvalRes] = await Promise.all([
+          supabase.functions
+            .invoke("college-interview-evaluator", {
+              body: {
+                answers: structuredAnswers.map((a) => ({
+                  questionId: a.questionId,
+                  question: a.question,
+                  studentAnswer: a.studentAnswer,
+                })),
+                visionTelemetry: visionReport,
+                driveInfo: {
+                  targetRole: drive?.targetRole || roleParam || "Candidate",
+                  collegeName: drive?.collegeName || "Partner College",
+                  passingScore: benchmark,
+                  driveTitle: drive?.title,
+                },
+              },
+            })
+            .catch(() => ({ data: null, error: true })),
+          supabase.functions
+            .invoke("evaluate-interview", {
+              body: {
+                messages: formattedMessages,
+                interview_type: `College Assessment - ${drive?.targetRole || roleParam || "Candidate"}`,
+                visionTelemetry: visionReport,
+              },
+            })
+            .catch(() => ({ data: null, error: true })),
+        ]);
 
-      // Fallback to active evaluate-interview Edge Function if college-interview-evaluator is unavailable
-      if (evalError || !evalResult || evalResult?.overallScore === undefined) {
-        console.warn("college-interview-evaluator returned error/404, calling evaluate-interview pipeline...", evalError);
-        try {
-          const formattedMessages = allAnswers.flatMap(a => [
-            { role: 'assistant', content: a.question },
-            { role: 'user', content: a.studentAnswer || '(No response recorded)' }
-          ]);
-          const { data: altEval, error: altErr } = await supabase.functions.invoke("evaluate-interview", {
-            body: {
-              messages: formattedMessages,
-              interview_type: `College Assessment - ${drive?.targetRole || "Software Engineer"}`,
-              visionTelemetry: visionReport
-            }
-          });
-          if (!altErr && altEval && typeof altEval.score === "number") {
-            finalEvalData = {
-              overallScore: altEval.score,
-              perAnswerScores: allAnswers.map(a => ({
-                questionId: a.questionId,
-                score: altEval.score,
-                aiFeedback: altEval.feedback || "Evaluated by AI placement engine."
-              }))
+        const batchData = !batchRes.error ? batchRes.data : null;
+        const proData = !proEvalRes.error ? proEvalRes.data : null;
+
+        if (batchData && typeof batchData.overallScore === "number") {
+          calculatedScore = Math.round(batchData.overallScore);
+          evalFeedback = String(batchData.overallFeedback || evalFeedback);
+          if (batchData.metrics) {
+            evalMetrics = {
+              technical_accuracy: Number(batchData.metrics.technical_accuracy ?? calculatedScore),
+              communication: Number(batchData.metrics.communication ?? calculatedScore),
+              problem_solving: Number(batchData.metrics.problem_solving ?? calculatedScore),
             };
           }
-        } catch (altEx) {
-          console.warn("evaluate-interview fallback also failed:", altEx);
-        }
-      }
-
-      if (finalEvalData && finalEvalData?.overallScore !== undefined) {
-        calculatedScore = Math.min(100, Math.max(0, Math.round(finalEvalData.overallScore)));
-
-        // Merge AI per-answer scores back into answers
-        const scoreMap = new Map<string, { score: number; aiFeedback: string }>();
-        if (Array.isArray(finalEvalData.perAnswerScores)) {
-          for (const ps of finalEvalData.perAnswerScores) {
-            scoreMap.set(String(ps.questionId), {
-              score: Math.min(100, Math.max(0, Number(ps.score) || calculatedScore)),
-              aiFeedback: String(ps.aiFeedback || ""),
+          if (Array.isArray(batchData.perAnswerScores)) {
+            const scoreMap = new Map<string, { score: number; aiFeedback: string }>();
+            for (const ps of batchData.perAnswerScores) {
+              scoreMap.set(String(ps.questionId), {
+                score: Math.min(100, Math.max(0, Number(ps.score) || calculatedScore)),
+                aiFeedback: String(ps.aiFeedback || ""),
+              });
+            }
+            finalAnswers = structuredAnswers.map((a) => {
+              const matched = scoreMap.get(a.questionId);
+              return matched
+                ? { ...a, score: matched.score, aiFeedback: matched.aiFeedback }
+                : { ...a, score: calculatedScore, aiFeedback: "Scored based on overall performance." };
             });
           }
         }
 
-        finalAnswers = allAnswers.map(a => {
-          const matched = scoreMap.get(a.questionId);
-          return matched
-            ? { ...a, score: matched.score, aiFeedback: matched.aiFeedback }
-            : { ...a, score: calculatedScore, aiFeedback: "Scored based on overall performance." };
-        });
-      } else {
-        // Heuristic fallback if AI eval fails or times out
-        console.warn("AI batch eval fallback, using heuristic scores:", evalError);
-        finalAnswers = allAnswers.map(a => {
-          const wordCount = (a.studentAnswer || "").split(/\s+/).filter(Boolean).length;
-          const score = wordCount >= 60 ? 85 : wordCount >= 40 ? 78 : wordCount >= 20 ? 70 : wordCount >= 10 ? 62 : 45;
-          return { ...a, score, aiFeedback: "Score estimated from response depth." };
-        });
-        calculatedScore = Math.round(
-          finalAnswers.reduce((sum, a) => sum + a.score, 0) / finalAnswers.length
-        );
-        setAiEvalError("AI evaluation delayed — preliminary placement scores applied.");
+        if (proData && typeof proData.score === "number") {
+          // Blend or use 6Q conversational rubric when available
+          const proScore = Math.round(proData.score);
+          calculatedScore = batchData && typeof batchData.overallScore === "number"
+            ? Math.round((calculatedScore + proScore) / 2)
+            : proScore;
+          if (proData.feedback && (!batchData?.overallFeedback || proData.feedback.length > batchData.overallFeedback.length)) {
+            evalFeedback = proData.feedback;
+          }
+          if (proData.metrics) {
+            evalMetrics = {
+              technical_accuracy: Number(proData.metrics.technical_accuracy ?? evalMetrics.technical_accuracy),
+              communication: Number(proData.metrics.communication ?? evalMetrics.communication),
+              problem_solving: Number(proData.metrics.problem_solving ?? evalMetrics.problem_solving),
+            };
+          }
+        }
+
+        if (!batchData && !proData) {
+          setAiEvalError("AI evaluation delayed — preliminary competency scores applied.");
+        }
       }
-    } catch (err: any) {
-      console.error("Batch AI evaluation error:", err);
-      finalAnswers = allAnswers.map(a => {
-        const wordCount = (a.studentAnswer || "").split(/\s+/).filter(Boolean).length;
-        const score = wordCount >= 60 ? 85 : wordCount >= 40 ? 78 : wordCount >= 20 ? 70 : wordCount >= 10 ? 62 : 45;
-        return { ...a, score, aiFeedback: "Score estimated from response depth." };
-      });
-      calculatedScore = Math.round(
-        finalAnswers.reduce((sum, a) => sum + a.score, 0) / finalAnswers.length
-      );
-      setAiEvalError("AI evaluation encountered an error — preliminary placement scores applied.");
-    } finally {
-      setIsEvaluatingFinal(false);
+    } catch (evalErr) {
+      console.warn("[CollegeAssessment] Remote evaluation note:", evalErr);
+      setAiEvalError("AI evaluation delayed — preliminary competency scores applied.");
     }
 
-    setTurnAnswers(finalAnswers);
-
+    // Strict integrity & non-attempt score enforcement (exact Pro rule)
+    if (isSevereFailure) {
+      calculatedScore = Math.min(calculatedScore, 28);
+    } else if (dontKnowCount > 0) {
+      calculatedScore = Math.min(calculatedScore, 55);
+    }
     if (antiCheatViolations >= 3) {
       calculatedScore = Math.min(20, calculatedScore);
     } else if (antiCheatViolations > 0) {
-      calculatedScore = Math.max(10, calculatedScore - (antiCheatViolations * 10));
+      calculatedScore = Math.max(10, calculatedScore - antiCheatViolations * 12);
     }
+
+    calculatedScore = Math.min(100, Math.max(0, Math.round(calculatedScore)));
+    const passed = !isSevereFailure && dontKnowCount === 0 && antiCheatViolations < 3 && calculatedScore >= benchmark;
 
     setFinalScore(calculatedScore);
-    const passed = antiCheatViolations < 3 && calculatedScore >= benchmark;
-    setIsPassed(passed);
+    setFinalFeedbackText(evalFeedback);
+    setFinalMetrics(evalMetrics);
+    setEvaluatedAnswers(finalAnswers);
 
-    // Stop compressed medium-quality recorder & upload to Supabase Storage (bounded 20s timeout)
-    let uploadedVideoUrl: string | undefined;
-    try {
-      const videoBlob = await new Promise<Blob | null>((resolve) => {
-        const recorder = videoRecorderRef.current;
-        if (!recorder || recorder.state === 'inactive') {
-          if (videoChunksRef.current.length > 0) {
-            resolve(new Blob(videoChunksRef.current, { type: recorder?.mimeType || 'video/webm' }));
-          } else {
-            resolve(null);
-          }
-          return;
-        }
-        let done = false;
-        const finish = () => {
-          if (done) return;
-          done = true;
-          resolve(videoChunksRef.current.length > 0
-            ? new Blob(videoChunksRef.current, { type: recorder.mimeType || 'video/webm' })
-            : null);
-        };
-        recorder.addEventListener('stop', finish, { once: true });
-        try { recorder.requestData(); } catch { }
-        try { recorder.stop(); } catch { finish(); }
-        setTimeout(finish, 1500);
-      });
+    setEvaluationStage("Uploading recorded video & saving transcript to Placement Portal...");
+    const uploadedVideoUrl = await videoUploadPromise;
 
-      if (videoBlob && videoBlob.size > 0) {
-        const { data: { session } } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
-        const folder = session?.user?.id || drive?.id || driveId || 'candidates';
-        const fileExt = videoBlob.type.includes('mp4') ? 'mp4' : 'webm';
-        const cleanMime = fileExt === 'mp4' ? 'video/mp4' : 'video/webm';
-        const filePath = `${folder}/assessment-${drive?.id || driveId || 'drive'}-${Date.now()}.${fileExt}`;
-        const uploadPromise = supabase.storage
-          .from('video-interviews')
-          .upload(filePath, videoBlob, { contentType: cleanMime, upsert: true });
-        const uploadRes = await Promise.race([
-          uploadPromise,
-          new Promise<{ error: Error }>((resolve) => setTimeout(() => resolve({ error: new Error('Upload timeout') }), 20000))
-        ]);
-        if (!uploadRes?.error) {
-          const { data: urlData } = supabase.storage.from('video-interviews').getPublicUrl(filePath);
-          uploadedVideoUrl = urlData?.publicUrl;
-        }
-      }
-    } catch (vidErr) {
-      console.warn("Assessment video upload skipped:", vidErr);
-    }
+    const serializedTranscript: InterviewTranscriptEntry[] = logs.map((log, idx) => ({
+      id: log.id || `college-turn-${idx}`,
+      role: (log.role === "user" ? "user" : "assistant") as "user" | "assistant",
+      text: String(log.text || ""),
+      timestamp: log.timestamp instanceof Date
+        ? log.timestamp.toISOString()
+        : (log.timestamp ? String(log.timestamp) : new Date().toISOString()),
+    }));
 
-    // Await durable college portal persistence BEFORE completing & opening feedback dialog
+    const durationMins = Math.max(1, Math.round((Date.now() - sessionStartTimeRef.current) / 60000));
     const effectiveDriveId = drive?.id || driveId;
+
     if (effectiveDriveId) {
-      await collegeService.recordStudentDriveResultAsync({
+      const resultPayload = {
         driveId: effectiveDriveId,
         driveSnapshot: drive || undefined,
         studentEmail,
         studentName,
         score: calculatedScore,
         isPassed: passed,
-        selectionVerdict: passed ? "SELECTED" : "NOT_SELECTED",
-        durationMinutes: Math.max(1, Math.round((Date.now() - sessionStartTime) / 60000)),
-        feedback: passed
-          ? `Candidate achieved ${calculatedScore}%, demonstrating strong technical fundamentals across responses.`
-          : `Candidate achieved ${calculatedScore}%. Further structured practice on key concepts and algorithms is recommended.`,
+        selectionVerdict: (passed ? "SELECTED" : "NOT_SELECTED") as "SELECTED" | "NOT_SELECTED",
+        durationMinutes: durationMins,
+        feedback: evalFeedback,
         answers: finalAnswers,
-        transcript: conversationLogRef.current.length > 0 ? conversationLogRef.current : undefined,
+        transcript: serializedTranscript,
         detailedScores: {
-          confidence: visionReport ? visionReport.overallNonVerbalScore : undefined,
-          communication: calculatedScore,
+          confidence: visionReport?.overallNonVerbalScore,
+          communication: evalMetrics.communication,
+          problemSolving: evalMetrics.problem_solving,
         },
         visionReport: visionReport || undefined,
         antiCheatViolations,
-        videoUrl: uploadedVideoUrl
-      });
+        videoUrl: uploadedVideoUrl || undefined,
+      };
+
+      const syncRes = await collegeService.recordStudentDriveResultAsync(resultPayload);
+      if (!syncRes.synced) {
+        toast.warning("Saved locally — retrying sync with Placement Portal...");
+      }
+
+      // Backfill video URL cleanly if upload finishes after the 35s window
+      if (!uploadedVideoUrl && videoBlob && videoBlob.size > 0) {
+        rawVideoUploadPromise
+          .then((lateUrl) => {
+            if (lateUrl) {
+              void collegeService.recordStudentDriveResultAsync({
+                ...resultPayload,
+                videoUrl: lateUrl,
+              });
+            }
+          })
+          .catch(() => { });
+      }
     }
 
+    stopCamera();
+    setIsEvaluatingFinal(false);
     setIsCompleted(true);
     setShowMandatoryFeedback(true);
+    toast.success("Interview completed! Please fill out the quick feedback form to finalize.");
   };
 
-  const handleAutoFinishOnTimeout = () => {
-    toast.warning("Assessment time expired. Finalizing submission...");
-    void finishAssessment(turnAnswers);
+  triggerEndRef.current = (force = false) => {
+    void handleEndAssessment(force);
   };
 
   const formatTimer = (seconds: number) => {
@@ -623,8 +1032,10 @@ export default function CollegeAssessmentSession() {
   if (loading) {
     return (
       <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4 text-foreground">
-        <Loader2 className="w-8 h-8 animate-spin text-blue-400 mb-3" />
-        <p className="text-sm text-gray-300 font-medium">Initializing Pro Voice & Video AI Assessment Studio...</p>
+        <Loader2 className="w-8 h-8 animate-spin text-primary mb-3" />
+        <p className="text-sm text-muted-foreground font-medium">
+          Initializing College Voice, Vision & Proctoring Studio...
+        </p>
       </div>
     );
   }
@@ -643,12 +1054,13 @@ export default function CollegeAssessmentSession() {
               </Badge>
               <h2 className="text-2xl font-bold text-foreground">Assessment Already Submitted</h2>
               <p className="text-sm text-muted-foreground leading-relaxed">
-                You have already completed <span className="font-semibold text-foreground">{drive?.title || "this assessment"}</span>
+                You have already completed{" "}
+                <span className="font-semibold text-foreground">{drive?.title || "this assessment"}</span>
                 {alreadyCompletedRecord.studentEmail ? ` (${alreadyCompletedRecord.studentEmail})` : ""}.
                 Re-attempts from the same assessment link are not allowed.
               </p>
             </div>
-            {typeof alreadyCompletedRecord.score === "number" && (
+            {!isOpenSequentialTrack && typeof alreadyCompletedRecord.score === "number" && (
               <div className="bg-muted/50 border border-border rounded-2xl p-4 flex items-center justify-around text-sm">
                 <div>
                   <div className="text-xs text-muted-foreground">Recorded Score</div>
@@ -671,43 +1083,58 @@ export default function CollegeAssessmentSession() {
     );
   }
 
-  const progressPercent = Math.round(((currentQuestionIndex) / questions.length) * 100);
-
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col font-sans selection:bg-blue-500/30">
-      {/* Top Pro Header Bar */}
-      <header className="bg-background/80 dark:bg-gray-950/80 backdrop-blur-md border-b border-border px-4 sm:px-6 py-3 sticky top-0 z-50 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-blue-600/20 border border-blue-500/30 flex items-center justify-center text-blue-400">
+    <div className="min-h-screen bg-background text-foreground flex flex-col font-sans selection:bg-primary/20">
+      {/* Top Studio Header */}
+      <header className="sticky top-0 z-50 bg-background/85 backdrop-blur-xl border-b border-border/80 px-4 sm:px-6 py-3 flex items-center justify-between">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-primary/15 border border-primary/30 flex items-center justify-center text-primary shrink-0">
             <Building2 className="w-5 h-5" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-sm sm:text-base font-bold text-white tracking-tight">
-                {drive?.collegeName || "Newton School of Technology"}
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-sm sm:text-base font-bold text-foreground tracking-tight truncate">
+                {drive?.collegeName || "Campus Assessment"}
               </h1>
-              <Badge className="bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-[10px] uppercase font-mono tracking-wider border-0 shadow-xs">
-                Pro AI Interview
+              <Badge className="bg-gradient-to-r from-[#0F6B38] to-emerald-600 text-white text-[10px] uppercase font-mono tracking-wider border-0">
+                College Voice Studio
               </Badge>
             </div>
-            <p className="text-[11px] text-gray-400 truncate max-w-xs sm:max-w-md">
-              {drive?.title} • <span className="text-blue-300 font-medium">Target: {drive?.targetRole}</span>
+            <p className="text-[11px] text-muted-foreground truncate max-w-xs sm:max-w-md">
+              {drive?.title || "Placement Interview"} •{" "}
+              <span className="text-primary font-medium">{drive?.targetRole || roleParam}</span>
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-4">
-          {/* Passing score badge */}
-          <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Benchmark: {drive?.passingScore || 75}%</span>
-          </div>
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          {!isOpenSequentialTrack && (
+            <div className="hidden md:flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-semibold">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Benchmark: {drive?.passingScore || 75}%</span>
+            </div>
+          )}
 
-          {/* Countdown Clock */}
-          <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-muted/40 dark:bg-muted/30 border border-border text-xs font-mono font-bold text-blue-300">
-            <Clock className="w-3.5 h-3.5" />
+          {isConnected && (
+            <div
+              className={`hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-semibold ${
+                antiCheatViolations > 0
+                  ? "bg-rose-500/15 border-rose-500/40 text-rose-500"
+                  : "bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
+              }`}
+              title="Proctoring & Anti-Cheat Monitor"
+            >
+              <ShieldAlert className="w-3.5 h-3.5" />
+              <span>Proctor Alerts: {antiCheatViolations}/3</span>
+            </div>
+          )}
+
+          <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-muted/60 border border-border text-xs font-mono font-bold text-foreground">
+            <Clock className="w-3.5 h-3.5 text-primary" />
             <span>{formatTimer(timeLeftSeconds)}</span>
           </div>
+
+          <ThemeToggle />
 
           <Button
             size="sm"
@@ -719,450 +1146,119 @@ export default function CollegeAssessmentSession() {
               }
               navigate("/dashboard");
             }}
-            className="text-xs text-gray-400 hover:text-white hover:bg-muted/40 dark:bg-muted/30 h-8 px-2.5"
+            className="text-xs text-muted-foreground hover:text-foreground h-8 px-2.5"
           >
             Exit
           </Button>
         </div>
       </header>
 
-      {/* Main Studio Arena */}
-      <main className="flex-1 container mx-auto px-3 sm:px-6 py-4 max-w-7xl flex flex-col justify-center">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 flex flex-col">
         {isEvaluatingFinal ? (
-          <div className="flex flex-col items-center justify-center min-h-[60vh] space-y-6 text-center">
-            <div className="w-20 h-20 rounded-3xl bg-blue-600/20 border border-blue-500/30 flex items-center justify-center">
-              <Loader2 className="w-10 h-10 text-blue-400 animate-spin" />
+          <div className="flex-1 flex flex-col items-center justify-center min-h-[60vh] space-y-6 text-center">
+            <div className="w-20 h-20 rounded-3xl bg-primary/15 border border-primary/30 flex items-center justify-center">
+              <Loader2 className="w-10 h-10 text-primary animate-spin" />
             </div>
             <div className="space-y-2">
-              <h2 className="text-xl font-bold text-white">Generating Your Placement Scorecard</h2>
-              <p className="text-sm text-gray-400 max-w-sm mx-auto">
-                Our AI is analyzing all {turnAnswers.length} of your responses against the {drive?.targetRole} institutional benchmark.
-                This takes just a few seconds.
+              <h2 className="text-xl font-bold text-foreground">Analyzing & Saving Your Interview</h2>
+              <p className="text-sm text-muted-foreground max-w-md mx-auto">
+                {evaluationStage || "Evaluating conversation transcript, non-verbal eye contact & uploading video..."}
               </p>
             </div>
-            <div className="flex items-center gap-2 text-xs text-blue-300 font-mono animate-pulse">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Distributed AI evaluation in progress...</span>
-            </div>
           </div>
-        ) : !isCompleted ? (
-          <div className="space-y-4">
-            {/* Progress status */}
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span className="font-semibold text-blue-300 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-                Question {currentQuestionIndex + 1} of {questions.length} 
-                {currentQuestionIndex === 0 && (
-                  <Badge className="ml-1.5 bg-blue-500/20 text-blue-300 border-blue-500/30 text-[9px]">
-                    Mandatory Introduction
-                  </Badge>
-                )}
-              </span>
-              <span className="font-mono text-muted-foreground">{progressPercent}% Completed</span>
-            </div>
-            <Progress value={progressPercent} className="h-1.5 bg-muted/40 dark:bg-muted/30" />
-
-            {/* Video & AI Avatar Pro Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Tile 1: AI Interviewer Interactive Avatar */}
-              <div className="relative rounded-2xl overflow-hidden bg-gradient-to-b from-[#131325] to-card dark:to-gray-950 border border-blue-500/20 p-5 flex flex-col items-center justify-center min-h-[220px] sm:min-h-[260px] text-center shadow-xl">
-                <div className="absolute top-3 left-3 flex items-center gap-2">
-                  <Badge className="bg-background/80 dark:bg-black/50 backdrop-blur-md border-border text-white text-[10px] flex items-center gap-1.5">
-                    <Bot className="w-3 h-3 text-blue-400" /> AI Interviewer
-                  </Badge>
-                  {isAiSpeaking && (
-                    <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-500/30 text-[10px] animate-pulse">
-                      Speaking...
-                    </Badge>
-                  )}
-                </div>
-
-                <div className="relative my-3">
-                  {/* Glowing speech pulse rings */}
-                  {isAiSpeaking && (
-                    <motion.div 
-                      animate={{ scale: [1, 1.35, 1], opacity: [0.6, 0, 0.6] }}
-                      transition={{ duration: 1.5, repeat: Infinity, ease: "easeInOut" }}
-                      className="absolute inset-0 rounded-full bg-blue-500/30 blur-lg will-change-transform"
-                    />
-                  )}
-                  <div className={`w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-gradient-to-br from-blue-600 via-indigo-600 to-blue-800 p-1 shadow-lg shadow-blue-600/30 transition-transform ${isAiSpeaking ? "scale-105" : ""}`}>
-                    <div className="w-full h-full rounded-full bg-card dark:bg-gray-950 flex items-center justify-center">
-                      <Bot className={`w-10 h-10 sm:w-12 sm:h-12 ${isAiSpeaking ? "text-blue-300 animate-bounce" : "text-blue-400"}`} />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <h3 className="text-sm font-bold text-foreground">Voke AI Evaluator</h3>
-                  <p className="text-[11px] text-muted-foreground">Institutional Placement Assessor</p>
-                </div>
-
-                <div className="mt-3 flex items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={speakCurrentQuestion}
-                    className="border-border hover:bg-muted/50 text-blue-300 text-xs h-7 px-2.5 rounded-full"
-                  >
-                    <Volume2 className="w-3 h-3 mr-1" /> Replay Voice
-                  </Button>
-                </div>
-              </div>
-
-              {/* Tile 2: Student Live Camera Feed */}
-              <div className="relative rounded-2xl overflow-hidden bg-black/80 border border-border flex flex-col items-center justify-center min-h-[220px] sm:min-h-[260px] shadow-xl">
-                <div className="absolute top-3 left-3 z-10 flex items-center gap-2">
-                  <Badge className="bg-black/60 backdrop-blur-md border-border text-white text-[10px] flex items-center gap-1.5">
-                    <User className="w-3 h-3 text-emerald-400" /> {studentName}
-                  </Badge>
-                  {isListening && (
-                    <Badge className="bg-rose-500/20 text-rose-300 border-rose-500/30 text-[10px] animate-pulse flex items-center gap-1">
-                      <Radio className="w-2.5 h-2.5 text-rose-400" /> Mic Live
-                    </Badge>
-                  )}
-                </div>
-
-                {/* Live Video Element */}
-                <video
-                  ref={videoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  className={`w-full h-full object-cover absolute inset-0 ${!isCameraOn ? "hidden" : ""}`}
-                />
-
-                {isCameraOn && (
-                  <VisionTelemetryHUD telemetry={visionTelemetry} alerts={visionAlerts} variant="minimal" />
-                )}
-
-                {!isCameraOn && (
-                  <div className="flex flex-col items-center justify-center text-gray-500 space-y-2">
-                    <div className="w-16 h-16 rounded-full bg-muted/40 dark:bg-muted/30 flex items-center justify-center text-muted-foreground">
-                      <VideoOff className="w-7 h-7" />
-                    </div>
-                    <p className="text-xs">Camera Feed Paused</p>
-                  </div>
-                )}
-
-                {/* Media Controls Bar */}
-                <div className="absolute bottom-3 right-3 z-10 flex items-center gap-2 bg-black/70 backdrop-blur-md p-1 rounded-full border border-border">
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    onClick={toggleCamera}
-                    className={`w-8 h-8 rounded-full ${isCameraOn ? "text-emerald-400 hover:bg-emerald-500/20" : "text-rose-400 hover:bg-rose-500/20"}`}
-                    title={isCameraOn ? "Turn Camera Off" : "Turn Camera On"}
-                  >
-                    {isCameraOn ? <Camera className="w-4 h-4" /> : <VideoOff className="w-4 h-4" />}
-                  </Button>
-
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    onClick={isListening ? stopListening : startListening}
-                    className={`w-8 h-8 rounded-full ${isListening ? "bg-rose-500 text-white animate-pulse" : "text-gray-300 hover:bg-muted/50"}`}
-                    title={isListening ? "Stop Speaking" : "Start Speaking (Mic)"}
-                  >
-                    {isListening ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
-                  </Button>
-
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    onClick={() => setIsCodeEditorOpen(!isCodeEditorOpen)}
-                    className={`w-8 h-8 rounded-full ${isCodeEditorOpen ? "bg-blue-600 text-foreground" : "text-gray-300 hover:bg-muted/50"}`}
-                    title="Toggle Live Code Editor Studio"
-                  >
-                    <Code2 className="w-4 h-4" />
-                  </Button>
-                </div>
-              </div>
-            </div>
-
-            {/* Current Active Question Card */}
-            <Card className="bg-[#0e0e1a] border-blue-500/30 text-white shadow-2xl">
-              <CardHeader className="p-4 sm:p-5 pb-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                  <div className="flex items-center gap-2">
-                    <Badge className="bg-blue-600 text-white font-mono text-[10px] px-2 py-0.5">
-                      Question {currentQuestionIndex + 1}
-                    </Badge>
-                    <Badge className={`text-[10px] px-2 py-0.5 font-semibold uppercase flex items-center gap-1 ${
-                      isCurrentCoding
-                        ? "bg-indigo-500/20 text-indigo-300 border-indigo-500/40"
-                        : "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
-                    }`}>
-                      {isCurrentCoding ? <Code2 className="w-3 h-3 mr-0.5" /> : <BookOpen className="w-3 h-3 mr-0.5" />}
-                      {isCurrentCoding ? "Coding Challenge" : "Theoretical Question"}
-                    </Badge>
-                    <Badge className="bg-muted/50 text-gray-300 text-[10px] uppercase font-mono">
-                      {currentQ.difficulty || "Medium"}
-                    </Badge>
-                  </div>
-
-                  <span className="text-[11px] text-blue-300/80 font-mono">
-                    Institutional Strict Round
-                  </span>
-                </div>
-
-                <CardTitle className="text-base sm:text-lg font-bold text-white leading-snug">
-                  {currentQ.question}
-                </CardTitle>
-                <CardDescription className="text-xs text-gray-400 pt-0.5">
-                  {isCurrentCoding 
-                    ? "Write and execute your implementation in the Live Workspace below, or speak to explain your approach and algorithmic complexity."
-                    : "Speak clearly into your microphone or type your response below. The AI evaluates conceptual depth and architectural understanding."
-                  }
-                </CardDescription>
-              </CardHeader>
-
-              <CardContent className="p-4 sm:p-5 pt-0 space-y-4">
-                {/* Optional Split Coding Studio */}
-                {isCodeEditorOpen && (
-                  <div className="rounded-xl overflow-hidden border border-blue-500/30 bg-black/60 p-3 space-y-2">
-                    <div className="flex items-center justify-between border-b border-border pb-2">
-                      <div className="flex items-center gap-2 text-xs text-blue-300 font-semibold">
-                        <Terminal className="w-4 h-4 text-blue-400" />
-                        <span>Live Code Workspace</span>
-                      </div>
-                      
-                      <div className="flex items-center gap-2">
-                        <select
-                          value={codeLanguage}
-                          onChange={e => setCodeLanguage(e.target.value as any)}
-                          className="bg-black/60 border border-border text-xs text-white rounded px-2 py-1 focus:outline-none"
-                        >
-                          <option value="python">Python 3</option>
-                          <option value="javascript">JavaScript</option>
-                          <option value="java">Java</option>
-                          <option value="cpp">C++</option>
-                        </select>
-                        <Button
-                          size="sm"
-                          onClick={handleRunCode}
-                          disabled={isExecutingCode}
-                          className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs h-7 px-2.5"
-                        >
-                          {isExecutingCode ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3 mr-1" />}
-                          Run Code
-                        </Button>
-                      </div>
-                    </div>
-
-                    <div className="h-[250px] sm:h-[300px] border border-border/50 rounded overflow-hidden">
-                      <Editor
-                        height="100%"
-                        language={codeLanguage}
-                        theme="vs-dark"
-                        value={codeSnippet}
-                        onChange={(val) => setCodeSnippet(val || "")}
-                        options={{
-                          minimap: { enabled: false },
-                          fontSize: 13,
-                          padding: { top: 10 },
-                          scrollBeyondLastLine: false,
-                        }}
-                      />
-                    </div>
-
-                    {codeOutput && (
-                      <div className="p-2 rounded bg-black/80 border border-border font-mono text-[11px] text-foreground/80">
-                        <span className="text-gray-500 block text-[10px] uppercase">Output:</span>
-                        <pre className="whitespace-pre-wrap">{codeOutput}</pre>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Candidate Speech / Text Response Field */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-semibold text-gray-300 flex items-center gap-2">
-                      <span>Your Response</span>
-                      {isListening && (
-                        <span className="text-rose-400 text-[11px] flex items-center gap-1 font-normal animate-pulse">
-                          <span className="w-2 h-2 rounded-full bg-rose-500"></span> Transcribing voice in real-time...
-                        </span>
-                      )}
-                    </label>
-                    <span className="text-[11px] text-gray-400 font-mono">
-                      {currentAnswer.trim().split(/\s+/).filter(Boolean).length} words
-                    </span>
-                  </div>
-
-                  <div className="relative">
-                    <Textarea
-                      value={currentAnswer}
-                      onChange={e => setCurrentAnswer(e.target.value)}
-                      placeholder="Speak using the microphone above or type your technical answer, approach, and code explanation here..."
-                      className="bg-background/80 dark:bg-black/50 border-white/15 text-white text-xs sm:text-sm min-h-[100px] sm:min-h-[120px] rounded-xl focus:border-blue-400 resize-y p-3.5 leading-relaxed"
-                    />
-
-                    {/* Quick Speak Toggle Button inside box */}
-                    <Button
-                      type="button"
-                      size="sm"
-                      onClick={isListening ? stopListening : startListening}
-                      className={`absolute bottom-3 right-3 text-xs h-7 px-2.5 rounded-lg ${
-                        isListening 
-                          ? "bg-rose-600 hover:bg-rose-500 text-white animate-pulse" 
-                          : "bg-blue-600/80 hover:bg-blue-500 text-foreground"
-                      }`}
-                    >
-                      {isListening ? (
-                        <>
-                          <Mic className="w-3 h-3 mr-1" /> Stop Mic
-                        </>
-                      ) : (
-                        <>
-                          <Mic className="w-3 h-3 mr-1" /> Speak Answer
-                        </>
-                      )}
-                    </Button>
-                  </div>
-                </div>
-
-                {/* Submit Action */}
-                <div className="flex items-center justify-between pt-2 border-t border-border/50">
-                  <div className="text-[11px] text-gray-400 hidden sm:block">
-                    {currentQuestionIndex + 1 < questions.length ? "Next question will load immediately upon evaluation." : "Final question of placement round."}
-                  </div>
-
-                  <Button
-                    onClick={handleSubmitAnswer}
-                    disabled={isSubmittingTurn}
-                    className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-semibold text-xs h-9 px-6 rounded-xl shadow-lg shadow-blue-600/30 ml-auto"
-                  >
-                    {isSubmittingTurn ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
-                        Evaluating Response...
-                      </>
-                    ) : (
-                      <>
-                        {currentQuestionIndex + 1 < questions.length ? "Submit & Next Question" : "Complete Assessment"}
-                        <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
-                      </>
-                    )}
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-        ) : null}
-        {isCompleted && !isEvaluatingFinal ? (
-          /* Neutral Candidate Score & Evaluation Report Screen (Selection verdict reserved for Admin Portal) */
+        ) : isCompleted ? (
           <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
+            initial={{ opacity: 0, scale: 0.96 }}
             animate={{ opacity: 1, scale: 1 }}
-            className="max-w-3xl mx-auto space-y-6 py-6"
+            className="max-w-3xl w-full mx-auto space-y-6 py-6"
           >
-            <div className="p-8 rounded-3xl text-center space-y-4 shadow-2xl border bg-gradient-to-b from-blue-950/40 via-[#0a1018] to-[#070a0f] border-blue-500/40 shadow-blue-900/20">
+            <div className="p-8 rounded-3xl text-center space-y-4 shadow-2xl border bg-card border-primary/30">
               <div className="flex justify-center">
-                <div className="w-20 h-20 rounded-3xl bg-blue-500/20 border border-blue-500/40 flex items-center justify-center text-blue-400 shadow-xl shadow-blue-500/20">
+                <div className="w-20 h-20 rounded-3xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-500">
                   <CheckCircle2 className="w-10 h-10" />
                 </div>
               </div>
 
-              <div className="space-y-1">
-                <Badge className="text-xs px-3 py-1 font-bold uppercase tracking-widest bg-blue-500/20 text-blue-300 border-blue-500/40">
+              <div className="space-y-1.5">
+                <Badge className="text-xs px-3 py-1 font-bold uppercase tracking-widest bg-primary/15 text-primary border-primary/30">
                   Assessment Submitted
                 </Badge>
-                
-                <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight pt-1">
-                  Interview Completed — Score: {finalScore}%
+                <h2 className="text-2xl sm:text-3xl font-extrabold text-foreground pt-1">
+                  {isOpenSequentialTrack
+                    ? "Thank You — Interview Submitted!"
+                    : `Interview Completed — Score: ${finalScore}%`}
                 </h2>
-
-                <p className="text-xs sm:text-sm text-gray-300 max-w-lg mx-auto leading-relaxed">
-                  You achieved an overall score of <span className="font-bold text-white">{finalScore}%</span> on this assessment for{" "}
-                  <span className="font-semibold text-white">{drive?.collegeName || "the Placement Cell"}</span>.
-                  Your full evaluation &amp; non-verbal scorecard has been recorded below.
+                <p className="text-xs sm:text-sm text-muted-foreground max-w-lg mx-auto leading-relaxed">
+                  {isOpenSequentialTrack
+                    ? `Your full conversation, recorded video, and non-verbal analytics have been synced to ${drive?.collegeName || "the Recruitment Portal"} for review.`
+                    : `Your overall score (${finalScore}%), full transcript, video recording, and non-verbal scorecard have been saved to ${drive?.collegeName || "the Placement Portal"}.`}
                 </p>
               </div>
 
-              {/* Score breakdown metrics */}
-              <div className="grid grid-cols-3 gap-3 max-w-md mx-auto pt-2">
-                <div className="p-3.5 rounded-2xl bg-muted/40 dark:bg-muted/30 border border-border/50 space-y-0.5">
-                  <div className="text-[10px] text-gray-400 uppercase font-semibold">Your Score</div>
-                  <div className="text-2xl font-extrabold font-mono text-blue-400">
-                    {finalScore}%
+              {!isOpenSequentialTrack && finalMetrics && (
+                <div className="grid grid-cols-3 gap-3 max-w-md mx-auto pt-2">
+                  <div className="p-3.5 rounded-2xl bg-muted/50 border border-border space-y-0.5">
+                    <div className="text-[10px] text-muted-foreground uppercase font-semibold">Overall</div>
+                    <div className="text-2xl font-extrabold font-mono text-primary">{finalScore}%</div>
+                  </div>
+                  <div className="p-3.5 rounded-2xl bg-muted/50 border border-border space-y-0.5">
+                    <div className="text-[10px] text-muted-foreground uppercase font-semibold">Communication</div>
+                    <div className="text-2xl font-extrabold font-mono text-foreground">
+                      {finalMetrics.communication}%
+                    </div>
+                  </div>
+                  <div className="p-3.5 rounded-2xl bg-muted/50 border border-border space-y-0.5">
+                    <div className="text-[10px] text-muted-foreground uppercase font-semibold">Problem Solving</div>
+                    <div className="text-2xl font-extrabold font-mono text-foreground">
+                      {finalMetrics.problem_solving}%
+                    </div>
                   </div>
                 </div>
-
-                <div className="p-3.5 rounded-2xl bg-muted/40 dark:bg-muted/30 border border-border/50 space-y-0.5">
-                  <div className="text-[10px] text-gray-400 uppercase font-semibold">Questions</div>
-                  <div className="text-2xl font-extrabold font-mono text-foreground">
-                    {turnAnswers.length}
-                  </div>
-                </div>
-
-                <div className="p-3.5 rounded-2xl bg-muted/40 dark:bg-muted/30 border border-border/50 space-y-0.5">
-                  <div className="text-[10px] text-gray-400 uppercase font-semibold">Status</div>
-                  <div className="text-xs font-bold uppercase mt-2 text-emerald-400">
-                    Recorded
-                  </div>
-                </div>
-              </div>
+              )}
             </div>
 
-            {/* AI Eval Warning Banner if applicable */}
             {aiEvalError && (
-              <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-amber-950/40 border border-amber-500/40 text-amber-300 text-xs">
-                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+              <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-300 text-xs">
+                <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>{aiEvalError}</span>
               </div>
             )}
 
-            {/* Non-Verbal & Executive Presence Scorecard */}
-            {savedVisionReport && (
-              <NonVerbalScorecard report={savedVisionReport} />
+            {savedVisionReport && <NonVerbalScorecard report={savedVisionReport} />}
+
+            {!isOpenSequentialTrack && (
+              <Card className="bg-card border-border shadow-xl">
+                <CardHeader className="p-5 pb-3 border-b border-border">
+                  <CardTitle className="text-sm font-bold flex items-center gap-2">
+                    <FileText className="w-4 h-4 text-primary" />
+                    Conversation & Competency Review ({evaluatedAnswers.length} Exchanges)
+                  </CardTitle>
+                  <CardDescription className="text-xs text-muted-foreground">
+                    {finalFeedbackText}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="p-5 space-y-3">
+                  {evaluatedAnswers.map((item, idx) => (
+                    <div key={idx} className="p-4 rounded-xl bg-muted/30 border border-border/70 space-y-2 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-primary">Turn {idx + 1}: {item.question}</span>
+                        <Badge variant="outline" className="text-[10px] font-mono">
+                          {item.score}%
+                        </Badge>
+                      </div>
+                      <p className="text-muted-foreground italic">{item.studentAnswer}</p>
+                      {item.aiFeedback && (
+                        <p className="text-foreground/90 bg-primary/5 p-2 rounded-lg border border-primary/15">
+                          {item.aiFeedback}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
             )}
 
-            {/* Answer-by-Answer AI Breakdown */}
-            <Card className="bg-[#0f0f1c] border-border text-white shadow-xl">
-              <CardHeader className="p-5 pb-3 border-b border-border">
-                <CardTitle className="text-sm font-bold flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-blue-400" />
-                  Institutional Round Performance Review ({turnAnswers.length} Questions)
-                </CardTitle>
-                <CardDescription className="text-xs text-muted-foreground">
-                  Detailed question evaluation including introduction and technical responses.
-                </CardDescription>
-              </CardHeader>
-
-              <CardContent className="p-5 space-y-4">
-                {turnAnswers.map((item, idx) => (
-                  <div key={idx} className="p-4 rounded-xl bg-muted/30 dark:bg-black/40 border border-border/50 space-y-2 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-blue-300">
-                        Q{idx + 1}: {item.question}
-                      </span>
-                      <Badge className={`text-[10px] font-mono font-bold ${
-                        item.score >= (drive?.passingScore || 75)
-                          ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/30" 
-                          : "bg-rose-500/20 text-rose-300 border-rose-500/30"
-                      }`}>
-                        Score: {item.score}%
-                      </Badge>
-                    </div>
-
-                    <div className="bg-muted/40 dark:bg-muted/30 p-2.5 rounded-lg border border-border/50 text-foreground/80">
-                      <strong className="text-gray-400 block text-[10px] uppercase mb-0.5">Your Response:</strong>
-                      <p className="italic text-gray-300 line-clamp-3">{item.studentAnswer}</p>
-                    </div>
-
-                    <div className="p-2.5 rounded-lg bg-blue-950/30 border border-blue-500/20 text-blue-200">
-                      <strong className="text-blue-400 block text-[10px] uppercase mb-0.5">AI Feedback:</strong>
-                      <p>{item.aiFeedback}</p>
-                    </div>
-                  </div>
-                ))}
-              </CardContent>
-            </Card>
-
-            {/* Action buttons */}
-            <div className="flex items-center justify-center gap-3 pt-2">
+            <div className="flex justify-center pt-2">
               <Button
                 onClick={() => {
                   if (showMandatoryFeedback && !hasCompletedFeedback) {
@@ -1171,16 +1267,500 @@ export default function CollegeAssessmentSession() {
                   }
                   navigate("/dashboard");
                 }}
-                className="bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs h-9 px-6 shadow-lg shadow-blue-600/30"
+                className="font-semibold text-xs h-10 px-6 rounded-xl"
               >
-                <ArrowLeft className="w-4 h-4 mr-1.5" /> Back to Dashboard
+                <ArrowLeft className="w-4 h-4 mr-1.5" /> Return to Dashboard
               </Button>
             </div>
           </motion.div>
-        ) : null}
+        ) : interviewMode === "voice" ? (
+          /* --- 1-ON-1 CONVERSATIONAL PRO VOICE & VISION STUDIO --- */
+          <div className="flex-1 flex flex-col gap-4">
+            {/* Track Badges */}
+            <div className="flex items-center justify-between flex-wrap gap-2 px-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                {isAmbassadorRole ? (
+                  <Badge className="bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30 text-xs px-2.5 py-1">
+                    Campus Ambassador Track (Conversational Voice • Non-Technical)
+                  </Badge>
+                ) : isRoleHiringDrive ? (
+                  <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 text-xs px-2.5 py-1">
+                    {drive?.targetRole || roleParam} • Role Hiring Conversational Track
+                  </Badge>
+                ) : (
+                  <Badge className="bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30 text-xs px-2.5 py-1">
+                    Technical Placement Track • Conversational + Live Code + Eye Tracking
+                  </Badge>
+                )}
+              </div>
+              <Badge variant="outline" className="text-[11px] font-mono">
+                Video + Eye/Posture + Anti-Cheat Active
+              </Badge>
+            </div>
+
+            {/* 1-on-1 Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 flex-1 min-h-[340px] items-stretch">
+              {/* Tile 1: AI Interviewer */}
+              <div className="relative bg-card/90 border border-border/80 rounded-3xl overflow-hidden shadow-xl flex flex-col items-center justify-center min-h-[320px] p-6">
+                <div className="absolute top-4 left-4 z-20 flex items-center gap-2 bg-background/90 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-border/80 text-xs font-bold text-foreground">
+                  <div className="w-2 h-2 rounded-full bg-[#0F6B38] animate-pulse" />
+                  <span>
+                    {isAmbassadorRole
+                      ? "Campus Ambassador Lead"
+                      : isRoleHiringDrive
+                        ? `${drive?.targetRole || roleParam} Hiring Lead`
+                        : "AI Placement Interviewer"}
+                  </span>
+                </div>
+
+                {status === LiveStatus.CONNECTING && (
+                  <div className="absolute inset-0 flex items-center justify-center z-30 bg-background/80 backdrop-blur-sm">
+                    <div className="flex flex-col items-center gap-3">
+                      <div className="w-9 h-9 border-4 border-[#0F6B38] border-t-transparent rounded-full animate-spin" />
+                      <span className="text-xs font-bold text-foreground">Connecting AI interviewer...</span>
+                    </div>
+                  </div>
+                )}
+
+                <AudioVisualizerSimple
+                  isUserSpeaking={isUserSpeaking}
+                  isAiSpeaking={isAiSpeaking}
+                  volume={volume}
+                  size="lg"
+                />
+
+                <div className="mt-4 flex items-center justify-center gap-2 flex-wrap">
+                  <div className="text-xs font-bold px-3.5 py-1 rounded-full border bg-muted/50 border-border flex items-center gap-2">
+                    <div
+                      className={`w-2 h-2 rounded-full ${
+                        isAiSpeaking
+                          ? "bg-blue-500 animate-ping"
+                          : isUserSpeaking
+                            ? "bg-rose-500 animate-ping"
+                            : "bg-emerald-500"
+                      }`}
+                    />
+                    <span>
+                      {isAiSpeaking
+                        ? "Interviewer Speaking..."
+                        : isUserSpeaking
+                          ? "Listening to you..."
+                          : isConnected
+                            ? "Ready & Listening"
+                            : "Standby • Click Start Below"}
+                    </span>
+                  </div>
+
+                  {logs.some((l) => l.role === "assistant") && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        const lastAi = [...logs].reverse().find((l) => l.role === "assistant");
+                        if (lastAi) void speakText(lastAi.text);
+                      }}
+                      className="text-[11px] h-7 px-3 rounded-full"
+                    >
+                      <Volume2 className="w-3 h-3 mr-1" /> Replay Voice
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              {/* Tile 2: Candidate Live Camera + Full VisionTelemetryHUD (Eye contact, Reading/Gaze, Posture) */}
+              <div className="relative bg-card/90 border border-border/80 rounded-3xl overflow-hidden shadow-xl flex flex-col items-center justify-center min-h-[320px]">
+                <div className="absolute top-4 left-4 z-20 flex items-center gap-2 bg-background/90 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-border/80 text-xs font-bold text-foreground">
+                  <User className="w-3.5 h-3.5 text-primary" />
+                  <span>{studentName}</span>
+                </div>
+
+                {isConnected && isRecordingVideo && (
+                  <div className="absolute top-4 right-4 z-20 flex items-center gap-1.5 bg-red-600 text-white px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shadow-md animate-pulse">
+                    REC
+                  </div>
+                )}
+
+                {hasCameraPermission && isCameraOn ? (
+                  <>
+                    <video
+                      ref={videoRef}
+                      autoPlay
+                      playsInline
+                      muted
+                      className="w-full h-full object-cover min-h-[320px] rounded-3xl transform -scale-x-100"
+                    />
+                    <VisionTelemetryHUD telemetry={visionTelemetry} alerts={visionAlerts} />
+                  </>
+                ) : (
+                  <div className="flex flex-col items-center justify-center gap-3 p-8 text-center min-h-[320px]">
+                    <div className="w-16 h-16 rounded-2xl bg-muted border border-border flex items-center justify-center text-muted-foreground">
+                      <VideoOff className="w-7 h-7" />
+                    </div>
+                    <p className="text-xs sm:text-sm font-semibold text-muted-foreground">
+                      Camera feed is disabled
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={startCamera}
+                      className="text-xs rounded-xl gap-2 font-semibold"
+                    >
+                      <Camera className="w-3.5 h-3.5 text-primary" /> Enable Camera
+                    </Button>
+                  </div>
+                )}
+
+                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-background/90 backdrop-blur-md p-1.5 px-3 rounded-full border border-border/80 shadow-md">
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    onClick={toggleCamera}
+                    className="h-7 w-7 rounded-full"
+                    title={isCameraOn ? "Turn Camera Off" : "Turn Camera On"}
+                  >
+                    {isCameraOn ? (
+                      <Video className="w-4 h-4 text-emerald-500" />
+                    ) : (
+                      <VideoOff className="w-4 h-4 text-red-500" />
+                    )}
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            {/* Sticky Interactive Dock */}
+            <div className={isConnected ? "sticky bottom-3 z-30 flex flex-col items-center gap-2 my-1" : "flex items-center justify-center my-1 z-20"}>
+              {!isConnected ? (
+                <Button
+                  onClick={handleStartCollegeInterview}
+                  disabled={status === LiveStatus.CONNECTING || loading}
+                  size="lg"
+                  className="h-14 px-8 rounded-2xl bg-[#0F6B38] hover:bg-[#0B572D] text-white font-bold text-sm shadow-xl shadow-[#0F6B38]/30 transition-all hover:scale-105 active:scale-95 flex items-center gap-2.5 cursor-pointer"
+                >
+                  <Mic className="w-5 h-5 text-white" />
+                  <span>Start College Interview</span>
+                </Button>
+              ) : (
+                <>
+                  {isAllQuestionsDone && (
+                    <div className="px-4 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 backdrop-blur-xl text-emerald-700 dark:text-emerald-300 text-xs font-bold shadow-lg">
+                      All interview questions covered! Click the red End Interview button below to submit.
+                    </div>
+                  )}
+
+                  <div className="p-2 px-3 sm:px-4 rounded-2xl bg-card/95 backdrop-blur-2xl border border-border/80 shadow-2xl flex items-center gap-2 sm:gap-3 flex-wrap justify-center">
+                    <Button
+                      onClick={submitCurrentSpeech}
+                      variant="outline"
+                      size="sm"
+                      className="h-10 rounded-xl bg-[#0F6B38]/10 hover:bg-[#0F6B38]/20 text-[#0F6B38] dark:text-emerald-400 border-[#0F6B38]/30 font-semibold text-xs gap-1.5"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Send Speech (Enter ↵)</span>
+                    </Button>
+
+                    <Button
+                      onClick={toggleCamera}
+                      variant="outline"
+                      size="sm"
+                      className="h-10 rounded-xl text-xs font-semibold gap-1.5"
+                    >
+                      {isCameraOn ? (
+                        <Video className="w-3.5 h-3.5 text-emerald-500" />
+                      ) : (
+                        <VideoOff className="w-3.5 h-3.5 text-red-500" />
+                      )}
+                      <span className="hidden sm:inline">{isCameraOn ? "Camera On" : "Camera Off"}</span>
+                    </Button>
+
+                    {!isOpenSequentialTrack && (
+                      <Button
+                        onClick={() => {
+                          setInterviewMode("coding");
+                          if (problemStatement.includes("Waiting for coding")) {
+                            const lastAi = [...logs].reverse().find((l) => l.role === "assistant");
+                            if (lastAi) {
+                              const cleaned = stripControlTags(lastAi.text);
+                              if (cleaned) setProblemStatement(cleaned);
+                            }
+                          }
+                        }}
+                        variant="outline"
+                        size="sm"
+                        className="h-10 rounded-xl text-xs font-semibold gap-1.5"
+                      >
+                        <Code2 className="w-3.5 h-3.5 text-primary" />
+                        <span>Code Editor</span>
+                      </Button>
+                    )}
+
+                    <Button
+                      data-testid="dock-end-interview-btn"
+                      onClick={() => handleEndAssessment(false)}
+                      disabled={isEvaluatingFinal}
+                      size="sm"
+                      className={`h-10 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs gap-1.5 shadow-lg shadow-red-600/25 cursor-pointer ${
+                        isAllQuestionsDone ? "ring-2 ring-red-400 animate-pulse scale-105" : ""
+                      }`}
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      <span>End Interview</span>
+                    </Button>
+                  </div>
+
+                  {/* Hybrid Type-to-Reply Fallback */}
+                  <form onSubmit={handleSendTypedReply} className="w-full max-w-2xl flex items-center gap-2 mt-1">
+                    <Input
+                      value={typedReply}
+                      onChange={(e) => setTypedReply(e.target.value)}
+                      placeholder="Optional: Type your response if you can't use microphone..."
+                      className="h-9 text-xs bg-card/90 border-border/80 rounded-xl"
+                      disabled={isSendingTyped}
+                    />
+                    <Button
+                      type="submit"
+                      size="sm"
+                      variant="secondary"
+                      disabled={!typedReply.trim() || isSendingTyped}
+                      className="h-9 px-3 rounded-xl text-xs font-semibold shrink-0"
+                    >
+                      <Send className="w-3.5 h-3.5 mr-1" /> Send
+                    </Button>
+                  </form>
+                </>
+              )}
+            </div>
+
+            {/* Live Interview Dialogue Transcript */}
+            <div className="w-full max-w-6xl mx-auto rounded-3xl bg-card/90 backdrop-blur-2xl border border-border/80 shadow-xl overflow-hidden">
+              <div
+                className="p-3.5 px-5 flex items-center justify-between border-b border-border/60 cursor-pointer bg-muted/30 hover:bg-muted/50 transition-colors"
+                onClick={() => setIsTranscriptOpen(!isTranscriptOpen)}
+              >
+                <span className="text-xs font-bold text-foreground flex items-center gap-2">
+                  <FileText className="w-3.5 h-3.5 text-primary" /> Live Interview Dialogue Transcript
+                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] text-muted-foreground">
+                    {logs.length} exchange{logs.length === 1 ? "" : "s"}
+                  </span>
+                  {isTranscriptOpen ? (
+                    <ChevronUp className="w-4 h-4 text-muted-foreground" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-muted-foreground" />
+                  )}
+                </div>
+              </div>
+
+              {isTranscriptOpen && (
+                <div className="max-h-56 overflow-y-auto p-4 space-y-3">
+                  {logs.length === 0 ? (
+                    <div className="py-8 text-center text-xs text-muted-foreground font-medium">
+                      Conversation dialogue will appear here in real-time as you and the AI speak.
+                    </div>
+                  ) : (
+                    logs.map((log) => (
+                      <div
+                        key={log.id}
+                        className={`flex ${log.role === "user" ? "justify-end" : "justify-start"}`}
+                      >
+                        <div
+                          className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-xs sm:text-sm shadow-xs flex items-start gap-2.5 ${
+                            log.role === "user"
+                              ? "bg-primary text-primary-foreground rounded-br-sm"
+                              : "bg-muted text-foreground border border-border/70 rounded-bl-sm"
+                          }`}
+                        >
+                          <div className="flex-1 leading-relaxed">
+                            <span className="text-[10px] font-bold opacity-75 block mb-0.5 uppercase tracking-wider">
+                              {log.role === "user" ? studentName : "AI Interviewer"}
+                            </span>
+                            <div className="prose dark:prose-invert prose-xs text-inherit max-w-none">
+                              <ReactMarkdown>{stripControlTags(log.text)}</ReactMarkdown>
+                            </div>
+                          </div>
+                          {log.role === "assistant" && (
+                            <button
+                              type="button"
+                              onClick={() => void speakText(log.text)}
+                              title="Replay AI voice"
+                              className="p-1 rounded-md text-primary hover:bg-primary/20 shrink-0 mt-0.5"
+                            >
+                              <Volume2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                  <div ref={messagesEndRef} />
+                </div>
+              )}
+            </div>
+
+            {interviewerNote && (
+              <div className="w-full max-w-6xl mx-auto bg-card/90 border border-emerald-500/30 rounded-2xl p-4 shadow-xl">
+                <h3 className="text-emerald-600 dark:text-emerald-300 font-bold mb-2 flex items-center gap-2 text-xs uppercase tracking-wider">
+                  <Sparkles className="w-4 h-4" /> Interviewer Assessment Note
+                </h3>
+                <ScrollArea className="h-24 rounded-xl bg-muted/30 p-3">
+                  <div className="prose dark:prose-invert prose-xs text-foreground">
+                    <ReactMarkdown>{interviewerNote}</ReactMarkdown>
+                  </div>
+                </ScrollArea>
+              </div>
+            )}
+          </div>
+        ) : (
+          /* --- TECHNICAL SPLIT LIVE CODE IDE STAGE --- */
+          <div className="flex-1 flex flex-col h-[calc(100vh-6rem)] gap-3">
+            <div className="flex items-center justify-between bg-card/80 backdrop-blur-xl border border-border/80 rounded-2xl p-3 px-4 shadow-md flex-wrap gap-2">
+              <div className="flex items-center gap-3">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setInterviewMode("voice")}
+                  className="rounded-xl text-xs font-semibold gap-1.5"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Back to 1-on-1 Video</span>
+                </Button>
+                <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+                  <Code2 className="w-4 h-4 text-primary" />
+                  <span>Interactive Coding Workspace</span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <select
+                  value={codeLanguage}
+                  onChange={(e) => setCodeLanguage(e.target.value as SupportedLanguage)}
+                  className="text-xs px-2.5 py-1.5 rounded-xl bg-background border border-border font-medium"
+                >
+                  <option value="python">Python</option>
+                  <option value="javascript">JavaScript</option>
+                  <option value="typescript">TypeScript</option>
+                  <option value="cpp">C++</option>
+                  <option value="java">Java</option>
+                </select>
+
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handleRunCode}
+                  disabled={isRunningCode}
+                  className="rounded-xl text-xs font-semibold border-emerald-500/40 text-emerald-600 dark:text-emerald-400 gap-1.5"
+                >
+                  <Play className="w-3 h-3 fill-current" />
+                  <span>{isRunningCode ? "Running..." : "Run Code"}</span>
+                </Button>
+
+                <Button
+                  size="sm"
+                  onClick={handleSubmitCode}
+                  disabled={isSubmittingCode}
+                  className="rounded-xl text-xs font-semibold gap-1.5"
+                >
+                  <Send className="w-3 h-3" />
+                  <span>Submit & Discuss</span>
+                </Button>
+
+                <Button
+                  data-testid="dock-end-interview-btn"
+                  size="sm"
+                  onClick={() => handleEndAssessment(false)}
+                  className="rounded-xl text-xs font-bold bg-red-600 hover:bg-red-700 text-white gap-1.5"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>End Interview</span>
+                </Button>
+              </div>
+            </div>
+
+            <ResizablePanelGroup direction="horizontal" className="flex-1 rounded-2xl border border-border/80 bg-card/60 overflow-hidden shadow-2xl">
+              <ResizablePanel defaultSize={35} minSize={25} className="flex flex-col border-r border-border/80 bg-background/60">
+                <div className="p-3 border-b border-border/60 bg-muted/30 flex items-center justify-between text-xs font-bold text-foreground">
+                  <span className="flex items-center gap-1.5">
+                    <BookOpen className="w-3.5 h-3.5 text-primary" /> Problem Prompt
+                  </span>
+                  <span className="text-[10px] text-muted-foreground font-mono">
+                    {formatTimer(timeLeftSeconds)}
+                  </span>
+                </div>
+
+                <div className="relative w-full h-36 bg-black border-b border-border/60 overflow-hidden">
+                  {hasCameraPermission && isCameraOn ? (
+                    <>
+                      <video
+                        ref={miniVideoRef}
+                        autoPlay
+                        playsInline
+                        muted
+                        className="w-full h-full object-cover transform -scale-x-100"
+                      />
+                      <VisionTelemetryHUD telemetry={visionTelemetry} alerts={visionAlerts} variant="minimal" />
+                    </>
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-xs text-muted-foreground">
+                      Camera stream paused
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex-1 overflow-y-auto p-4 text-xs sm:text-sm text-foreground leading-relaxed space-y-3">
+                  <div className="p-3 rounded-xl bg-card border border-border/60">
+                    <div className="font-bold text-primary mb-1.5 text-xs uppercase tracking-wider">
+                      Challenge Statement
+                    </div>
+                    <div className="whitespace-pre-wrap">{problemStatement}</div>
+                  </div>
+                </div>
+              </ResizablePanel>
+
+              <ResizableHandle />
+
+              <ResizablePanel defaultSize={65} className="flex flex-col bg-[#1e1e1e]">
+                <div className="flex-1 relative">
+                  <Editor
+                    height="100%"
+                    language={codeLanguage}
+                    theme="vs-dark"
+                    value={code}
+                    onChange={(val) => setCode(val || "")}
+                    options={{
+                      minimap: { enabled: false },
+                      fontSize: 13.5,
+                      padding: { top: 14 },
+                      scrollBeyondLastLine: false,
+                    }}
+                  />
+                </div>
+                <div className="h-36 bg-[#0f0f0f] border-t border-[#333] flex flex-col">
+                  <div className="px-4 py-1.5 text-[11px] font-mono text-zinc-400 border-b border-[#252525] flex items-center justify-between">
+                    <span className="flex items-center gap-1.5">
+                      <Terminal className="w-3 h-3 text-emerald-400" /> Output Console
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setCodeOutput("")}
+                      className="h-5 px-2 text-[10px] text-zinc-400 hover:text-white"
+                    >
+                      Clear
+                    </Button>
+                  </div>
+                  <ScrollArea className="flex-1 p-3 font-mono text-xs text-zinc-300">
+                    <pre className="whitespace-pre-wrap">
+                      {codeOutput || "Click 'Run Code' to execute and inspect output..."}
+                    </pre>
+                  </ScrollArea>
+                </div>
+              </ResizablePanel>
+            </ResizablePanelGroup>
+          </div>
+        )}
       </main>
 
-      {/* Mandatory Feedback Form Dialog */}
       <FeedbackFormDialog
         open={showMandatoryFeedback}
         onOpenChange={(open) => {
@@ -1197,10 +1777,10 @@ export default function CollegeAssessmentSession() {
         }}
         onSuccess={() => {
           setHasCompletedFeedback(true);
+          setShowMandatoryFeedback(false);
         }}
       />
 
-      {/* Proctoring & Anti-Cheat Enforcement Modal / Terminated Lockout */}
       <AntiCheatOverlay />
     </div>
   );

@@ -1,51 +1,53 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { getGeminiApiKeys } from "../_shared/gemini-pipeline.ts";
 
 const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-}
+};
+
+let proxyRr = 0;
 
 serve(async (req) => {
     if (req.method === 'OPTIONS') {
-        return new Response('ok', { headers: corsHeaders })
+        return new Response('ok', { headers: corsHeaders });
     }
 
     try {
         const authHeader = req.headers.get("Authorization");
         if (!authHeader) {
-            return new Response(JSON.stringify({ error: "Missing authorization header" }), { 
-                status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } 
+            return new Response(JSON.stringify({ error: "Missing authorization header" }), {
+                status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" }
             });
         }
 
         const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
         const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY") || "";
-        
-        const supabaseAuthClient = createClient(supabaseUrl, supabaseAnonKey, {
-            global: { headers: { Authorization: authHeader } }
-        });
 
+        const supabaseAuthClient = createClientCheck(supabaseUrl, supabaseAnonKey, authHeader);
         const { data: { user }, error: authError } = await supabaseAuthClient.auth.getUser();
 
         if (authError || !user) {
-            return new Response(JSON.stringify({ error: "Unauthorized" }), { 
-                status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } 
+            return new Response(JSON.stringify({ error: "Unauthorized" }), {
+                status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" }
             });
         }
 
-        const apiKey = Deno.env.get("GEMINI_API_KEY_FALLBACK");
-        if (!apiKey) throw new Error("GEMINI_API_KEY_FALLBACK not configured on server");
+        const keys = getGeminiApiKeys();
+        if (keys.length === 0) throw new Error("No Gemini API keys configured on server");
 
         const contentType = req.headers.get("content-type") || "";
-        let response;
-
         if (contentType.includes("multipart/form-data")) {
             throw new Error("Audio transcription not supported on this endpoint anymore.");
-        } else {
-            // Chat Completions proxy using direct Gemini OpenAI compatibility endpoint
-            const body = await req.json();
-            response = await fetch("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", {
+        }
+
+        const body = await req.json();
+        const startOffset = proxyRr++ % keys.length;
+        let lastResponse: Response | null = null;
+
+        for (let attempt = 0; attempt < keys.length; attempt++) {
+            const apiKey = keys[(startOffset + attempt) % keys.length];
+            const res = await fetch("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", {
                 method: "POST",
                 headers: {
                     "Authorization": `Bearer ${apiKey}`,
@@ -53,18 +55,29 @@ serve(async (req) => {
                 },
                 body: JSON.stringify(body)
             });
+            lastResponse = res;
+            if (res.ok || (res.status !== 429 && res.status !== 401 && res.status !== 403 && res.status < 500)) {
+                break;
+            }
         }
 
-        const data = await response.text();
+        const data = lastResponse ? await lastResponse.text() : JSON.stringify({ error: "Upstream unavailable" });
         return new Response(data, {
-            status: response.status,
+            status: lastResponse ? lastResponse.status : 503,
             headers: { ...corsHeaders, "Content-Type": "application/json" }
         });
 
     } catch (error: any) {
         console.error("AI Proxy Error:", error);
-        return new Response(JSON.stringify({ error: error.message }), { 
-            status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } 
+        return new Response(JSON.stringify({ error: error.message }), {
+            status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" }
         });
     }
-})
+});
+
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+function createClientCheck(url: string, anon: string, authHeader: string) {
+    return createClient(url, anon, {
+        global: { headers: { Authorization: authHeader } }
+    });
+}

@@ -22,6 +22,7 @@ interface UseGroqVoiceReturn {
     logs: MessageLog[];
     errorDetails: string | null;
     sendHiddenContext: (text: string) => Promise<void>;
+    sendMessage: (text: string) => Promise<void>;
     apiLabel: string;
     isSilentMode: boolean;
     setIsSilentMode: (silent: boolean) => void;
@@ -1042,6 +1043,21 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         logs,
         errorDetails,
         sendHiddenContext,
+        sendMessage: async (message: string) => {
+            const trimmed = (message || '').trim();
+            if (!trimmed || statusRef.current !== LiveStatus.CONNECTED) return;
+            if (recognitionRef.current) {
+                try { recognitionRef.current.abort(); } catch { }
+                recognitionRef.current = null;
+            }
+            if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+                try { mediaRecorderRef.current.stop(); } catch { }
+            }
+            isListeningRef.current = false;
+            setIsUserSpeaking(false);
+            setVolume(0);
+            await handleUserMessage(trimmed);
+        },
         apiLabel,
         isSilentMode,
         setIsSilentMode,

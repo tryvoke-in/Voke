@@ -932,7 +932,7 @@ export const ScheduleInterviewModal = ({
                     ? 'border-emerald-500/40 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10'
                     : 'border-blue-500/40 text-blue-700 dark:text-blue-300 bg-blue-500/10'
               }`}>
-                {isSequentialProTrack ? "Pro Conversational AI Studio (Open Link • No DSA Coding)" : "College Assessment Engine"}
+                {isSequentialProTrack ? "College Conversational Voice Studio (Open Link • No DSA Coding)" : "College Conversational + Coding Studio"}
               </Badge>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -950,7 +950,7 @@ export const ScheduleInterviewModal = ({
                   Technical Placement Drive
                 </div>
                 <div className="text-[11px] text-muted-foreground mt-1">
-                  SDE-1, CSE, Coding & Theoretical questions via College Assessment Session.
+                  SDE-1, CSE, Coding & Theoretical questions with adaptive AI voice & proctoring.
                 </div>
               </button>
 
@@ -968,7 +968,7 @@ export const ScheduleInterviewModal = ({
                   Open Role Hiring (Link-Based)
                 </div>
                 <div className="text-[11px] text-muted-foreground mt-1">
-                  Open link hiring for any role or campaign (Unstop / Internships / Jobs) — same 1-click Pro Voice flow.
+                  Open link hiring for any role or campaign (Unstop / Internships / Jobs) in the College Voice Studio.
                 </div>
               </button>
 
@@ -986,7 +986,7 @@ export const ScheduleInterviewModal = ({
                   Campus Ambassador Drive
                 </div>
                 <div className="text-[11px] text-muted-foreground mt-1">
-                  Conversational Pro Voice AI without coding. Evaluates leadership, outreach & persuasion.
+                  Conversational College Voice AI without coding. Evaluates leadership, outreach & persuasion.
                 </div>
               </button>
             </div>

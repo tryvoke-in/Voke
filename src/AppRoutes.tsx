@@ -5,71 +5,7 @@ import { ProtectedRoute } from "./components/ProtectedRoute";
 import { VokeLoader } from "./components/ui/VokeLoader";
 
 const CollegeAssessmentRoute: React.FC = () => {
-  const { driveId } = useParams();
-  const [searchParams] = useSearchParams();
-  const id = driveId || searchParams.get("driveId") || "";
-  const role = searchParams.get("role") || "";
-  const type = searchParams.get("type") || "";
-  const engine = searchParams.get("engine") || "";
-  const mode = searchParams.get("mode") || "";
-
-  // Check if this drive is explicitly for Campus Ambassador, Open Role Hiring, or Pro Voice engine
-  let isAmbassador =
-    role.toLowerCase().includes("ambassador") ||
-    type.toLowerCase().includes("ambassador");
-
-  let isRoleHiring =
-    type.toLowerCase() === "role_hiring" ||
-    type.toLowerCase() === "hiring";
-
-  let isProEngine =
-    isAmbassador ||
-    isRoleHiring ||
-    engine.toLowerCase() === "pro" ||
-    mode.toLowerCase() === "pro";
-
-  // Check stored drive metadata if available in localStorage/cache
-  if (id && (!isProEngine || (!isAmbassador && !isRoleHiring))) {
-    try {
-      const stored =
-        localStorage.getItem("voke_college_drives") ||
-        localStorage.getItem("voke_college_scheduled_drives");
-      if (stored) {
-        const drives = JSON.parse(stored);
-        const matched = drives.find((d: any) => d.id === id);
-        if (matched) {
-          if (
-            matched.interviewType === "campus_ambassador" ||
-            matched.targetRole?.toLowerCase().includes("ambassador") ||
-            matched.title?.toLowerCase().includes("ambassador")
-          ) {
-            isAmbassador = true;
-            isProEngine = true;
-          } else if (matched.interviewType === "role_hiring") {
-            isRoleHiring = true;
-            isProEngine = true;
-          }
-        }
-      }
-    } catch {
-      // fallback
-    }
-  }
-
-  if (isProEngine) {
-    const resolvedType = isRoleHiring && !isAmbassador ? "role_hiring" : "ambassador";
-    const resolvedRole = role || (isRoleHiring ? "Open Role" : "Campus Ambassador");
-    const query = [
-      id ? `driveId=${id}` : "",
-      `role=${encodeURIComponent(resolvedRole)}`,
-      `type=${resolvedType}`,
-      "engine=pro"
-    ].filter(Boolean).join("&");
-
-    return <Navigate to={`/voice-assistant?${query}`} replace />;
-  }
-
-  // STANDARD COLLEGE DRIVES STAY 100% ON THE DEDICATED COLLEGE ASSESSMENT MODULE
+  // All college placement, open-role hiring, and campus ambassador drives run inside the dedicated College Assessment module
   return <CollegeAssessmentSession />;
 };
 

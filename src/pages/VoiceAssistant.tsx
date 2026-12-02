@@ -473,9 +473,13 @@ const VoiceAssistant: React.FC = () => {
   }, [logs, interviewMode]);
 
   useEffect(() => {
+    if (driveId) {
+      navigate(`/college/assessment/${driveId}${window.location.search}`, { replace: true });
+      return;
+    }
     loadUserContext();
     startCamera();
-  }, []);
+  }, [driveId, navigate]);
 
   const [duration, setDuration] = useState(0);
   const timerRef = useRef<NodeJS.Timeout | null>(null);

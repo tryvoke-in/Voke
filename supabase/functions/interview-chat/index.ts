@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { streamGeminiPipeline, callGeminiPipeline } from "../_shared/gemini-pipeline.ts";
+import { callGroqWithRotation } from "../_shared/groq-key-pool.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -48,11 +49,16 @@ CRITICAL MANDATES:
     geminiContents.unshift({ role: 'user', parts: [{ text: 'Hello! I am ready to start the interview session.' }] });
   }
 
-  const isRoleHiring =
-    interviewType === "role_hiring" ||
-    (typeof systemPrompt === "string" && systemPrompt.includes("[INTERVIEW_TRACK:ROLE_HIRING]"));
+  const isCollegeTechnical =
+    interviewType === "college_technical" ||
+    (typeof systemPrompt === "string" && systemPrompt.includes("[INTERVIEW_TRACK:COLLEGE_TECHNICAL]"));
 
-  const isAmbassadorNonTech = !isRoleHiring && (
+  const isRoleHiring = !isCollegeTechnical && (
+    interviewType === "role_hiring" ||
+    (typeof systemPrompt === "string" && systemPrompt.includes("[INTERVIEW_TRACK:ROLE_HIRING]"))
+  );
+
+  const isAmbassadorNonTech = !isCollegeTechnical && !isRoleHiring && (
     interviewType === "ambassador" ||
     interviewType === "campus_ambassador" ||
     (typeof systemPrompt === "string" && (
@@ -61,26 +67,33 @@ CRITICAL MANDATES:
     ))
   );
 
-  // Only enter strict live coding mandate if specifically designated as a coding assessment round
-  const isCodingRound = !isAmbassadorNonTech && !isRoleHiring && (
+  // Only enter strict standalone Round 3 coding mandate when specifically designated (not college technical sequential plan)
+  const isCodingRound = !isCollegeTechnical && !isAmbassadorNonTech && !isRoleHiring && (
     interviewType === "coding" ||
     interviewType === "round3" ||
     (typeof systemPrompt === 'string' && systemPrompt.includes('[START_CODING]') && !systemPrompt.includes('MANDATORY QUESTION PROGRESSION'))
   ) && interviewType !== "pro_interview" && interviewType !== "behavioral";
 
   let turnDirective = "";
-  if (isRoleHiring) {
+  if (isCollegeTechnical) {
+    turnDirective = `CRITICAL COLLEGE TECHNICAL CONVERSATIONAL INTERVIEW MANDATE:
+You are a sharp, human Senior Engineer conducting a live 1-on-1 Pro voice placement interview (NOT a robotic quiz reader).
+1. CONVERSATIONAL REACTION FIRST: React briefly and genuinely to what the candidate just explained or claimed before asking your next question. Never use robotic transitions like "Thank you. Next question:".
+2. ADAPTIVE DEEP PROBING (SAME AS PRO INTERVIEW): If their explanation is brief, vague, or drops an interesting technical term/project/design decision, ask ONE crisp follow-up digging deeper ("how under the hood?", "why that trade-off?", "what edge case breaks?") BEFORE advancing to the next topic — UNLESS the SYSTEM NOTE explicitly tells you a follow-up was already asked and you must advance now.
+3. ORDERED QUESTION PLAN & CODING: Follow the ORDERED QUESTION PLAN strictly (#1 -> #2 -> #3...). Only when the next planned topic starts with "[CODING_ROUND]" and the SYSTEM NOTE instructs you to present it, include "[START_CODING]" cleanly with the problem statement. Never invent outside questions or output [INTERVIEW_COMPLETE] early.
+4. SPOKEN LENGTH: Keep voice replies concise & natural (1-3 short sentences, under 45 words) ending with ONE question.`;
+  } else if (isRoleHiring) {
     turnDirective = `CRITICAL ROLE HIRING CONVERSATIONAL MANDATE:
 You are a warm, sharp human Hiring Lead conducting a natural 1-on-1 voice interview (NOT a robotic survey) tailored to the target role in the system prompt.
 1. React briefly and genuinely to what the candidate just said before asking your next question.
-2. STRICT WHITELIST & ORDER: Ask ONLY the numbered questions listed in ORDERED QUESTION PLAN (#1 -> #2 -> #3...), allowing at most 1 natural follow-up probe if an answer lacks depth. NEVER invent or ask deselected/outside questions.
+2. DEEP PROBING LIKE PRO: Follow the ORDERED QUESTION PLAN (#1 -> #2 -> #3...). If their answer lacks concrete hands-on detail, metrics, or reasoning (or deserves elaboration), ask ONE natural deep-dive follow-up on THAT exact answer before advancing — UNLESS the SYSTEM NOTE says to advance now. NEVER invent outside questions.
 3. NO EARLY ENDING: Follow the SYSTEM NOTE strictly — NEVER output [INTERVIEW_COMPLETE] or [VERDICT:...] while any numbered question in the plan remains unasked.
 4. Keep replies natural & conversational (1-3 short sentences, under 45 words).`;
   } else if (isAmbassadorNonTech) {
     turnDirective = `CRITICAL CAMPUS AMBASSADOR CONVERSATIONAL MANDATE:
 You are a warm, sharp human Campus Ambassador Lead conducting a natural 1-on-1 voice interview (NOT a robotic survey).
 1. React briefly and genuinely to what the candidate just said before asking your next question.
-2. STRICT WHITELIST & ORDER: Ask ONLY the numbered questions listed in ORDERED QUESTION PLAN (#1 -> #2 -> #3...), allowing at most 1 natural follow-up probe if an answer is vague. NEVER ask deselected/outside questions or coding/CS questions.
+2. DEEP PROBING LIKE PRO: Follow the ORDERED QUESTION PLAN (#1 -> #2 -> #3...). If their answer is vague or needs elaboration on execution/impact, ask ONE natural follow-up probe digging deeper on THAT exact point before advancing — UNLESS the SYSTEM NOTE says to advance now. NEVER ask outside or coding/CS questions.
 3. NO EARLY ENDING: Follow the SYSTEM NOTE strictly — NEVER output [INTERVIEW_COMPLETE] or [VERDICT:...] while any numbered question in the plan remains unasked.
 4. Keep replies natural & conversational (1-3 short sentences, under 45 words).`;
   } else if (isCodingRound) {
@@ -198,45 +211,32 @@ serve(async (req) => {
       });
     }
 
-    // Fallback: Groq API if Gemini fails
-    const GROQ_API_KEY = Deno.env.get("GROQ_API_KEY");
-    if (GROQ_API_KEY) {
-      try {
-        const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${GROQ_API_KEY}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            model: "llama-3.3-70b-versatile",
-            messages: [
-              { role: "system", content: fullSystemPrompt },
-              ...(body.messages || []).slice(-8).map((m: any) => ({
-                role: m.role === 'model' || m.role === 'assistant' ? 'assistant' : 'user',
-                content: m.content || m.parts?.[0]?.text || ''
-              }))
-            ],
-            temperature: 0.7,
-            max_tokens: 350,
-          }),
+    // Fallback: Load-balanced Groq pool if all Gemini keys/models failed
+    try {
+      const groqRes = await callGroqWithRotation({
+        model: "llama-3.3-70b-versatile",
+        messages: [
+          { role: "system", content: fullSystemPrompt },
+          ...(body.messages || []).slice(-10).map((m: any) => ({
+            role: m.role === 'model' || m.role === 'assistant' ? 'assistant' : 'user',
+            content: m.content || m.parts?.[0]?.text || ''
+          }))
+        ],
+        temperature: 0.7,
+        maxTokens: 350,
+      });
+      if (groqRes.ok && groqRes.aiContent?.trim()) {
+        const groqText = groqRes.aiContent.trim();
+        return new Response(JSON.stringify({
+          question: groqText,
+          content: groqText,
+          apiLabel: `groq (llama-3.3-70b • key ${(groqRes.keyIndex ?? 0) + 1})`
+        }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" }
         });
-        if (groqRes.ok) {
-          const groqData = await groqRes.json();
-          const groqText = groqData.choices?.[0]?.message?.content?.trim();
-          if (groqText) {
-            return new Response(JSON.stringify({
-              question: groqText,
-              content: groqText,
-              apiLabel: "groq (llama-3.3-70b)"
-            }), {
-              headers: { ...corsHeaders, "Content-Type": "application/json" }
-            });
-          }
-        }
-      } catch (groqErr) {
-        console.warn("Groq fallback exception in interview-chat:", groqErr);
       }
+    } catch (groqErr) {
+      console.warn("Groq pool fallback exception in interview-chat:", groqErr);
     }
 
     // Emergency Fallback if AI fails completely (clean prompt, no raw JSON leaks)

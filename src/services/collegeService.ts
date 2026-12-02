@@ -2063,12 +2063,12 @@ export const collegeService = {
   scheduleCollegeDrive(driveData: Omit<CollegeScheduledDrive, 'id' | 'createdAt'>): CollegeScheduledDrive {
     const driveId = `drive-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
 
-    // Generate direct assessment link
+    // Generate direct assessment link (all college tracks route to College Assessment module)
     let interviewPath = `/college/assessment/${driveId}?role=${encodeURIComponent(driveData.targetRole)}`;
     if (driveData.interviewType === "campus_ambassador" || driveData.targetRole?.toLowerCase().includes("ambassador")) {
-      interviewPath = `/college/assessment/${driveId}?type=ambassador&role=${encodeURIComponent(driveData.targetRole || "Campus Ambassador")}&engine=pro`;
+      interviewPath = `/college/assessment/${driveId}?type=ambassador&role=${encodeURIComponent(driveData.targetRole || "Campus Ambassador")}`;
     } else if (driveData.interviewType === "role_hiring") {
-      interviewPath = `/college/assessment/${driveId}?type=role_hiring&role=${encodeURIComponent(driveData.targetRole || "Open Role")}&engine=pro`;
+      interviewPath = `/college/assessment/${driveId}?type=role_hiring&role=${encodeURIComponent(driveData.targetRole || "Open Role")}`;
     } else if (driveData.interviewType === "video_interview") {
       interviewPath = `/college/assessment/${driveId}?type=video&role=${encodeURIComponent(driveData.targetRole)}`;
     } else if (driveData.interviewType === "dsa_coding") {
@@ -2171,9 +2171,9 @@ export const collegeService = {
 
     const origin = typeof window !== "undefined" ? window.location.origin : "https://tryvoke.in";
     if (updatedDrive.interviewType === "role_hiring") {
-      updatedDrive.interviewUrl = `${origin}/college/assessment/${driveId}?type=role_hiring&role=${encodeURIComponent(updatedDrive.targetRole || "Open Role")}&engine=pro`;
+      updatedDrive.interviewUrl = `${origin}/college/assessment/${driveId}?type=role_hiring&role=${encodeURIComponent(updatedDrive.targetRole || "Open Role")}`;
     } else if (updatedDrive.interviewType === "campus_ambassador" || updatedDrive.targetRole?.toLowerCase().includes("ambassador")) {
-      updatedDrive.interviewUrl = `${origin}/college/assessment/${driveId}?type=ambassador&role=${encodeURIComponent(updatedDrive.targetRole || "Campus Ambassador")}&engine=pro`;
+      updatedDrive.interviewUrl = `${origin}/college/assessment/${driveId}?type=ambassador&role=${encodeURIComponent(updatedDrive.targetRole || "Campus Ambassador")}`;
     }
 
     if (index !== -1) {
@@ -2218,9 +2218,9 @@ export const collegeService = {
 
       const origin = typeof window !== "undefined" ? window.location.origin : "https://tryvoke.in";
       if (updatedDrive.interviewType === "role_hiring") {
-        updatedDrive.interviewUrl = `${origin}/college/assessment/${driveId}?type=role_hiring&role=${encodeURIComponent(updatedDrive.targetRole || "Open Role")}&engine=pro`;
+        updatedDrive.interviewUrl = `${origin}/college/assessment/${driveId}?type=role_hiring&role=${encodeURIComponent(updatedDrive.targetRole || "Open Role")}`;
       } else if (updatedDrive.interviewType === "campus_ambassador" || updatedDrive.targetRole?.toLowerCase().includes("ambassador")) {
-        updatedDrive.interviewUrl = `${origin}/college/assessment/${driveId}?type=ambassador&role=${encodeURIComponent(updatedDrive.targetRole || "Campus Ambassador")}&engine=pro`;
+        updatedDrive.interviewUrl = `${origin}/college/assessment/${driveId}?type=ambassador&role=${encodeURIComponent(updatedDrive.targetRole || "Campus Ambassador")}`;
       }
 
       existing[index] = updatedDrive;

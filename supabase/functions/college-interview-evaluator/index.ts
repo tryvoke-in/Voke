@@ -36,7 +36,8 @@
  */
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { selectBestKey, acquireSlot, releaseSlot } from "../_shared/groq-key-pool.ts";
+import { callGroqWithRotation } from "../_shared/groq-key-pool.ts";
+import { callGeminiPipeline } from "../_shared/gemini-pipeline.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -163,86 +164,53 @@ Deno.serve(async (req: Request) => {
     difficulty: String(a.difficulty || "Medium").slice(0, 20),
   }));
 
-  // ── Load Balancer: Acquire a Groq key slot ───────────────────────────────
-  const slot = await selectBestKey();
-
-  if (!slot) {
-    console.warn("[college-interview-evaluator] All Groq key slots saturated. Returning 429.");
-    return errorResponse(
-      429,
-      "System is at maximum capacity. Please wait 30 seconds and try again."
-    );
-  }
-
-  await acquireSlot(slot);
-
-  // ── Call Groq (in try/finally to guarantee slot release) ─────────────────
+  // ── Load Balancer: Rotate across Groq pool, then fail over to Gemini ─────
   let evalResult: EvalResult;
+  let usedProvider = "heuristic";
 
   try {
     const systemPrompt = buildSystemPrompt(driveInfo);
     const userPrompt = buildUserPrompt(sanitizedAnswers, driveInfo);
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), GROQ_TIMEOUT_MS);
+    const groqRes = await callGroqWithRotation({
+      model: GROQ_MODEL,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt },
+      ],
+      temperature: 0.25,
+      maxTokens: 2048,
+      responseFormatJson: true,
+      timeoutMs: GROQ_TIMEOUT_MS,
+    });
 
-    let groqRes: Response;
-    try {
-      groqRes = await fetch(GROQ_ENDPOINT, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${slot.apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: GROQ_MODEL,
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userPrompt },
-          ],
-          temperature: 0.25,
-          max_tokens: 2048,
-          response_format: { type: "json_object" },
-        }),
-        signal: controller.signal,
+    if (groqRes.ok && groqRes.aiContent) {
+      evalResult = parseGroqResponse(groqRes.aiContent, sanitizedAnswers, driveInfo.passingScore);
+      usedProvider = `groq_key_${groqRes.keyIndex ?? 0}`;
+    } else {
+      console.warn("[college-interview-evaluator] Groq pool exhausted/failed, failing over to Gemini pipeline:", groqRes.errors);
+      const geminiRes = await callGeminiPipeline({
+        geminiContents: [{ role: "user", parts: [{ text: userPrompt }] }],
+        systemPrompt,
+        temperature: 0.25,
       });
-    } finally {
-      clearTimeout(timeoutId);
-    }
-
-    if (!groqRes.ok) {
-      const errText = await groqRes.text();
-      console.error(`[college-interview-evaluator] Groq key_${slot.keyIndex} returned ${groqRes.status}:`, errText);
-
-      if (groqRes.status === 429) {
-        return errorResponse(429, "AI provider rate limit hit. Please retry in 30 seconds.");
+      if (geminiRes.ok && geminiRes.aiContent) {
+        evalResult = parseGroqResponse(geminiRes.aiContent, sanitizedAnswers, driveInfo.passingScore);
+        usedProvider = `gemini:${geminiRes.modelName || "flash"}`;
+      } else {
+        throw new Error(`All Groq & Gemini keys failed: ${geminiRes.errorText}`);
       }
-      throw new Error(`Groq API error ${groqRes.status}: ${errText}`);
     }
-
-    const groqData = await groqRes.json();
-    const rawContent = groqData.choices?.[0]?.message?.content || "";
-
-    if (!rawContent) {
-      throw new Error("Groq returned an empty response");
-    }
-
-    // Parse JSON response
-    evalResult = parseGroqResponse(rawContent, sanitizedAnswers, driveInfo.passingScore);
   } catch (err: any) {
-    console.error("[college-interview-evaluator] Groq call failed:", err.message);
-
+    console.error("[college-interview-evaluator] All AI providers failed:", err.message);
     // Return graceful heuristic fallback instead of hard failure
     evalResult = buildHeuristicFallback(sanitizedAnswers, driveInfo.passingScore);
-  } finally {
-    // CRITICAL: Always release the Redis slot
-    await releaseSlot(slot);
   }
 
   // ── Return Result ─────────────────────────────────────────────────────────
   console.log(
     `[college-interview-evaluator] Success for user ${user.id}: ` +
-    `score=${evalResult.overallScore}, key_${slot.keyIndex}`
+    `score=${evalResult.overallScore}, provider=${usedProvider}`
   );
 
   return new Response(JSON.stringify(evalResult), {

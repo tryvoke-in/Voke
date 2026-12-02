@@ -1,14 +1,39 @@
-let roundRobinCounter = 0;
+import { callGroqWithRotation } from "./groq-key-pool.ts";
+
+let roundRobinCounter = crypto.getRandomValues(new Uint32Array(1))[0];
+const geminiCooldownUntil = new Map<string, number>();
+
+function markGeminiKeyCooldown(apiKey: string, durationMs: number): void {
+  if (!apiKey || durationMs <= 0) return;
+  const nextUntil = Date.now() + durationMs;
+  const prevUntil = geminiCooldownUntil.get(apiKey) || 0;
+  if (nextUntil > prevUntil) {
+    geminiCooldownUntil.set(apiKey, nextUntil);
+  }
+}
+
+function isGeminiKeyInCooldown(apiKey: string): boolean {
+  const until = geminiCooldownUntil.get(apiKey);
+  if (!until) return false;
+  if (Date.now() >= until) {
+    geminiCooldownUntil.delete(apiKey);
+    return false;
+  }
+  return true;
+}
 
 export function getGeminiApiKeys(): string[] {
   const dynamicKeysStr = Deno.env.get('GEMINI_API_KEYS') || '';
   const dynamicKeys = dynamicKeysStr.split(',').map(k => k.trim()).filter(k => k.length > 0);
   const proKey = Deno.env.get('PRO_INTERVIEW_GEMINI_KEY') || Deno.env.get('GOOGLE_API_KEY_PRO') || '';
   const primaryKey = Deno.env.get('GOOGLE_API_KEY') || '';
+  const fallbackKey = Deno.env.get('GEMINI_API_KEY_FALLBACK') || '';
 
-  const keys: string[] = [...dynamicKeys];
-  if (proKey && !keys.includes(proKey)) keys.push(proKey);
-  if (primaryKey && !keys.includes(primaryKey)) keys.push(primaryKey);
+  const keys: string[] = [];
+  for (const k of [...dynamicKeys, proKey, primaryKey, fallbackKey]) {
+    const clean = k.trim();
+    if (clean && !keys.includes(clean)) keys.push(clean);
+  }
 
   return keys;
 }
@@ -51,13 +76,17 @@ export async function callGeminiPipeline(options: GeminiPipelineOptions, isStrea
 
   let allErrors: string[] = [];
   const startOffset = keys.length > 0 ? (roundRobinCounter++ % keys.length) : 0;
+  const rotatedIndices = Array.from({ length: keys.length }, (_, i) => (startOffset + i) % keys.length);
+  const healthyKeyIndices = rotatedIndices.filter(idx => !isGeminiKeyInCooldown(keys[idx]));
+  const cooldownKeyIndices = rotatedIndices.filter(idx => isGeminiKeyInCooldown(keys[idx]));
+  const orderedKeyIndices = [...healthyKeyIndices, ...cooldownKeyIndices];
 
-  // 1. Try Google Gemini models in sequence, load-shifting across configured keys via round-robin
+  // 1. Try Google Gemini models in sequence, load-shifting across configured healthy keys first
   for (const currentModel of modelsToTry) {
     const isFlashLite = currentModel.includes('flash-lite');
-    for (let attempt = 0; attempt < keys.length; attempt++) {
-      const keyIdx = (startOffset + attempt) % keys.length;
+    for (const keyIdx of orderedKeyIndices) {
       const apiKey = keys[keyIdx];
+      let timeoutId: number | undefined;
       try {
         const generationConfig: any = {
           temperature: options.temperature ?? 0.6,
@@ -81,7 +110,7 @@ export async function callGeminiPipeline(options: GeminiPipelineOptions, isStrea
         const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + currentModel + ':' + endpoint + (isStream ? '&key=' : '?key=') + apiKey;
 
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 5000);
+        timeoutId = setTimeout(() => controller.abort(), 5000);
 
         const response = await fetch(url, {
           method: 'POST',
@@ -90,6 +119,7 @@ export async function callGeminiPipeline(options: GeminiPipelineOptions, isStrea
           signal: controller.signal
         });
         clearTimeout(timeoutId);
+        timeoutId = undefined;
 
         if (response.ok) {
           if (isStream) {
@@ -97,7 +127,7 @@ export async function callGeminiPipeline(options: GeminiPipelineOptions, isStrea
               ok: true,
               status: response.status,
               stream: response.body,
-              providerInfo: { provider: 'Google Gemini', model: currentModel, apiLabel: '(' + currentModel + ')' }
+              providerInfo: { provider: 'Google Gemini', model: currentModel, apiLabel: `(${currentModel} • key ${keyIdx + 1})` }
             };
           }
           const data = await response.json();
@@ -114,83 +144,75 @@ export async function callGeminiPipeline(options: GeminiPipelineOptions, isStrea
             aiContent,
             usageMetadata: data.usageMetadata || null,
             modelName: currentModel,
-            providerInfo: { provider: 'Google Gemini', model: currentModel, apiLabel: '(' + currentModel + ')' }
+            providerInfo: { provider: 'Google Gemini', model: currentModel, apiLabel: `(${currentModel} • key ${keyIdx + 1})` }
           };
         }
 
         const errorText = await response.text();
         allErrors.push('[' + currentModel + ' Key ' + keyIdx + '] ' + response.status + ': ' + errorText.substring(0, 200));
 
-        // 404 (deprecated), 400 (model-specific schema/config), and 503 (upstream model overload)
-        // affect all keys on the same model — switch to the next model immediately instead of wasting 25s+
+        // 404 (deprecated) and 400 (model-specific schema/config) apply across keys for this model
         if (response.status === 404 || response.status === 400 || response.status === 503) {
           break;
         }
 
-        // For per-key issues (429 rate limit, 401/403 key/billing, 500), rotate immediately to next API key
-      } catch (err: any) {
-        allErrors.push('[' + currentModel + ' Key ' + keyIdx + '] Exception: ' + err.message);
-        // On timeout (AbortError), move to next faster model right away rather than timing out across all keys
-        if (err?.name === 'AbortError') {
-          break;
+        // Cool down failed/throttled keys so concurrent users bypass them immediately
+        if (response.status === 401 || response.status === 403) {
+          markGeminiKeyCooldown(apiKey, 300_000);
+        } else if (response.status === 429) {
+          markGeminiKeyCooldown(apiKey, 60_000);
+        } else if (response.status >= 500) {
+          markGeminiKeyCooldown(apiKey, 15_000);
         }
+      } catch (err: any) {
+        if (timeoutId !== undefined) clearTimeout(timeoutId);
+        allErrors.push('[' + currentModel + ' Key ' + keyIdx + '] Exception: ' + err.message);
+        // Cool down timed-out/errored key and rotate immediately to the next Gemini key
+        markGeminiKeyCooldown(apiKey, 15_000);
       }
     }
   }
 
-  // 2. Fallback to Groq (llama-3.3-70b-versatile) if all Gemini models/keys fail
-  const groqKey = Deno.env.get("GROQ_API_KEY") || Deno.env.get("GROQ_KEY_1") || Deno.env.get("GROQ_KEY_2") || Deno.env.get("GROQ_KEY_3");
-  if (groqKey) {
-    try {
-      console.warn("[gemini-pipeline] All Gemini models failed, attempting Groq fallback...");
-      const groqMessages = [
-        { role: "system", content: options.systemPrompt },
-        ...options.geminiContents.map(c => ({
-          role: c.role === 'model' ? 'assistant' : 'user',
-          content: c.parts?.map((p: any) => p.text).join('\n') || ''
-        }))
-      ];
-      const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${groqKey}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          model: "llama-3.3-70b-versatile",
-          messages: groqMessages,
-          temperature: options.temperature ?? 0.6,
-          stream: isStream,
-          ...(options.responseSchema ? { response_format: { type: "json_object" } } : {})
-        })
-      });
+  // 2. Fallback to load-balanced Groq pool (llama-3.3-70b-versatile) across ALL configured Groq keys
+  try {
+    console.warn("[gemini-pipeline] All Gemini models failed, attempting load-balanced Groq pool fallback...");
+    const groqMessages = [
+      { role: "system", content: options.systemPrompt },
+      ...options.geminiContents.map(c => ({
+        role: c.role === 'model' ? 'assistant' : 'user',
+        content: c.parts?.map((p: any) => p.text).join('\n') || ''
+      }))
+    ];
+    const groqRes = await callGroqWithRotation({
+      model: "llama-3.3-70b-versatile",
+      messages: groqMessages,
+      temperature: options.temperature ?? 0.6,
+      stream: isStream,
+      responseFormatJson: Boolean(options.responseSchema),
+    });
 
-      if (groqRes.ok) {
-        if (isStream) {
-          return {
-            ok: true,
-            status: 200,
-            stream: groqRes.body,
-            providerInfo: { provider: 'Groq', model: 'llama-3.3-70b-versatile', apiLabel: '(llama-3.3-70b)' }
-          };
-        }
-        const groqData = await groqRes.json();
-        const aiContent = groqData.choices?.[0]?.message?.content || "";
+    if (groqRes.ok) {
+      const keyNum = (groqRes.keyIndex ?? 0) + 1;
+      if (isStream) {
         return {
           ok: true,
           status: 200,
-          data: groqData,
-          aiContent,
-          modelName: "llama-3.3-70b-versatile",
-          providerInfo: { provider: 'Groq', model: 'llama-3.3-70b-versatile', apiLabel: '(llama-3.3-70b)' }
+          stream: groqRes.stream,
+          providerInfo: { provider: 'Groq', model: 'llama-3.3-70b-versatile', apiLabel: `(llama-3.3-70b • groq_${keyNum})` }
         };
-      } else {
-        const groqErrText = await groqRes.text();
-        allErrors.push(`[Groq Fallback] ${groqRes.status}: ${groqErrText.substring(0, 150)}`);
       }
-    } catch (groqErr: any) {
-      allErrors.push(`[Groq Fallback Exception] ${groqErr.message}`);
+      return {
+        ok: true,
+        status: 200,
+        data: groqRes.data,
+        aiContent: groqRes.aiContent || "",
+        modelName: "llama-3.3-70b-versatile",
+        providerInfo: { provider: 'Groq', model: 'llama-3.3-70b-versatile', apiLabel: `(llama-3.3-70b • groq_${keyNum})` }
+      };
     }
+    allErrors.push(...groqRes.errors);
+  } catch (groqErr: any) {
+    allErrors.push(`[Groq Fallback Exception] ${groqErr.message}`);
   }
 
   return {
