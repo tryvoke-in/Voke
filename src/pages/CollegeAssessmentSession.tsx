@@ -192,6 +192,7 @@ export default function CollegeAssessmentSession() {
   const [isCameraOn, setIsCameraOn] = useState<boolean>(true);
   const [hasCameraPermission, setHasCameraPermission] = useState<boolean>(false);
   const [isRecordingVideo, setIsRecordingVideo] = useState<boolean>(false);
+  const [isVideoSyncing, setIsVideoSyncing] = useState<boolean>(false);
 
   // Finalization, Evaluation & Scorecard State
   const [isCompleted, setIsCompleted] = useState(false);
@@ -263,8 +264,27 @@ export default function CollegeAssessmentSession() {
     }
   }, [hasCameraPermission, isCameraOn, interviewMode, status, loading, isCompleted, alreadyCompletedRecord]);
 
+  // Prevent closing tab mid-upload on long interviews
+  useEffect(() => {
+    if (!isVideoSyncing) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "Your interview video is still uploading. Please wait a few seconds before closing.";
+      return e.returnValue;
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [isVideoSyncing]);
+
   // Camera initialization + cleanup
   const startCamera = async () => {
+    if (mediaStreamRef.current) {
+      const hasLiveVideo = mediaStreamRef.current.getVideoTracks().some((t) => t.readyState === "live");
+      if (hasLiveVideo) {
+        setHasCameraPermission(true);
+        return;
+      }
+    }
     try {
       let stream: MediaStream;
       try {
@@ -273,7 +293,12 @@ export default function CollegeAssessmentSession() {
           audio: true
         });
       } catch {
-        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        } catch {
+          // Video-only fallback if mic capture is locked by SpeechRecognition / OS Bluetooth
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
       }
       mediaStreamRef.current = stream;
       setHasCameraPermission(true);
@@ -281,7 +306,7 @@ export default function CollegeAssessmentSession() {
       if (videoRef.current) videoRef.current.srcObject = stream;
       if (miniVideoRef.current) miniVideoRef.current.srcObject = stream;
     } catch (err) {
-      console.warn("[CollegeAssessment] Camera/Mic permission denied or unavailable:", err);
+      console.warn("[CollegeAssessment] Camera permission denied or unavailable:", err);
       setHasCameraPermission(false);
     }
   };
@@ -308,24 +333,33 @@ export default function CollegeAssessmentSession() {
 
   const startVideoRecording = () => {
     if (!mediaStreamRef.current) return;
+    if (videoRecorderRef.current && videoRecorderRef.current.state === "recording") return;
     try {
-      const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus")
-        ? "video/webm;codecs=vp9,opus"
-        : MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")
-          ? "video/webm;codecs=vp8,opus"
-          : MediaRecorder.isTypeSupported("video/webm")
-            ? "video/webm"
-            : "video/mp4";
+      const mimeType =
+        typeof MediaRecorder !== "undefined" && typeof MediaRecorder.isTypeSupported === "function"
+          ? MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus")
+            ? "video/webm;codecs=vp9,opus"
+            : MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")
+              ? "video/webm;codecs=vp8,opus"
+              : MediaRecorder.isTypeSupported("video/webm")
+                ? "video/webm"
+                : MediaRecorder.isTypeSupported("video/mp4")
+                  ? "video/mp4"
+                  : ""
+          : "";
 
       let recorder: MediaRecorder;
       try {
-        recorder = new MediaRecorder(mediaStreamRef.current, {
-          mimeType,
-          videoBitsPerSecond: 380000,
-          audioBitsPerSecond: 48000,
-        });
+        const opts: MediaRecorderOptions = {
+          videoBitsPerSecond: 180000,
+          audioBitsPerSecond: 32000,
+        };
+        if (mimeType) opts.mimeType = mimeType;
+        recorder = new MediaRecorder(mediaStreamRef.current, opts);
       } catch {
-        recorder = new MediaRecorder(mediaStreamRef.current, { mimeType });
+        recorder = mimeType
+          ? new MediaRecorder(mediaStreamRef.current, { mimeType })
+          : new MediaRecorder(mediaStreamRef.current);
       }
 
       videoChunksRef.current = [];
@@ -379,22 +413,34 @@ export default function CollegeAssessmentSession() {
   ): Promise<string | null> => {
     if (!videoBlob || videoBlob.size === 0) return null;
     try {
-      const folder = userId || fallbackFolder || "candidates";
+      let authUid = userId || null;
+      if (!authUid) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        authUid = sessionData?.session?.user?.id || null;
+      }
+      const folder = authUid || fallbackFolder || "candidates";
       const fileExt = videoBlob.type.includes("mp4") ? "mp4" : "webm";
       const cleanMime = fileExt === "mp4" ? "video/mp4" : "video/webm";
       const filePath = `${folder}/interview-${sessionId}.${fileExt}`;
 
-      const { error: uploadError } = await supabase.storage
-        .from("video-interviews")
-        .upload(filePath, videoBlob, { contentType: cleanMime, upsert: true });
+      let lastError: any = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt > 0) {
+          await new Promise((r) => setTimeout(r, attempt * 1500));
+        }
+        const { error: uploadError } = await supabase.storage
+          .from("video-interviews")
+          .upload(filePath, videoBlob, { contentType: cleanMime, upsert: true });
 
-      if (uploadError) {
-        console.warn("[CollegeAssessment] Video upload error:", uploadError);
-        return null;
+        if (!uploadError) {
+          const { data: urlData } = supabase.storage.from("video-interviews").getPublicUrl(filePath);
+          return urlData?.publicUrl || null;
+        }
+        lastError = uploadError;
       }
 
-      const { data: urlData } = supabase.storage.from("video-interviews").getPublicUrl(filePath);
-      return urlData?.publicUrl || null;
+      console.warn("[CollegeAssessment] Video upload failed after retries:", lastError);
+      return null;
     } catch (err) {
       console.warn("[CollegeAssessment] Video upload exception:", err);
       return null;
@@ -480,11 +526,15 @@ export default function CollegeAssessmentSession() {
     }
   };
 
-  // Start / stop video recorder + fullscreen when call connects
+  // Start / stop video recorder + fullscreen when call connects (re-tries if camera stream mounts slightly later)
   useEffect(() => {
     if (isConnected) {
-      sessionStartTimeRef.current = Date.now();
-      startVideoRecording();
+      if (!sessionStartTimeRef.current) {
+        sessionStartTimeRef.current = Date.now();
+      }
+      if (hasCameraPermission && mediaStreamRef.current) {
+        startVideoRecording();
+      }
       if (document.documentElement.requestFullscreen) {
         document.documentElement.requestFullscreen().catch(() => { });
       }
@@ -493,7 +543,7 @@ export default function CollegeAssessmentSession() {
         document.exitFullscreen().catch(() => { });
       }
     }
-  }, [isConnected]);
+  }, [isConnected, hasCameraPermission]);
 
   // Timer countdown while connected
   useEffect(() => {
@@ -772,7 +822,10 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
     const videoBlob = await stopVideoRecordingAsync();
     const sessionId = crypto.randomUUID();
 
-    // Start bounded video upload (35s) in parallel with AI evaluation; backfill late uploads automatically
+    // Start bounded video upload (90s) in parallel with AI evaluation; backfill late uploads with tab-close guard
+    if (videoBlob && videoBlob.size > 0) {
+      setIsVideoSyncing(true);
+    }
     const rawVideoUploadPromise = uploadCandidateVideoToSupabase(
       videoBlob,
       sessionId,
@@ -781,7 +834,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
     );
     const videoUploadPromise = Promise.race([
       rawVideoUploadPromise,
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 35000))
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 90000))
     ]);
 
     const visionReport = getFinalVisionReport();
@@ -997,19 +1050,29 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
         toast.warning("Saved locally — retrying sync with Placement Portal...");
       }
 
-      // Backfill video URL cleanly if upload finishes after the 35s window
-      if (!uploadedVideoUrl && videoBlob && videoBlob.size > 0) {
+      if (uploadedVideoUrl) {
+        setIsVideoSyncing(false);
+      } else if (videoBlob && videoBlob.size > 0) {
+        // Continue awaiting upload in background and backfill videoUrl once finished
         rawVideoUploadPromise
-          .then((lateUrl) => {
+          .then(async (lateUrl) => {
             if (lateUrl) {
-              void collegeService.recordStudentDriveResultAsync({
+              await collegeService.recordStudentDriveResultAsync({
                 ...resultPayload,
                 videoUrl: lateUrl,
               });
+              toast.success("Recorded video finished uploading to Placement Portal!");
             }
           })
-          .catch(() => { });
+          .catch(() => { })
+          .finally(() => {
+            setIsVideoSyncing(false);
+          });
+      } else {
+        setIsVideoSyncing(false);
       }
+    } else {
+      setIsVideoSyncing(false);
     }
 
     stopCamera();
@@ -1193,6 +1256,12 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                     ? `Your full conversation, recorded video, and non-verbal analytics have been synced to ${drive?.collegeName || "the Recruitment Portal"} for review.`
                     : `Your overall score (${finalScore}%), full transcript, video recording, and non-verbal scorecard have been saved to ${drive?.collegeName || "the Placement Portal"}.`}
                 </p>
+                {isVideoSyncing && (
+                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-medium mt-2">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Finalizing recorded video upload — please keep this tab open for a few seconds...
+                  </div>
+                )}
               </div>
 
               {!isOpenSequentialTrack && finalMetrics && (

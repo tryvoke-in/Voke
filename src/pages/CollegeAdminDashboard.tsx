@@ -26,6 +26,7 @@ import {
 } from "@/services/collegeService";
 import { ScheduleInterviewModal } from "@/components/college/ScheduleInterviewModal";
 import { InterviewConversationTranscript } from "@/components/college/InterviewConversationTranscript";
+import { RecordedVideoPlayer } from "@/components/college/RecordedVideoPlayer";
 import { NonVerbalScorecard } from "@/components/vision/NonVerbalScorecard";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
@@ -1616,28 +1617,17 @@ const CollegeAdminDashboard = () => {
 
               {/* Recorded Candidate Interview Video (Stored in Supabase Storage) */}
               {selectedCandidateForReport.candidate.videoUrl ? (
-                <div className="p-3.5 rounded-xl bg-muted/40 dark:bg-muted/20 border border-border space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-semibold text-foreground flex items-center gap-1.5">
-                      <Video className="w-4 h-4 text-blue-500" />
-                      Recorded Candidate Interview Video
-                    </span>
-                    <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
-                      Supabase Storage • Medium Compressed
-                    </span>
-                  </div>
-                  <video
-                    src={selectedCandidateForReport.candidate.videoUrl}
-                    controls
-                    playsInline
-                    className="w-full rounded-lg border border-border bg-black aspect-video object-cover max-h-64"
-                  />
-                </div>
+                <RecordedVideoPlayer
+                  videoUrl={selectedCandidateForReport.candidate.videoUrl}
+                  title="Recorded Candidate Interview Video"
+                  subtitle="Supabase Storage • Compressed"
+                  maxHeightClass="max-h-64"
+                />
               ) : (
                 <div className="p-3 rounded-xl bg-muted/30 border border-border/70 text-xs text-muted-foreground flex items-center gap-2">
                   <Video className="w-4 h-4 shrink-0 text-muted-foreground/70" />
                   <span>
-                    No recorded video attached for this attempt (completed before Supabase video recording was deployed or camera stream was unavailable).
+                    No recorded video attached for this attempt (camera was unavailable or upload timed out before tab closed).
                   </span>
                 </div>
               )}
@@ -1929,33 +1919,16 @@ const CollegeAdminDashboard = () => {
                       )}
 
                       {latestVideoUrl ? (
-                        <div className="p-4 rounded-xl bg-card border border-border/70 space-y-2.5">
-                          <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="font-bold text-foreground flex items-center gap-1.5 uppercase tracking-wider">
-                              <Video className="w-4 h-4 text-blue-500" />
-                              Recorded Interview Video{activeItem ? ` • ${activeItem.title}` : ""}
-                            </span>
-                            <a
-                              href={latestVideoUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:underline"
-                            >
-                              Open Video URL ↗
-                            </a>
-                          </div>
-                          <video
-                            src={latestVideoUrl}
-                            controls
-                            playsInline
-                            className="w-full rounded-lg border border-border bg-black aspect-video object-cover max-h-72"
-                          />
-                        </div>
+                        <RecordedVideoPlayer
+                          videoUrl={latestVideoUrl}
+                          title={`Recorded Interview Video${activeItem ? ` • ${activeItem.title}` : ""}`}
+                          maxHeightClass="max-h-72"
+                        />
                       ) : (
                         <div className="p-3.5 rounded-xl bg-muted/30 border border-border/70 text-xs text-muted-foreground flex items-center gap-2">
                           <Video className="w-4 h-4 shrink-0 text-muted-foreground/70" />
                           <span>
-                            No recorded video attached yet (existing attempts from before video upload was deployed do not have video; new completed interviews store video here).
+                            No recorded video attached yet (camera was unavailable or upload timed out before tab closed).
                           </span>
                         </div>
                       )}
