@@ -172,7 +172,15 @@ const CollegeDriveDetails: React.FC = () => {
   }, [driveId, navigate]);
 
   if (!drive) {
-    return (
+    const liveReportCandidate = selectedCandidateForReport
+    ? (drive.candidates?.find(
+        (c) =>
+          c.studentEmail?.toLowerCase().trim() ===
+          selectedCandidateForReport.candidate.studentEmail?.toLowerCase().trim()
+      ) || selectedCandidateForReport.candidate)
+    : null;
+
+  return (
       <div className="min-h-screen bg-background flex flex-col">
         <DriveHeader />
         <div className="flex-1 flex items-center justify-center">
@@ -214,6 +222,14 @@ const CollegeDriveDetails: React.FC = () => {
               "O(N log N) avg vs worst, memory auxiliary space",
           },
         ];
+
+  const liveReportCandidate = selectedCandidateForReport
+    ? (drive.candidates?.find(
+        (c) =>
+          c.studentEmail?.toLowerCase().trim() ===
+          selectedCandidateForReport.candidate.studentEmail?.toLowerCase().trim()
+      ) || selectedCandidateForReport.candidate)
+    : null;
 
   return (
     <div className="min-h-screen bg-background flex flex-col text-foreground selection:bg-blue-500/30">
@@ -355,7 +371,15 @@ const CollegeDriveDetails: React.FC = () => {
               <div className="space-y-3 animate-in slide-in-from-top-2 fade-in duration-200">
                 {customQuestions.map((q, idx) => {
                   const isCoding = q.type === "coding";
-                  return (
+                  const liveReportCandidate = selectedCandidateForReport
+    ? (drive.candidates?.find(
+        (c) =>
+          c.studentEmail?.toLowerCase().trim() ===
+          selectedCandidateForReport.candidate.studentEmail?.toLowerCase().trim()
+      ) || selectedCandidateForReport.candidate)
+    : null;
+
+  return (
                     <div
                       key={idx}
                       className="p-3.5 rounded-lg bg-muted/40 dark:bg-black/40 border border-border/50 text-sm space-y-1.5"
@@ -456,7 +480,15 @@ const CollegeDriveDetails: React.FC = () => {
                           (candidate.score !== undefined &&
                             candidate.score >= (drive.passingScore || 75)));
 
-                      return (
+                      const liveReportCandidate = selectedCandidateForReport
+    ? (drive.candidates?.find(
+        (c) =>
+          c.studentEmail?.toLowerCase().trim() ===
+          selectedCandidateForReport.candidate.studentEmail?.toLowerCase().trim()
+      ) || selectedCandidateForReport.candidate)
+    : null;
+
+  return (
                         <TableRow
                           key={candidate.studentEmail}
                           className="border-border/50 transition-colors hover:bg-muted/30"
@@ -589,7 +621,7 @@ const CollegeDriveDetails: React.FC = () => {
       </main>
 
       {/* Candidate AI Evaluation Report Modal */}
-      {selectedCandidateForReport && (
+      {selectedCandidateForReport && liveReportCandidate && (
         <Dialog
           open={!!selectedCandidateForReport}
           onOpenChange={() => setSelectedCandidateForReport(null)}
@@ -603,19 +635,19 @@ const CollegeDriveDetails: React.FC = () => {
                 </DialogTitle>
                 <Badge
                   className={
-                    selectedCandidateForReport.candidate.scorePending ||
-                    typeof selectedCandidateForReport.candidate.score !== "number"
+                    liveReportCandidate.scorePending ||
+                    typeof liveReportCandidate.score !== "number"
                       ? "bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30 text-xs px-2.5 py-0.5 font-bold uppercase"
-                      : (selectedCandidateForReport.candidate.score || 0) >=
+                      : (liveReportCandidate.score || 0) >=
                           (selectedCandidateForReport.drive.passingScore || 75)
                         ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-xs px-2.5 py-0.5 font-bold uppercase"
                         : "bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30 text-xs px-2.5 py-0.5 font-bold uppercase"
                   }
                 >
-                  {selectedCandidateForReport.candidate.scorePending ||
-                  typeof selectedCandidateForReport.candidate.score !== "number"
+                  {liveReportCandidate.scorePending ||
+                  typeof liveReportCandidate.score !== "number"
                     ? "SUBMITTED (PENDING SYNC)"
-                    : (selectedCandidateForReport.candidate.score || 0) >=
+                    : (liveReportCandidate.score || 0) >=
                         (selectedCandidateForReport.drive.passingScore || 75)
                       ? "🎉 SELECTED"
                       : "NOT SELECTED"}
@@ -632,18 +664,18 @@ const CollegeDriveDetails: React.FC = () => {
               <div className="p-4 rounded-xl bg-muted/30 dark:bg-muted/20 border border-border flex items-center justify-between gap-4">
                 <div>
                   <h3 className="font-bold text-base text-foreground">
-                    {selectedCandidateForReport.candidate.studentName ||
-                      selectedCandidateForReport.candidate.studentEmail}
+                    {liveReportCandidate.studentName ||
+                      liveReportCandidate.studentEmail}
                   </h3>
                   <p className="text-xs text-muted-foreground font-mono mt-0.5">
-                    {selectedCandidateForReport.candidate.studentEmail}
+                    {liveReportCandidate.studentEmail}
                   </p>
                   <p className="text-xs text-blue-700 dark:text-blue-400 font-medium mt-1.5 flex items-center gap-1.5">
                     <Check className="w-3 h-3" />
                     Completed:{" "}
-                    {selectedCandidateForReport.candidate.completedAt
+                    {liveReportCandidate.completedAt
                       ? new Date(
-                          selectedCandidateForReport.candidate.completedAt,
+                          liveReportCandidate.completedAt,
                         ).toLocaleString()
                       : "Recently"}
                   </p>
@@ -655,18 +687,18 @@ const CollegeDriveDetails: React.FC = () => {
                   </div>
                   <div
                     className={`text-3xl font-extrabold font-mono ${
-                      selectedCandidateForReport.candidate.scorePending ||
-                      typeof selectedCandidateForReport.candidate.score !== "number"
+                      liveReportCandidate.scorePending ||
+                      typeof liveReportCandidate.score !== "number"
                         ? "text-blue-600 dark:text-blue-400"
-                        : (selectedCandidateForReport.candidate.score || 0) >=
+                        : (liveReportCandidate.score || 0) >=
                             (selectedCandidateForReport.drive.passingScore || 75)
                           ? "text-emerald-600 dark:text-emerald-400"
                           : "text-rose-600 dark:text-rose-400"
                     }`}
                   >
-                    {typeof selectedCandidateForReport.candidate.score === "number" &&
-                    !selectedCandidateForReport.candidate.scorePending
-                      ? `${selectedCandidateForReport.candidate.score}%`
+                    {typeof liveReportCandidate.score === "number" &&
+                    !liveReportCandidate.scorePending
+                      ? `${liveReportCandidate.score}%`
                       : "--"}
                   </div>
                   <div className="text-[10px] text-muted-foreground mt-1 font-medium">
@@ -683,14 +715,14 @@ const CollegeDriveDetails: React.FC = () => {
                   Summary:
                 </span>
                 <p className="text-foreground/80 leading-relaxed pl-5 border-l-2 border-blue-200 dark:border-blue-800 ml-2">
-                  {selectedCandidateForReport.candidate.feedback}
+                  {liveReportCandidate.feedback}
                 </p>
               </div>
 
               {/* Proctoring & Anti-Cheat Integrity Report */}
-              {typeof selectedCandidateForReport.candidate.antiCheatViolations === "number" && (
+              {typeof liveReportCandidate.antiCheatViolations === "number" && (
                 <div className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${
-                  selectedCandidateForReport.candidate.antiCheatViolations === 0
+                  liveReportCandidate.antiCheatViolations === 0
                     ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
                     : "bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300"
                 }`}>
@@ -699,17 +731,17 @@ const CollegeDriveDetails: React.FC = () => {
                     Proctoring &amp; Tab-Focus Integrity
                   </span>
                   <span className="font-mono font-bold">
-                    {selectedCandidateForReport.candidate.antiCheatViolations === 0
+                    {liveReportCandidate.antiCheatViolations === 0
                       ? "Clean (0 Tab-Switch Violations)"
-                      : `${selectedCandidateForReport.candidate.antiCheatViolations} Violation${selectedCandidateForReport.candidate.antiCheatViolations > 1 ? "s" : ""} Flagged`}
+                      : `${liveReportCandidate.antiCheatViolations} Violation${liveReportCandidate.antiCheatViolations > 1 ? "s" : ""} Flagged`}
                   </span>
                 </div>
               )}
 
               {/* Recorded Candidate Interview Video (Stored in Supabase Storage) */}
-              {selectedCandidateForReport.candidate.videoUrl ? (
+              {liveReportCandidate.videoUrl ? (
                 <RecordedVideoPlayer
-                  videoUrl={selectedCandidateForReport.candidate.videoUrl}
+                  videoUrl={liveReportCandidate.videoUrl}
                   title="Recorded Candidate Interview Video"
                   maxHeightClass="max-h-64"
                 />
@@ -724,31 +756,32 @@ const CollegeDriveDetails: React.FC = () => {
 
               {/* AI & Candidate Conversation Transcript (Below Video) */}
               <InterviewConversationTranscript
-                transcript={selectedCandidateForReport.candidate.transcript}
-                answers={selectedCandidateForReport.candidate.answers}
-                videoUrl={selectedCandidateForReport.candidate.videoUrl}
-                studentEmail={selectedCandidateForReport.candidate.studentEmail}
-                candidateName={selectedCandidateForReport.candidate.studentName}
-                completedAt={selectedCandidateForReport.candidate.completedAt}
+                transcript={liveReportCandidate.transcript}
+                answers={liveReportCandidate.answers}
+                videoUrl={liveReportCandidate.videoUrl}
+                studentEmail={liveReportCandidate.studentEmail}
+                driveId={selectedCandidateForReport.drive.id}
+                candidateName={liveReportCandidate.studentName}
+                completedAt={liveReportCandidate.completedAt}
               />
 
               {/* Full AI Vision & Non-Verbal Telemetry Scorecard */}
-              {selectedCandidateForReport.candidate.visionReport && (
-                <NonVerbalScorecard report={selectedCandidateForReport.candidate.visionReport} />
+              {liveReportCandidate.visionReport && (
+                <NonVerbalScorecard report={liveReportCandidate.visionReport} />
               )}
 
               {/* Question-by-Question breakdown */}
-              {selectedCandidateForReport.candidate.answers &&
-                selectedCandidateForReport.candidate.answers.length > 0 && (
+              {liveReportCandidate.answers &&
+                liveReportCandidate.answers.length > 0 && (
                   <div className="space-y-4 pt-2">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
                       Question-by-Question Evaluation (
-                      {selectedCandidateForReport.candidate.answers.length}{" "}
+                      {liveReportCandidate.answers.length}{" "}
                       Questions)
                       <div className="h-px flex-1 bg-border ml-2"></div>
                     </h4>
 
-                    {selectedCandidateForReport.candidate.answers.map(
+                    {liveReportCandidate.answers.map(
                       (ans, idx) => (
                         <div
                           key={idx}

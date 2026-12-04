@@ -17,6 +17,7 @@ interface InterviewConversationTranscriptProps {
   answers?: CandidateQuestionAnswer[];
   videoUrl?: string;
   studentEmail?: string;
+  driveId?: string;
   candidateName?: string;
   completedAt?: string;
   title?: string;
@@ -35,6 +36,7 @@ export const InterviewConversationTranscript: React.FC<InterviewConversationTran
   answers,
   videoUrl,
   studentEmail,
+  driveId,
   candidateName,
   completedAt,
   title = "Interview Conversation Transcript",
@@ -94,6 +96,7 @@ export const InterviewConversationTranscript: React.FC<InterviewConversationTran
           answers,
           videoUrl,
           studentEmail,
+          driveId,
           completedAt,
         });
         if (!cancelled) {
@@ -111,7 +114,7 @@ export const InterviewConversationTranscript: React.FC<InterviewConversationTran
     return () => {
       cancelled = true;
     };
-  }, [transcript, fallbackSessionTranscript, answers, videoUrl, studentEmail, completedAt, initialDirect, initialFallbackSess]);
+  }, [transcript, fallbackSessionTranscript, answers, videoUrl, studentEmail, driveId, completedAt, initialDirect, initialFallbackSess]);
 
   const cleanCandidateLabel = candidateName?.trim() || studentEmail?.split("@")[0] || "Candidate";
 

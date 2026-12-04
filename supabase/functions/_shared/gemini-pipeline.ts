@@ -44,6 +44,8 @@ export interface GeminiPipelineOptions {
   systemPrompt: string;
   responseSchema?: any;
   temperature?: number;
+  wallBudgetMs?: number;
+  perRequestTimeoutMs?: number;
 }
 
 export interface GeminiPipelineResult {
@@ -76,7 +78,8 @@ export async function callGeminiPipeline(options: GeminiPipelineOptions, isStrea
 
   let allErrors: string[] = [];
   const pipelineStartMs = Date.now();
-  const MAX_GEMINI_WALL_MS = 9000; // Leave generous Edge Function budget for Groq failover
+  const MAX_GEMINI_WALL_MS = options.wallBudgetMs ?? 9000; // 9s default for voice turns; callers like batch eval pass higher budget
+  const PER_REQ_TIMEOUT_MS = options.perRequestTimeoutMs ?? 4000;
   const startOffset = keys.length > 0 ? (roundRobinCounter++ % keys.length) : 0;
   const rotatedIndices = Array.from({ length: keys.length }, (_, i) => (startOffset + i) % keys.length);
   const healthyKeyIndices = rotatedIndices.filter(idx => !isGeminiKeyInCooldown(keys[idx]));
@@ -119,7 +122,7 @@ export async function callGeminiPipeline(options: GeminiPipelineOptions, isStrea
         const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + currentModel + ':' + endpoint + (isStream ? '&key=' : '?key=') + apiKey;
 
         const controller = new AbortController();
-        timeoutId = setTimeout(() => controller.abort(), Math.min(4000, remainingMs));
+        timeoutId = setTimeout(() => controller.abort(), Math.min(PER_REQ_TIMEOUT_MS, remainingMs));
 
         const response = await fetch(url, {
           method: 'POST',

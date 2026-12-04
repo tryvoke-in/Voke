@@ -214,6 +214,7 @@ export default function CollegeAssessmentSession() {
 
   const sessionStartTimeRef = useRef<number>(Date.now());
   const isEndingRef = useRef<boolean>(false);
+  const earlyEndConfirmRef = useRef<number>(0);
   const triggerEndRef = useRef<((force?: boolean) => void) | null>(null);
 
   // Vision & Non-Verbal Telemetry Engine (Eye contact, reading detection, posture, composure)
@@ -812,6 +813,20 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
       return;
     }
 
+    const preCheckResponses = logs
+      .filter((l) => l.role === "user")
+      .map((l) => stripControlTags(l.text || ""))
+      .filter(Boolean);
+
+    if (!forceTerminate && preCheckResponses.length === 0) {
+      const now = Date.now();
+      if (now - earlyEndConfirmRef.current > 6000) {
+        earlyEndConfirmRef.current = now;
+        toast.warning("No spoken or typed answer detected yet! Answer first, or click 'End Interview' again within 6s to submit as empty.", { duration: 6000 });
+        return;
+      }
+    }
+
     isEndingRef.current = true;
     stopTracking();
     disconnect();
@@ -892,10 +907,12 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
     setEvaluationStage("Running load-balanced AI verbal & competency evaluation...");
 
     try {
-      const formattedMessages = logs.map((l) => ({
-        role: l.role,
-        content: stripControlTags(l.text || l.text)
-      }));
+      const formattedMessages = logs
+        .map((l) => ({
+          role: l.role,
+          content: stripControlTags(l.text || "")
+        }))
+        .filter((m) => m.content.length > 0);
 
       // Call distributed load-balanced College Evaluator (5-key Groq Redis pool + Gemini failover)
       // AND evaluate-interview (multi-key Gemini + Groq pool) in parallel when responses exist
@@ -904,7 +921,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
           supabase.functions
             .invoke("college-interview-evaluator", {
               body: {
-                answers: structuredAnswers.map((a) => ({
+                answers: structuredAnswers.slice(0, 35).map((a) => ({
                   questionId: a.questionId,
                   question: a.question,
                   studentAnswer: a.studentAnswer,

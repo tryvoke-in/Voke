@@ -15,9 +15,16 @@ Deno.serve(async (req: Request) => {
   try {
     const { messages, interview_type } = await req.json();
 
+    const cleanMessages = (messages || [])
+      .map((m: any) => ({
+        role: m?.role === "assistant" ? "assistant" : "user",
+        content: String(m?.content || "").replace(/\[(?:INTERVIEW_COMPLETE|VERDICT:(?:PASS|FAIL)|START_CODING|END_CODING|DETAILED_FEEDBACK|APPROACH_VERIFIED|CODING_ROUND)\]/gi, "").trim(),
+      }))
+      .filter((m: any) => m.content.length > 0);
+
     // Check if there are any user messages
-    const userMessages = (messages || []).filter((m: any) => m.role === "user");
-    const totalUserTextLength = userMessages.reduce((sum: number, m: any) => sum + (m.content || "").trim().length, 0);
+    const userMessages = cleanMessages.filter((m: any) => m.role === "user");
+    const totalUserTextLength = userMessages.reduce((sum: number, m: any) => sum + m.content.length, 0);
 
     if (userMessages.length === 0 || totalUserTextLength === 0) {
       console.log("No user responses detected. Returning invalid attempt response.");
@@ -79,10 +86,20 @@ Deno.serve(async (req: Request) => {
       "personality_cluster": "Cluster Name from list"
     }`;
 
-    const geminiContents = messages.map((msg: any) => ({
-      role: msg.role === "assistant" ? "model" : "user",
-      parts: [{ text: msg.content }]
-    }));
+    const transcriptText = cleanMessages
+      .map((msg: any) => `${msg.role === "assistant" ? "Interviewer" : "Candidate"}: ${msg.content}`)
+      .join("\n\n");
+
+    const geminiContents = [
+      {
+        role: "user",
+        parts: [
+          {
+            text: `Evaluate the following ${interview_type || "interview"} transcript carefully and return ONLY the JSON evaluation report matching the schema.\n\n--- TRANSCRIPT START ---\n${transcriptText}\n--- TRANSCRIPT END ---`,
+          },
+        ],
+      },
+    ];
 
     const responseSchema = {
       type: "OBJECT",
@@ -127,14 +144,16 @@ Deno.serve(async (req: Request) => {
     let success = false;
     let providerUsed = "";
 
-    // STEP 3: Gemini 3.8 Flash via Gemini Pipeline
-    console.log("Executing Step 3: Gemini 3.8 Flash Final Report Evaluation...");
+    // STEP 3: Gemini Evaluation with generous wall budget for 20-50 turn transcripts
+    console.log("Executing Step 3: Gemini Final Report Evaluation...");
     const geminiRes = await callGeminiPipeline({
-      modelName: "gemini-3.8-flash",
+      modelName: "gemini-3.5-flash-lite",
       geminiContents,
       systemPrompt,
       responseSchema,
       temperature: 0.3,
+      wallBudgetMs: 35000,
+      perRequestTimeoutMs: 10000,
     });
 
     if (geminiRes.ok && geminiRes.aiContent) {
@@ -148,7 +167,7 @@ Deno.serve(async (req: Request) => {
           model: "llama-3.3-70b-versatile",
           messages: [
             { role: "system", content: systemPrompt },
-            ...messages
+            { role: "user", content: geminiContents[0].parts[0].text }
           ],
           temperature: 0.3,
           responseFormatJson: true,

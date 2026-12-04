@@ -47,9 +47,9 @@ const corsHeaders = {
 // ─── Constants ────────────────────────────────────────────────────────────────
 const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
 const GROQ_MODEL = "llama-3.3-70b-versatile";
-const MAX_ANSWERS = 15;
-const MAX_TOTAL_CHARS = 60_000;
-const GROQ_TIMEOUT_MS = 55_000; // Edge function timeout is 60s — leave 5s buffer
+const MAX_ANSWERS = 35;
+const MAX_TOTAL_CHARS = 120_000;
+const GROQ_TIMEOUT_MS = 50_000; // Edge function timeout is 60s — leave 10s buffer
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface AnswerInput {
@@ -179,7 +179,7 @@ Deno.serve(async (req: Request) => {
         { role: "user", content: userPrompt },
       ],
       temperature: 0.25,
-      maxTokens: 2048,
+      maxTokens: 4096,
       responseFormatJson: true,
       timeoutMs: GROQ_TIMEOUT_MS,
     });
@@ -193,6 +193,8 @@ Deno.serve(async (req: Request) => {
         geminiContents: [{ role: "user", parts: [{ text: userPrompt }] }],
         systemPrompt,
         temperature: 0.25,
+        wallBudgetMs: 32000,
+        perRequestTimeoutMs: 18000,
       });
       if (geminiRes.ok && geminiRes.aiContent) {
         evalResult = parseGroqResponse(geminiRes.aiContent, sanitizedAnswers, driveInfo.passingScore);
@@ -297,16 +299,18 @@ function parseGroqResponse(
     parsed = JSON.parse(cleaned.substring(start, end + 1));
   }
 
-  const overallScore = clamp(Number(parsed.overallScore) || 70, 0, 100);
+  const rawOverall = Number(parsed.overallScore);
+  const overallScore = clamp(Number.isFinite(rawOverall) ? rawOverall : 50, 0, 100);
 
   // Ensure perAnswerScores covers all questions
   const perAnswerMap = new Map<string, PerAnswerScore>();
   if (Array.isArray(parsed.perAnswerScores)) {
     for (const item of parsed.perAnswerScores) {
       if (item.questionId) {
+        const rawItemScore = Number(item.score);
         perAnswerMap.set(String(item.questionId), {
           questionId: String(item.questionId),
-          score: clamp(Number(item.score) || 70, 0, 100),
+          score: clamp(Number.isFinite(rawItemScore) ? rawItemScore : overallScore, 0, 100),
           aiFeedback: String(item.aiFeedback || "Evaluated by AI."),
         });
       }
@@ -332,9 +336,9 @@ function parseGroqResponse(
     improvements: toStringArray(parsed.improvements, 3),
     perAnswerScores,
     metrics: {
-      technical_accuracy: clamp(Number(parsed.metrics?.technical_accuracy) || overallScore, 0, 100),
-      communication: clamp(Number(parsed.metrics?.communication) || overallScore, 0, 100),
-      problem_solving: clamp(Number(parsed.metrics?.problem_solving) || overallScore, 0, 100),
+      technical_accuracy: clamp(Number.isFinite(Number(parsed.metrics?.technical_accuracy)) ? Number(parsed.metrics?.technical_accuracy) : overallScore, 0, 100),
+      communication: clamp(Number.isFinite(Number(parsed.metrics?.communication)) ? Number(parsed.metrics?.communication) : overallScore, 0, 100),
+      problem_solving: clamp(Number.isFinite(Number(parsed.metrics?.problem_solving)) ? Number(parsed.metrics?.problem_solving) : overallScore, 0, 100),
     },
   };
 }

@@ -3440,6 +3440,7 @@ export const collegeService = {
     answers?: CandidateQuestionAnswer[];
     videoUrl?: string;
     studentEmail?: string;
+    driveId?: string;
     completedAt?: string;
   }): Promise<{
     entries: InterviewTranscriptEntry[];
@@ -3564,13 +3565,27 @@ export const collegeService = {
 
       // 3. Check Supabase waitlist college_candidate_result directly (cross-device primary store, no new SQL needed)
       if (cleanEmail && cleanEmail.includes("@")) {
-        const { data: candRows } = await supabase
-          .from('waitlist')
-          .select('phone_number, created_at')
-          .eq('status', 'college_candidate_result')
-          .ilike('email', `%__${cleanEmail}@candidate.voke.internal`)
-          .order('created_at', { ascending: false })
-          .limit(10);
+        const cleanDriveId = (params.driveId || "").trim();
+        let candRows: any[] | null = null;
+        if (cleanDriveId) {
+          const { data: exactRows } = await supabase
+            .from('waitlist')
+            .select('phone_number, created_at')
+            .eq('status', 'college_candidate_result')
+            .eq('email', `${cleanDriveId}__${cleanEmail}@candidate.voke.internal`)
+            .limit(1);
+          candRows = exactRows;
+        }
+        if (!candRows || candRows.length === 0) {
+          const { data: wildRows } = await supabase
+            .from('waitlist')
+            .select('phone_number, created_at')
+            .eq('status', 'college_candidate_result')
+            .ilike('email', `%__${cleanEmail}@candidate.voke.internal`)
+            .order('created_at', { ascending: false })
+            .limit(10);
+          candRows = wildRows;
+        }
 
         if (candRows && candRows.length > 0) {
           for (const row of candRows) {
