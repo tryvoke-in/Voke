@@ -831,6 +831,10 @@ const AdminDashboard = () => {
     });
   })();
 
+  const avgFeedbackRating = feedbackEntries.length > 0
+    ? (feedbackEntries.reduce((sum, f) => sum + (Number(f.rating) || 0), 0) / feedbackEntries.length).toFixed(1)
+    : "0.0";
+
   const stats = [
     { title: "Total Users", value: users.length.toString(), change: `Registered`, icon: Users, color: "text-blue-400", bg: "bg-blue-500/10", data: [40, 30, 45, 50, 65, 60, 70] },
     { title: "Partner Colleges", value: colleges.length.toString(), change: "Active", icon: GraduationCap, color: "text-indigo-400", bg: "bg-indigo-500/10", data: [2, 3, 4, 6, 8, 10, colleges.length] },
@@ -848,7 +852,16 @@ const AdminDashboard = () => {
       onSync: () => fetchSessionStats(true),
       isSyncing: isRecountingSessions
     },
-    { title: "Avg AI Score", value: avgAiScore, change: "DB Avg", icon: Award, color: "text-amber-400", bg: "bg-amber-500/10", data: [72, 75, 74, 78, 80, 81, 82] },
+    {
+      title: "Total Feedbacks",
+      value: feedbackEntries.length.toString(),
+      change: "Responses",
+      icon: Star,
+      color: "text-amber-400",
+      bg: "bg-amber-500/10",
+      subtitle: feedbackEntries.length > 0 ? `Avg ${avgFeedbackRating} / 5 ★ rating` : "Post-interview submissions",
+      data: [10, 20, 35, 50, 65, 80, feedbackEntries.length]
+    },
   ];
 
   const getChartData = () => {
@@ -1088,7 +1101,7 @@ const AdminDashboard = () => {
                             </button>
                           )}
                           <span className={`text-xs font-medium px-2 py-1 rounded-full ${
-                            stat.change.startsWith('+') || stat.change === 'Stable' || stat.change === 'Active' || stat.change === 'Registered' || stat.change === 'Live DB' || stat.change === 'DB Avg'
+                            stat.change.startsWith('+') || stat.change === 'Stable' || stat.change === 'Active' || stat.change === 'Registered' || stat.change === 'Live DB' || stat.change === 'Responses'
                               ? 'bg-green-500/10 text-green-400' 
                               : 'bg-red-500/10 text-red-400'
                           }`}>
