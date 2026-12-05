@@ -28,6 +28,10 @@ interface UseGroqVoiceReturn {
     setIsSilentMode: (silent: boolean) => void;
     submitCurrentSpeech: () => void;
     speakText: (text: string) => Promise<void>;
+    manualSubmitMode: boolean;
+    setManualSubmitMode: (manual: boolean) => void;
+    speechRate: number;
+    setSpeechRate: (rate: number) => void;
 }
 
 interface UseGroqVoiceProps {
@@ -46,6 +50,8 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
     const [volume, setVolume] = useState(0);
     const [logs, setLogs] = useState<MessageLog[]>([]);
     const [apiLabel, setApiLabel] = useState<string>('(primary 3.1)');
+    const [manualSubmitMode, _setManualSubmitMode] = useState<boolean>(false);
+    const [speechRate, _setSpeechRate] = useState<number>(1.0);
 
     // 2. All useRef hooks
     const isSilentModeRef = useRef<boolean>(false);
@@ -66,6 +72,19 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
     const startListeningRef = useRef<() => Promise<void>>();
     const preferMediaRecorderRef = useRef<boolean>(false);
     const manualSubmitRef = useRef<boolean>(false);
+    const manualSubmitModeRef = useRef<boolean>(false);
+    const speechRateRef = useRef<number>(1.0);
+
+    const setManualSubmitMode = useCallback((manual: boolean) => {
+        manualSubmitModeRef.current = manual;
+        _setManualSubmitMode(manual);
+    }, []);
+
+    const setSpeechRate = useCallback((rate: number) => {
+        const clamped = Math.min(1.5, Math.max(0.7, rate));
+        speechRateRef.current = clamped;
+        _setSpeechRate(clamped);
+    }, []);
 
     // Sync refs with state
     useEffect(() => {
@@ -249,7 +268,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                     utterance.lang = 'en-US';
                 }
 
-                utterance.rate = 1.0;
+                utterance.rate = speechRateRef.current || 1.0;
                 utterance.pitch = 1.0;
 
                 resumeTimerRef.current = setInterval(() => {
@@ -384,9 +403,20 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
     };
 
     const transcribeAudio = async (audioBlob: Blob): Promise<string> => {
+        const WHISPER_SILENCE_HALLUCINATIONS = new Set([
+            'thank you', 'thank you.', 'thanks', 'thanks.', 'thanks for watching',
+            'thank you for watching', 'thank you for watching.', 'you', 'you.',
+            'bye', 'bye.', 'subtitles by', 'amara.org', '.', '..', '...'
+        ]);
+
         const cleanTranscript = (raw: string): string => {
             const trimmed = (raw || '').trim();
             if (!trimmed || trimmed === '[SILENCE]' || trimmed === '[NO_SPEECH]' || /^\[.*\]$/.test(trimmed)) {
+                return '';
+            }
+            const lower = trimmed.toLowerCase().replace(/\s+/g, ' ');
+            if (WHISPER_SILENCE_HALLUCINATIONS.has(lower)) {
+                console.log('[useGroqVoice] Filtered likely Whisper silence hallucination:', trimmed);
                 return '';
             }
             return trimmed;
@@ -697,15 +727,15 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                     lastSpeechTime = Date.now();
                 } else if (speechStarted) {
                     const elapsedSilence = Date.now() - lastSpeechTime;
-                    // Allow natural 1.8s pauses inside answers before submitting
-                    if (elapsedSilence > 1800) {
+                    // Allow generous 3.8s pauses inside answers before auto-submitting; skip auto-stop in Think/Manual Mode
+                    if (!manualSubmitModeRef.current && elapsedSilence > 3800) {
                         if (mediaRecorder.state === 'recording') {
                             mediaRecorder.stop();
                         }
                         return;
                     }
                 } else {
-                    if (elapsed > 8000) {
+                    if (!manualSubmitModeRef.current && elapsed > 14000) {
                         if (mediaRecorder.state === 'recording') {
                             mediaRecorder.stop();
                         }
@@ -814,12 +844,13 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
 
                 const resetSilenceTimer = () => {
                     if (silenceTimer) clearTimeout(silenceTimer);
+                    if (manualSubmitModeRef.current) return;
                     silenceTimer = setTimeout(() => {
-                        if (recognitionRef.current && isListeningRef.current) {
-                            console.log('[useGroqVoice] Silence detected. Stopping recognition manually.');
+                        if (recognitionRef.current && isListeningRef.current && !manualSubmitModeRef.current) {
+                            console.log('[useGroqVoice] Silence detected (4.8s). Stopping recognition manually.');
                             try { recognitionRef.current.stop(); } catch (e) { }
                         }
-                    }, 2500);
+                    }, 4800);
                 };
 
                 recognition.onstart = () => {
@@ -1084,6 +1115,10 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         isSilentMode,
         setIsSilentMode,
         submitCurrentSpeech,
-        speakText: speakResponse
+        speakText: speakResponse,
+        manualSubmitMode,
+        setManualSubmitMode,
+        speechRate,
+        setSpeechRate
     };
 }

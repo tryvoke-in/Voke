@@ -140,7 +140,11 @@ export default function CollegeAssessmentSession() {
     sendHiddenContext,
     sendMessage,
     submitCurrentSpeech,
-    speakText
+    speakText,
+    manualSubmitMode,
+    setManualSubmitMode,
+    speechRate,
+    setSpeechRate
   } = useGroqVoice({ brain: standardBrainRef.current });
 
   const isConnected = status === LiveStatus.CONNECTED;
@@ -1579,6 +1583,57 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                     >
                       <Send className="w-3.5 h-3.5" />
                       <span>Send Speech (Enter ↵)</span>
+                    </Button>
+
+                    <Button
+                      onClick={() => {
+                        const next = !manualSubmitMode;
+                        setManualSubmitMode(next);
+                        toast.info(
+                          next
+                            ? "Think Mode ON: AI won't auto-submit on pauses — press Enter or Send Speech when finished."
+                            : "Auto Submit ON: AI submits after a ~4.8s speaking pause."
+                        );
+                      }}
+                      variant={manualSubmitMode ? "default" : "outline"}
+                      size="sm"
+                      title="Toggle Manual Submit so pauses while thinking do not cut off your answer"
+                      className={`h-10 rounded-xl text-xs font-semibold gap-1.5 ${
+                        manualSubmitMode ? "bg-amber-600 hover:bg-amber-500 text-white border-amber-500" : ""
+                      }`}
+                    >
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>{manualSubmitMode ? "Think Mode: Manual" : "Think Mode: Auto"}</span>
+                    </Button>
+
+                    <Button
+                      onClick={() => {
+                        const lastAi = [...logs].reverse().find((l) => l.role === "assistant");
+                        if (lastAi?.text) {
+                          void speakText(lastAi.text);
+                        }
+                      }}
+                      variant="outline"
+                      size="sm"
+                      title="Replay the interviewer's current question"
+                      className="h-10 rounded-xl text-xs font-semibold gap-1.5"
+                    >
+                      <Volume2 className="w-3.5 h-3.5 text-primary" />
+                      <span className="hidden sm:inline">Repeat</span>
+                    </Button>
+
+                    <Button
+                      onClick={() => {
+                        const nextRate = speechRate === 1.0 ? 0.85 : speechRate === 0.85 ? 1.15 : 1.0;
+                        setSpeechRate(nextRate);
+                        toast.info(`AI voice speed set to ${nextRate}x`);
+                      }}
+                      variant="outline"
+                      size="sm"
+                      title="Cycle AI voice speed (0.85x / 1.0x / 1.15x)"
+                      className="h-10 rounded-xl text-xs font-mono font-semibold px-2.5"
+                    >
+                      {speechRate}x
                     </Button>
 
                     <Button
