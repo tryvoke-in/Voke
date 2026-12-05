@@ -915,7 +915,7 @@ export const MacBookHero3D: React.FC<MacBookHero3DProps> = React.memo(({
               <VokeLoader
                 fullScreen={false}
                 variant="dark"
-                message="Loading 3D Studio..."
+                message="Loading..."
               />
             </div>
           )}
