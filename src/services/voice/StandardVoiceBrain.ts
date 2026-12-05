@@ -81,7 +81,8 @@ export function isDuplicateAssistantQuestion(candidateResponse: string, previous
 
     const candidateTokens = candidateCore
         .split(" ")
-        .filter(w => w.length >= 4 && !GENERIC_NON_TOPIC_WORDS.has(w));
+        .map(stemSimple)
+        .filter(w => w.length >= 3 && !GENERIC_NON_TOPIC_WORDS.has(w) && !TECH_STOP_WORDS.has(w));
 
     for (const prev of previousAssistantMessages) {
         const cleanPrevFull = normalizeTextForComparison(prev);
@@ -93,16 +94,19 @@ export function isDuplicateAssistantQuestion(candidateResponse: string, previous
         if (prevCore === candidateCore) return true;
 
         // Prefix / containment check on substantial question stems
-        if (candidateCore.length >= 32 && prevCore.length >= 32) {
-            if (prevCore.includes(candidateCore.slice(0, 32)) || candidateCore.includes(prevCore.slice(0, 32))) {
+        if (candidateCore.length >= 28 && prevCore.length >= 28) {
+            if (prevCore.includes(candidateCore.slice(0, 28)) || candidateCore.includes(prevCore.slice(0, 28))) {
                 return true;
             }
         }
 
         const prevTokenSet = new Set(
-            prevCore.split(" ").filter(w => w.length >= 4 && !GENERIC_NON_TOPIC_WORDS.has(w))
+            prevCore
+                .split(" ")
+                .map(stemSimple)
+                .filter(w => w.length >= 3 && !GENERIC_NON_TOPIC_WORDS.has(w) && !TECH_STOP_WORDS.has(w))
         );
-        if (candidateTokens.length >= 4 && prevTokenSet.size >= 4) {
+        if (candidateTokens.length >= 3 && prevTokenSet.size >= 3) {
             let intersection = 0;
             for (const tok of candidateTokens) {
                 if (prevTokenSet.has(tok)) intersection++;
@@ -110,7 +114,7 @@ export function isDuplicateAssistantQuestion(candidateResponse: string, previous
             const union = new Set([...candidateTokens, ...prevTokenSet]).size;
             const jaccard = union > 0 ? intersection / union : 0;
             const overlapMin = intersection / Math.min(candidateTokens.length, prevTokenSet.size);
-            if (jaccard >= 0.62 || overlapMin >= 0.78) {
+            if (jaccard >= 0.45 || overlapMin >= 0.55 || intersection >= 5) {
                 return true;
             }
         }
@@ -143,8 +147,37 @@ function doesMessageCoverQuestion(messageText: string, questionText: string): bo
     for (const kw of qKeywords) {
         if (msgWordSet.has(kw)) matches++;
     }
-    const minMatches = qKeywords.length <= 3 ? 1 : 2;
-    return matches >= minMatches || matches / qKeywords.length >= 0.3;
+    const minMatches = qKeywords.length <= 2 ? 1 : qKeywords.length <= 5 ? 2 : 3;
+    const minRatio = qKeywords.length <= 4 ? 0.5 : 0.42;
+    return matches >= minMatches && matches / qKeywords.length >= minRatio;
+}
+
+/**
+ * Runtime safety check: returns true if `candidateResponse` repeats any already-asked
+ * assistant message OR re-asks any planned question already covered in `askedMask`.
+ */
+export function isQuestionAlreadyAsked(
+    candidateResponse: string,
+    previousAssistantMessages: string[],
+    orderedPlan: string[],
+    askedMask: boolean[]
+): boolean {
+    if (isDuplicateAssistantQuestion(candidateResponse, previousAssistantMessages)) {
+        return true;
+    }
+
+    const coreQuestion = extractCoreQuestionPart(candidateResponse);
+    for (let i = 0; i < orderedPlan.length; i++) {
+        if (!askedMask[i]) continue;
+        const cleanPlanQ = orderedPlan[i].replace(/^\[CODING_ROUND\]\s*/i, "");
+        if (
+            doesMessageCoverQuestion(coreQuestion, cleanPlanQ) ||
+            isDuplicateAssistantQuestion(coreQuestion, [cleanPlanQ])
+        ) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**
@@ -261,6 +294,10 @@ export class StandardVoiceBrain implements IVoiceBrain {
         const orderedPlan = extractOrderedPlan(sysPrompt);
         const isOpenSequential = isCollegeTechnical || isAmbassadorOrNonTech || isRoleHiring || orderedPlan.length > 0;
         const nonSystemMessages = fullMessages.filter((m) => m.role !== "system");
+        if (nonSystemMessages.length <= 2) {
+            this.sessionStartTimeMs = Date.now();
+            this.hasTriggeredCoding = false;
+        }
         const userTurnCount = nonSystemMessages.filter((m) => m.role === "user").length;
         const targetMatch = sysPrompt.match(/\[TARGET_QUESTIONS:(\d+)\]/);
         const targetQuestionCount = orderedPlan.length > 0
@@ -425,11 +462,11 @@ HOW TO RESPOND THIS TURN (EXACT PRO CONVERSATIONAL STYLE):
 
             if (!edgeErr && responseText && typeof responseText === 'string' && responseText.trim().length > 0 && !isErrorLeak) {
                 const trimmedEdge = responseText.trim();
-                if (!isDuplicateAssistantQuestion(trimmedEdge, previousAssistantQuestions)) {
+                if (!isQuestionAlreadyAsked(trimmedEdge, previousAssistantQuestions, orderedPlan, askedMask)) {
                     aiText = trimmedEdge;
                     console.log('✓ Edge Function generated question:', aiText, 'API:', detectedLabel || '(edge function)');
                 } else {
-                    console.warn('[StandardBrain] Rejected duplicate/static Edge Function response, failing over:', trimmedEdge);
+                    console.warn('[StandardBrain] Rejected duplicate/already-asked Edge Function response, failing over:', trimmedEdge);
                 }
             } else {
                 console.warn('[StandardBrain] Edge Function returned error or timed out, falling back to local engines...', edgeErr || 'empty');
@@ -499,13 +536,13 @@ HOW TO RESPOND THIS TURN (EXACT PRO CONVERSATIONAL STYLE):
                         }
                         if (text && text.trim().length > 0) {
                             const trimmedGem = text.trim();
-                            if (!isDuplicateAssistantQuestion(trimmedGem, previousAssistantQuestions)) {
+                            if (!isQuestionAlreadyAsked(trimmedGem, previousAssistantQuestions, orderedPlan, askedMask)) {
                                 aiText = trimmedGem;
                                 apiLabel = `(gemini ${model.replace('gemini-', '')})`;
                                 console.log(`✓ Gemini (${model}) generated:`, aiText);
                                 break;
                             }
-                            console.warn(`[StandardBrain] Rejected duplicate Gemini (${model}) response.`);
+                            console.warn(`[StandardBrain] Rejected duplicate/already-asked Gemini (${model}) response.`);
                         }
                     }
                 } catch (geminiErr) {
@@ -546,12 +583,12 @@ HOW TO RESPOND THIS TURN (EXACT PRO CONVERSATIONAL STYLE):
                         }
                         if (groqData?.choices?.[0]?.message?.content) {
                             const trimmedGroq = groqData.choices[0].message.content.trim();
-                            if (!isDuplicateAssistantQuestion(trimmedGroq, previousAssistantQuestions)) {
+                            if (!isQuestionAlreadyAsked(trimmedGroq, previousAssistantQuestions, orderedPlan, askedMask)) {
                                 aiText = trimmedGroq;
                                 apiLabel = '(groq 3.3 direct)';
                                 console.log('✓ Success with Direct Groq API:', aiText);
                             } else {
-                                console.warn('[StandardBrain] Rejected duplicate Direct Groq response.');
+                                console.warn('[StandardBrain] Rejected duplicate/already-asked Direct Groq response.');
                             }
                         }
                     }
@@ -647,15 +684,30 @@ HOW TO RESPOND THIS TURN (EXACT PRO CONVERSATIONAL STYLE):
                 }
             }
 
-            const duplicateDetected = isDuplicateAssistantQuestion(aiText, previousAssistantQuestions);
+            const duplicateDetected = isQuestionAlreadyAsked(
+                aiText,
+                previousAssistantQuestions,
+                orderedPlan,
+                askedMask
+            );
+            const missingQuestionPrompt = !aiText.includes("?");
             const mustAdvanceNow = !(seqProgress?.canProbeOnce ?? true);
             const advancedToNext = doesMessageCoverQuestion(aiText, cleanPlanned);
 
-            if (duplicateDetected || (mustAdvanceNow && !advancedToNext)) {
+            if (duplicateDetected || missingQuestionPrompt || (mustAdvanceNow && !advancedToNext)) {
                 console.warn(
-                    `[StandardBrain] Enforcing sequential question #${nextUnaskedIdx + 1} (${duplicateDetected ? "duplicate suppressed" : "mandatory advance after probe"}).`
+                    `[StandardBrain] Runtime blocker replacing response with next sequential question #${nextUnaskedIdx + 1} (${duplicateDetected ? "already asked/duplicate" : missingQuestionPrompt ? "no question asked" : "mandatory advance"}).`
                 );
-                aiText = `Got it, thanks for sharing that. Moving to our next question: ${prefixedPlanned}`;
+                // Preserve a short non-question acknowledgment sentence if valid; never keep a duplicated question
+                const firstSentence = aiText.split(/(?<=[.!])\s+/)[0]?.trim() || "";
+                const safeAck =
+                    firstSentence &&
+                    !firstSentence.includes("?") &&
+                    !isQuestionAlreadyAsked(firstSentence, previousAssistantQuestions, orderedPlan, askedMask) &&
+                    firstSentence.length <= 140
+                        ? firstSentence
+                        : "Got it, thank you.";
+                aiText = `${safeAck} Moving to question #${nextUnaskedIdx + 1}: ${prefixedPlanned}`;
             }
         } else if (aiText && isDuplicateAssistantQuestion(aiText, previousAssistantQuestions)) {
             aiText = "Thank you for explaining that. Let's continue with your next project experience or architectural trade-off you haven't shared yet.";
