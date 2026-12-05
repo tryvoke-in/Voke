@@ -41,8 +41,8 @@ serve(async (req: Request) => {
     }
 
     // Check if admin
-    const adminEmails = ["sharma.priyanshu3434@gmail.com", "nikhilbhor201@gmail.com", "ompawar396@gmail.com"];
-    if (!user.email || !adminEmails.includes(user.email)) {
+    const adminEmails = ["sharma.priyanshu3434@gmail.com", "nikhilbhor201@gmail.com", "ompawar396@gmail.com", "srivastavsrijal@gmail.com"];
+    if (!user.email || !adminEmails.includes(user.email.toLowerCase())) {
       return new Response(
         JSON.stringify({ error: "Unauthorized: Not an admin" }),
         { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }

@@ -10,6 +10,7 @@ const ADMIN_EMAILS = [
   "sharma.priyanshu3434@gmail.com",
   "nikhilbhor201@gmail.com",
   "ompawar396@gmail.com",
+  "srivastavsrijal@gmail.com",
 ];
 
 const ROLLUP_VERSION = 2;

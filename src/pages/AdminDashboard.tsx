@@ -22,7 +22,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { ADMIN_EMAIL, isAdminEmail } from "@/config/admin";
+import { ADMIN_EMAIL, ADMIN_EMAILS, isAdminEmail } from "@/config/admin";
 import { motion, AnimatePresence } from "framer-motion";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar } from 'recharts';
 import { Switch } from "@/components/ui/switch";
@@ -3096,7 +3096,10 @@ const AdminDashboard = () => {
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      const sql = `DROP POLICY IF EXISTS "Admins can view feedback" ON public.user_feedback;\nCREATE POLICY "Admins can view feedback"\n  ON public.user_feedback FOR SELECT\n  USING (\n    (auth.jwt() ->> 'email') IN (\n      'sharma.priyanshu3434@gmail.com',\n      'nikhilbhor201@gmail.com',\n      'ompawar396@gmail.com'${adminSessionEmail && !["sharma.priyanshu3434@gmail.com", "nikhilbhor201@gmail.com", "ompawar396@gmail.com"].includes(adminSessionEmail) ? `,\n      '${adminSessionEmail}'` : ""}\n    )\n  );`;
+                                      const emailsForPolicy = adminSessionEmail && !ADMIN_EMAILS.includes(adminSessionEmail.toLowerCase())
+                                        ? [...ADMIN_EMAILS, adminSessionEmail]
+                                        : ADMIN_EMAILS;
+                                      const sql = `DROP POLICY IF EXISTS "Admins can view feedback" ON public.user_feedback;\nCREATE POLICY "Admins can view feedback"\n  ON public.user_feedback FOR SELECT\n  USING (\n    lower(auth.jwt() ->> 'email') IN (\n      ${emailsForPolicy.map((e) => `'${e.toLowerCase()}'`).join(",\n      ")}\n    )\n  );`;
                                       navigator.clipboard.writeText(sql);
                                       toast.success("Copied SQL policy to clipboard");
                                     }}
