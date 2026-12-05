@@ -37,6 +37,7 @@ import { StandardVoiceBrain } from '@/services/voice/StandardVoiceBrain';
 import { useInterviewVision } from '@/hooks/useInterviewVision';
 import { VisionTelemetryHUD } from '@/components/vision/VisionTelemetryHUD';
 import { useAntiCheat } from '@/hooks/useAntiCheat';
+import { analyzeCandidateResponses } from '@/utils/assessmentScoring';
 
 const PRESET_ROLES = [
   "Full Stack Developer",
@@ -838,50 +839,13 @@ CRITICAL INTERVIEW GUIDELINES:
       const userResponses = userLogs.map(log => (log.text || '').trim()).filter(Boolean);
       const userSpeechLength = userResponses.reduce((sum, text) => sum + text.length, 0);
 
-      // Rigorous Candidate Response Quality Analysis: Detect "don't know", evasive, gibberish, or empty answers
-      const DONT_KNOW_PATTERNS = [
-        "don't know", "dont know", "no idea", "not sure", "idk", "have no idea", 
-        "skip", "pass", "cannot answer", "can't answer", "cant answer", 
-        "no clue", "haven't studied", "haven't prepared", "don't remember", 
-        "dont remember", "no answer", "leave this", "leave it"
-      ];
-
-      let dontKnowCount = 0;
-      let shortResponseCount = 0;
-      let substantiveCount = 0;
-
-      for (const text of userResponses) {
-        const lower = text.toLowerCase();
-        const words = text.split(/\s+/).filter(Boolean);
-        const hasDontKnow = DONT_KNOW_PATTERNS.some(p => lower.includes(p));
-        if (hasDontKnow) {
-          dontKnowCount++;
-        } else if (words.length <= 4 || text.length < 15) {
-          shortResponseCount++;
-        } else {
-          substantiveCount++;
-        }
-      }
-
-      const totalResponses = userResponses.length;
-      const isSevereFailure = totalResponses === 0 || 
-        dontKnowCount >= Math.max(1, Math.ceil(totalResponses * 0.35)) || 
-        (substantiveCount === 0 && totalResponses > 0);
-
-      // Baseline evaluation: if candidate repeatedly said "don't know", give an authentic failing score
-      let calculatedScore = 0;
-      if (totalResponses === 0) {
-        calculatedScore = 0;
-      } else if (isSevereFailure) {
-        // Severe failure: repeated "I don't know" or zero substantive answers
-        calculatedScore = Math.min(28, Math.max(5, Math.round(15 - dontKnowCount * 3 + substantiveCount * 4)));
-      } else if (dontKnowCount > 0) {
-        // Minor failure: some "I don't know" but some substantive answers
-        calculatedScore = Math.min(52, Math.max(25, 40 + substantiveCount * 4 - dontKnowCount * 12));
-      } else {
-        // Genuine substantive attempts
-        calculatedScore = Math.min(88, Math.max(58, 62 + substantiveCount * 4));
-      }
+      const {
+        totalResponses,
+        dontKnowCount,
+        substantiveCount,
+        isSevereFailure,
+        baselineScore: calculatedScore,
+      } = analyzeCandidateResponses(userResponses);
 
       let evaluation: any = {
         score: calculatedScore,
@@ -954,8 +918,6 @@ CRITICAL INTERVIEW GUIDELINES:
             // cap score strictly to prevent false positive pass verdicts!
             if (isSevereFailure) {
               finalScoreVal = Math.min(finalScoreVal, 28);
-            } else if (dontKnowCount > 0) {
-              finalScoreVal = Math.min(finalScoreVal, 55);
             }
 
             evaluation = {
@@ -1082,7 +1044,7 @@ CRITICAL INTERVIEW GUIDELINES:
         try {
           const finalScore = typeof evaluation.score === "number" ? Math.max(0, Math.min(100, Math.round(evaluation.score))) : 0;
           const benchmark = collegeDrive?.passingScore || 75;
-          const isPassed = !isSevereFailure && finalScore >= benchmark && dontKnowCount === 0;
+          const isPassed = !isSevereFailure && antiCheatViolations < 3 && finalScore >= benchmark;
           const selectionVerdict: "SELECTED" | "NOT_SELECTED" = isPassed ? "SELECTED" : "NOT_SELECTED";
 
           const driveResultPayload = {

@@ -29,6 +29,7 @@ import { useTokenCounter } from "@/contexts/TokenContext";
 import { StandardVoiceBrain } from "@/services/voice/StandardVoiceBrain";
 import { loadUserProfileContext } from "@/utils/profileContext";
 import { clearPendingAuthRedirect, savePendingAuthRedirect } from "@/utils/authRedirect";
+import { analyzeCandidateResponses, finalizeAssessmentScore } from "@/utils/assessmentScoring";
 import { executeCode, SupportedLanguage } from "@/utils/codeExecutor";
 import {
   collegeService,
@@ -40,13 +41,6 @@ import {
 } from "@/services/collegeService";
 import { LiveStatus } from "@/types/voice";
 import { FinalVisionReport } from "@/types/vision";
-
-const DONT_KNOW_PATTERNS = [
-  "don't know", "dont know", "no idea", "not sure", "idk", "have no idea",
-  "skip", "pass", "cannot answer", "can't answer", "cant answer",
-  "no clue", "haven't studied", "haven't prepared", "don't remember",
-  "dont remember", "no answer", "leave this", "leave it"
-];
 
 const DEFAULT_AMBASSADOR_QUESTIONS = [
   "First, what do you know about Tryvoke and what problem does it solve for students?",
@@ -891,33 +885,16 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
       .map((l) => stripControlTags(l.text || ""))
       .filter(Boolean);
 
-    let dontKnowCount = 0;
-    let substantiveCount = 0;
-    for (const resp of userResponses) {
-      const lower = resp.toLowerCase();
-      const words = resp.split(/\s+/).filter(Boolean);
-      if (DONT_KNOW_PATTERNS.some((p) => lower.includes(p))) {
-        dontKnowCount++;
-      } else if (words.length > 4 && resp.length >= 15) {
-        substantiveCount++;
-      }
-    }
-
-    const totalResponses = userResponses.length;
-    const isSevereFailure =
-      totalResponses === 0 ||
-      dontKnowCount >= Math.max(1, Math.ceil(totalResponses * 0.35)) ||
-      (substantiveCount === 0 && totalResponses > 0);
+    const {
+      totalResponses,
+      dontKnowCount,
+      substantiveCount,
+      isSevereFailure,
+      baselineScore,
+    } = analyzeCandidateResponses(userResponses);
 
     const benchmark = drive?.passingScore || 75;
-    let calculatedScore =
-      totalResponses === 0
-        ? 0
-        : isSevereFailure
-          ? Math.min(28, Math.max(5, 15 - dontKnowCount * 3 + substantiveCount * 4))
-          : dontKnowCount > 0
-            ? Math.min(52, Math.max(25, 40 + substantiveCount * 4 - dontKnowCount * 12))
-            : Math.min(88, Math.max(58, 62 + substantiveCount * 4));
+    let calculatedScore = baselineScore;
 
     let evalFeedback = isSevereFailure
       ? "The candidate did not provide sufficient substantive responses during the session."
@@ -1033,20 +1010,13 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
       setAiEvalError("AI evaluation delayed — preliminary competency scores applied.");
     }
 
-    // Strict integrity & non-attempt score enforcement (exact Pro rule)
-    if (isSevereFailure) {
-      calculatedScore = Math.min(calculatedScore, 28);
-    } else if (dontKnowCount > 0) {
-      calculatedScore = Math.min(calculatedScore, 55);
-    }
-    if (antiCheatViolations >= 3) {
-      calculatedScore = Math.min(20, calculatedScore);
-    } else if (antiCheatViolations > 0) {
-      calculatedScore = Math.max(10, calculatedScore - antiCheatViolations * 12);
-    }
-
-    calculatedScore = Math.min(100, Math.max(0, Math.round(calculatedScore)));
-    const passed = !isSevereFailure && dontKnowCount === 0 && antiCheatViolations < 3 && calculatedScore >= benchmark;
+    const { score: finalCalculatedScore, passed } = finalizeAssessmentScore({
+      rawScore: calculatedScore,
+      isSevereFailure,
+      antiCheatViolations,
+      benchmark,
+    });
+    calculatedScore = finalCalculatedScore;
 
     setFinalScore(calculatedScore);
     setFinalFeedbackText(evalFeedback);
