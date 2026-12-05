@@ -1053,7 +1053,9 @@ const CollegeAdminDashboard = () => {
                               variant="ghost"
                               title="Copy Direct Interview Link"
                               onClick={() => {
-                                navigator.clipboard.writeText(drive.interviewUrl!);
+                                const origin = typeof window !== "undefined" ? window.location.origin : "https://www.tryvoke.in";
+                                const normalizedLink = drive.interviewUrl!.replace(/^https?:\/\/[^/]+/, origin);
+                                navigator.clipboard.writeText(normalizedLink);
                                 toast.success("Interview link copied!");
                               }}
                               className="h-8 w-8 text-muted-foreground hover:text-blue-500 hover:bg-blue-500/10"

@@ -43,6 +43,7 @@ import { DashboardSearchBar } from "@/components/dashboard/DashboardSearchBar";
 import { CodingProfilesDialog } from "@/components/CodingProfilesDialog";
 import { InteractiveTour } from "@/components/dashboard/InteractiveTour";
 import { VokeLoader } from "@/components/ui/VokeLoader";
+import { consumeActiveOAuthRedirect } from "@/utils/authRedirect";
 
 interface Notification {
   id: string;
@@ -110,6 +111,14 @@ const Dashboard = () => {
 
     const initDashboard = async () => {
       await checkAuth();
+      const { data: { session: activeSession } } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+      if (activeSession && active) {
+        const pendingTarget = consumeActiveOAuthRedirect();
+        if (pendingTarget) {
+          navigate(pendingTarget, { replace: true });
+          return;
+        }
+      }
       await loadData();
 
       const { data: { session } } = await supabase.auth.getSession();

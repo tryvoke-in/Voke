@@ -9,6 +9,8 @@ import {
   ShieldCheck, Target, Activity, Cpu, Briefcase
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { supabase } from "@/integrations/supabase/client";
+import { consumeActiveOAuthRedirect } from "@/utils/authRedirect";
 import { motion, AnimatePresence } from "framer-motion";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
 import { WAITLIST_CONFIG } from "@/config/waitlist";
@@ -218,6 +220,33 @@ const Index = () => {
     // Ensure the landing page is always strictly rendered in dark theme
     document.documentElement.classList.add("dark");
   }, []);
+
+  useEffect(() => {
+    // Safety net: if OAuth / email verification fell back to the root URL "/", resume pending assessment redirect
+    let active = true;
+    const resumeIfNeeded = async () => {
+      const { data: { session } } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
+      if (!active || !session) return;
+      const pending = consumeActiveOAuthRedirect();
+      if (pending) {
+        navigate(pending, { replace: true });
+      }
+    };
+    void resumeIfNeeded();
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active || !session) return;
+      const pending = consumeActiveOAuthRedirect();
+      if (pending) {
+        navigate(pending, { replace: true });
+      }
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [navigate]);
 
   useEffect(() => {
     let ticking = false;

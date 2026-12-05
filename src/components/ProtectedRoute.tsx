@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { VokeLoader } from '@/components/ui/VokeLoader';
+import { savePendingAuthRedirect } from '@/utils/authRedirect';
 
 export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
@@ -42,8 +43,10 @@ export const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   }
 
   if (!isAuthenticated) {
-    // Save the attempted URL so we can redirect back after login
-    return <Navigate to={`/auth?redirect=${encodeURIComponent(location.pathname + location.search)}`} replace />;
+    // Save the attempted URL persistently so OAuth / email verification always return here
+    const intended = `${location.pathname}${location.search}`;
+    savePendingAuthRedirect(intended, intended.startsWith('/college/assessment'));
+    return <Navigate to={`/auth?redirect=${encodeURIComponent(intended)}`} replace />;
   }
 
   return <>{children}</>;

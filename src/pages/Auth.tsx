@@ -1,8 +1,14 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { trackEvent } from "@/utils/analytics";
 import { getStoredUTM } from "@/utils/utm";
+import {
+  clearPendingAuthRedirect,
+  consumeActiveOAuthRedirect,
+  peekPendingAuthRedirect,
+  savePendingAuthRedirect,
+} from "@/utils/authRedirect";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -35,6 +41,23 @@ const Auth = () => {
   const [showVerificationDialog, setShowVerificationDialog] = useState(false);
   const [resendLoading, setResendLoading] = useState(false);
   const [resetLinkSent, setResetLinkSent] = useState(false);
+  const hasRedirectedRef = useRef(false);
+
+  const commitPostAuthNavigation = (sessionEmail?: string | null) => {
+    if (hasRedirectedRef.current) return;
+    hasRedirectedRef.current = true;
+
+    const target = peekPendingAuthRedirect() || consumeActiveOAuthRedirect();
+    clearPendingAuthRedirect();
+
+    if (target) {
+      navigate(target, { replace: true });
+    } else if (isAdminEmail(sessionEmail)) {
+      navigate("/admin", { replace: true });
+    } else {
+      navigate("/dashboard", { replace: true });
+    }
+  };
 
   useEffect(() => {
     // Check for OAuth redirect errors in the URL hash or query
@@ -71,8 +94,12 @@ const Auth = () => {
         });
       }
       
-      // Clean up the URL so it doesn't keep showing the error on refresh
-      window.history.replaceState({}, document.title, window.location.pathname);
+      // Clean up the error query param while preserving any ?redirect= destination
+      const pendingRedirect = peekPendingAuthRedirect();
+      const cleanedUrl = pendingRedirect
+        ? `${window.location.pathname}?redirect=${encodeURIComponent(pendingRedirect)}`
+        : window.location.pathname;
+      window.history.replaceState({}, document.title, cleanedUrl);
     }
   }, []);
 
@@ -84,20 +111,9 @@ const Auth = () => {
       localStorage.setItem("voke_pending_referral", ref);
     }
 
-    const resolvePostAuthRedirect = (consume = true): string | null => {
-      const raw = new URLSearchParams(window.location.search).get("redirect") || localStorage.getItem("voke_auth_redirect");
-      if (consume) {
-        localStorage.removeItem("voke_auth_redirect");
-      }
-      if (raw && raw.startsWith("/") && !raw.startsWith("//")) {
-        return raw;
-      }
-      return null;
-    };
-
     const incomingRedirect = searchParams.get("redirect");
-    if (incomingRedirect && incomingRedirect.startsWith("/") && !incomingRedirect.startsWith("//")) {
-      localStorage.setItem("voke_auth_redirect", incomingRedirect);
+    if (incomingRedirect) {
+      savePendingAuthRedirect(incomingRedirect, incomingRedirect.startsWith("/college/assessment"));
     }
 
     const isRecovery = window.location.hash.includes("type=recovery") || window.location.search.includes("type=recovery");
@@ -116,14 +132,7 @@ const Auth = () => {
               fullName: session.user.user_metadata?.full_name || session.user.email.split("@")[0].replace(/[._]/g, " ")
             });
           }
-          const target = resolvePostAuthRedirect(true);
-          if (target) {
-            navigate(target, { replace: true });
-          } else if (isAdminEmail(session.user.email)) {
-            navigate("/admin");
-          } else {
-            navigate("/dashboard");
-          }
+          commitPostAuthNavigation(session.user.email);
         }
       });
     }
@@ -144,14 +153,7 @@ const Auth = () => {
             fullName: session.user.user_metadata?.full_name || session.user.email.split("@")[0].replace(/[._]/g, " ")
           });
         }
-        const target = resolvePostAuthRedirect(true);
-        if (target) {
-          navigate(target, { replace: true });
-        } else if (isAdminEmail(session.user.email)) {
-          navigate("/admin");
-        } else {
-          navigate("/dashboard");
-        }
+        commitPostAuthNavigation(session.user.email);
       }
     });
 
@@ -201,11 +203,17 @@ const Auth = () => {
 
     try {
       const storedUtm = getStoredUTM();
+      const pendingRedirect = peekPendingAuthRedirect();
+      if (pendingRedirect) {
+        savePendingAuthRedirect(pendingRedirect, true);
+      }
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
         options: {
-          emailRedirectTo: `${window.location.origin}/`,
+          emailRedirectTo: pendingRedirect
+            ? `${window.location.origin}/auth?redirect=${encodeURIComponent(pendingRedirect)}`
+            : `${window.location.origin}/`,
           data: {
             full_name: fullName,
             ...(storedUtm?.utm_source ? {
@@ -341,8 +349,9 @@ const Auth = () => {
   };
 
   const getOAuthRedirectUrl = () => {
-    const raw = new URLSearchParams(window.location.search).get("redirect") || localStorage.getItem("voke_auth_redirect");
-    if (raw && raw.startsWith("/") && !raw.startsWith("//")) {
+    const raw = peekPendingAuthRedirect();
+    if (raw) {
+      savePendingAuthRedirect(raw, true);
       return `${window.location.origin}/auth?redirect=${encodeURIComponent(raw)}`;
     }
     return `${window.location.origin}/dashboard`;
@@ -404,8 +413,14 @@ const Auth = () => {
     setLoading(true);
 
     try {
+      const pendingRedirect = peekPendingAuthRedirect();
+      if (pendingRedirect) {
+        savePendingAuthRedirect(pendingRedirect, true);
+      }
       const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/auth`,
+        redirectTo: pendingRedirect
+          ? `${window.location.origin}/auth?redirect=${encodeURIComponent(pendingRedirect)}`
+          : `${window.location.origin}/auth`,
       });
 
       if (error) {
@@ -436,11 +451,17 @@ const Auth = () => {
     if (!email) return;
     setResendLoading(true);
     try {
+      const pendingRedirect = peekPendingAuthRedirect();
+      if (pendingRedirect) {
+        savePendingAuthRedirect(pendingRedirect, true);
+      }
       const { error } = await supabase.auth.resend({
         type: "signup",
         email,
         options: {
-          emailRedirectTo: `${window.location.origin}/`,
+          emailRedirectTo: pendingRedirect
+            ? `${window.location.origin}/auth?redirect=${encodeURIComponent(pendingRedirect)}`
+            : `${window.location.origin}/`,
         },
       });
 
@@ -519,13 +540,7 @@ const Auth = () => {
         // Clear recovery hash/search query from URL
         window.history.replaceState(null, "", window.location.origin + window.location.pathname);
 
-        const savedRedirect = localStorage.getItem("voke_auth_redirect");
-        localStorage.removeItem("voke_auth_redirect");
-        if (savedRedirect && savedRedirect.startsWith("/") && !savedRedirect.startsWith("//")) {
-          navigate(savedRedirect, { replace: true });
-        } else {
-          navigate("/dashboard");
-        }
+        commitPostAuthNavigation();
       }
     } catch (error: any) {
       toast({

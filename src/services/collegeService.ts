@@ -2045,17 +2045,28 @@ export const collegeService = {
       .upsert(payload, { onConflict: 'email' });
 
     if (upsertErr) {
-      const { error: updateErr } = await supabase
+      const { data: updatedRows, error: updateErr } = await supabase
         .from('waitlist')
         .update({
           college_name: drive.collegeName,
           phone_number: JSON.stringify(drive),
           status: 'college_drive_record'
         })
-        .eq('email', recordEmail);
+        .eq('email', recordEmail)
+        .select('id');
 
       if (updateErr) {
         throw new Error(updateErr.message || upsertErr.message || 'Failed to persist drive to Supabase');
+      }
+
+      if (!updatedRows || updatedRows.length === 0) {
+        const { error: insertErr } = await supabase
+          .from('waitlist')
+          .insert(payload);
+
+        if (insertErr) {
+          throw new Error(insertErr.message || upsertErr.message || 'Failed to insert new drive to Supabase');
+        }
       }
     }
   },
@@ -2093,25 +2104,26 @@ export const collegeService = {
       }))
     };
 
+    let updated: CollegeScheduledDrive[] = [newDrive];
     try {
       const stored = localStorage.getItem(STORAGE_KEYS.COLLEGE_DRIVES);
       const existing: CollegeScheduledDrive[] = stored ? JSON.parse(stored) : [];
-      const updated = [newDrive, ...existing];
-      localStorage.setItem(STORAGE_KEYS.COLLEGE_DRIVES, JSON.stringify(updated));
-
-      try {
-        fetch("/api/college-drives", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(updated)
-        }).then(() => { }, () => { });
-      } catch (e) { }
-
-      this.persistDriveToSupabase(newDrive).catch(err => console.warn('Drive upsert failed:', err));
-      this.broadcastCollegeEvent("college_drive_scheduled", { drive: newDrive });
+      updated = [newDrive, ...existing.filter(d => d.id !== driveId)];
+      safeCacheDrivesToLocalStorage(STORAGE_KEYS.COLLEGE_DRIVES, updated);
     } catch (e) {
-      console.warn("Failed to save scheduled drive", e);
+      console.warn("Failed to cache scheduled drive locally", e);
     }
+
+    try {
+      fetch("/api/college-drives", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updated)
+      }).then(() => { }, () => { });
+    } catch (e) { }
+
+    this.persistDriveToSupabase(newDrive).catch(err => console.warn('Drive upsert failed:', err));
+    this.broadcastCollegeEvent("college_drive_scheduled", { drive: newDrive });
 
     return newDrive;
   },

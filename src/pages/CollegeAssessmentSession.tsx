@@ -5,7 +5,7 @@ import ReactMarkdown from "react-markdown";
 import { motion } from "motion/react";
 import {
   Building2, Clock, Send, Mic, CheckCircle2, AlertCircle, Sparkles,
-  ArrowLeft, Loader2, Play, Volume2, Video, VideoOff, Camera, Code2,
+  ArrowLeft, Loader2, Play, Volume2, Video, VideoOff, Camera, Code2, RefreshCw,
   Terminal, User, FileText, LogOut, ShieldCheck, ShieldAlert,
   ChevronDown, ChevronUp, BookOpen
 } from "lucide-react";
@@ -28,6 +28,7 @@ import { useAntiCheat } from "@/hooks/useAntiCheat";
 import { useTokenCounter } from "@/contexts/TokenContext";
 import { StandardVoiceBrain } from "@/services/voice/StandardVoiceBrain";
 import { loadUserProfileContext } from "@/utils/profileContext";
+import { clearPendingAuthRedirect, savePendingAuthRedirect } from "@/utils/authRedirect";
 import { executeCode, SupportedLanguage } from "@/utils/codeExecutor";
 import {
   collegeService,
@@ -123,6 +124,7 @@ export default function CollegeAssessmentSession() {
   const typeParam = searchParams.get("type") || "";
 
   const [loading, setLoading] = useState(true);
+  const [driveLoadError, setDriveLoadError] = useState<string | null>(null);
   const [drive, setDrive] = useState<CollegeScheduledDrive | null>(null);
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [studentEmail, setStudentEmail] = useState<string>("");
@@ -459,6 +461,8 @@ export default function CollegeAssessmentSession() {
   }, [driveId]);
 
   const loadAssessmentData = async () => {
+    setLoading(true);
+    setDriveLoadError(null);
     try {
       const { data: { user } } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
       let resolvedUser = user;
@@ -469,9 +473,13 @@ export default function CollegeAssessmentSession() {
 
       if (!resolvedUser?.email) {
         const intended = window.location.pathname + window.location.search;
-        navigate(`/auth?redirect=${encodeURIComponent(intended)}`);
+        savePendingAuthRedirect(intended, intended.startsWith("/college/assessment"));
+        navigate(`/auth?redirect=${encodeURIComponent(intended)}`, { replace: true });
         return;
       }
+
+      // Successfully reached the intended assessment link while authenticated; clear any pending redirect marker
+      clearPendingAuthRedirect();
 
       setCurrentUser(resolvedUser);
       const email = resolvedUser.email.toLowerCase().trim();
@@ -490,21 +498,36 @@ export default function CollegeAssessmentSession() {
       } catch { }
       setStudentName(displayName);
 
-      // Resolve drive strictly from Supabase first so cross-device shared links always work
-      let targetDrive: CollegeScheduledDrive | undefined;
-      if (driveId) {
-        targetDrive = (await collegeService.getDriveByIdAsync(driveId, true)) || collegeService.getDriveById(driveId);
+      if (!driveId) {
+        setDriveLoadError("Invalid or incomplete interview link (missing drive ID). Please open the exact assessment URL shared with you.");
+        return;
       }
-      if (!targetDrive) {
-        const colleges = await collegeService.getCollegesAsync().catch(() => []);
-        for (const col of colleges) {
-          const drives = await collegeService.getCollegeDrivesAsync(col.id).catch(() => []);
-          const found = drives.find((d) => d.id === driveId);
-          if (found) {
-            targetDrive = found;
-            break;
+
+      // Resolve drive strictly from Supabase first so cross-device shared links always work
+      const resolveDrive = async (): Promise<CollegeScheduledDrive | undefined> => {
+        let foundDrive =
+          (await collegeService.getDriveByIdAsync(driveId, true)) ||
+          collegeService.getDriveById(driveId);
+
+        if (!foundDrive) {
+          const colleges = await collegeService.getCollegesAsync().catch(() => []);
+          for (const col of colleges) {
+            const drives = await collegeService.getCollegeDrivesAsync(col.id).catch(() => []);
+            const found = drives.find((d) => d.id === driveId);
+            if (found) {
+              foundDrive = found;
+              break;
+            }
           }
         }
+        return foundDrive;
+      };
+
+      let targetDrive = await resolveDrive();
+      if (!targetDrive) {
+        // Retry once cleanly in case Supabase replication / newly created drive write was still settling
+        await new Promise((r) => setTimeout(r, 700));
+        targetDrive = await resolveDrive();
       }
 
       if (targetDrive) {
@@ -516,12 +539,15 @@ export default function CollegeAssessmentSession() {
           setAlreadyCompletedRecord(completed);
         }
       } else {
-        toast.error("Assessment drive not found.");
-        navigate("/dashboard");
+        toast.error("Could not load this assessment drive. Stay on this page and click Retry.");
+        setDriveLoadError(
+          `Unable to load assessment drive "${driveId}". Please verify the link or retry below.`
+        );
       }
     } catch (e) {
       console.error("[CollegeAssessment] Failed to load drive:", e);
-      toast.error("Error loading assessment session.");
+      toast.error("Error loading assessment session. Please retry.");
+      setDriveLoadError("A network or server error occurred while loading your interview. Please retry.");
     } finally {
       setLoading(false);
     }
@@ -1116,6 +1142,43 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
         <p className="text-sm text-muted-foreground font-medium">
           Initializing College Voice, Vision & Proctoring Studio...
         </p>
+      </div>
+    );
+  }
+
+  if (driveLoadError || !drive) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-4 text-foreground">
+        <Card className="max-w-lg w-full border-border bg-card shadow-2xl rounded-3xl">
+          <CardContent className="p-8 text-center space-y-5">
+            <div className="w-16 h-16 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center mx-auto text-amber-500">
+              <AlertCircle className="w-8 h-8" />
+            </div>
+            <div className="space-y-2">
+              <h2 className="text-xl font-bold text-foreground">Unable to Load Interview Drive</h2>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                {driveLoadError || "Assessment session data is unavailable. Please retry loading this interview."}
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-3">
+              <Button
+                onClick={() => void loadAssessmentData()}
+                className="flex-1 rounded-xl h-11 font-semibold"
+              >
+                <RefreshCw className="w-4 h-4 mr-2" />
+                Retry Loading Interview
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => navigate("/dashboard")}
+                className="sm:w-auto rounded-xl h-11 font-semibold"
+              >
+                <ArrowLeft className="w-4 h-4 mr-2" />
+                Dashboard
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       </div>
     );
   }
