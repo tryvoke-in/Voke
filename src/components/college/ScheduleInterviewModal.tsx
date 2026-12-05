@@ -530,6 +530,19 @@ export const ScheduleInterviewModal = ({
     }
   };
 
+  const appendInForwardCustomOrder = (prev: CollegeCustomQuestion[], additions: CollegeCustomQuestion[]) => {
+    const customPrefix: CollegeCustomQuestion[] = [];
+    const rest: CollegeCustomQuestion[] = [];
+    for (const item of prev) {
+      if (rest.length === 0 && item.id.startsWith("cq-")) {
+        customPrefix.push(item);
+      } else {
+        rest.push(item);
+      }
+    }
+    return [...customPrefix, ...additions, ...rest];
+  };
+
   const handleAddCustomQuestion = () => {
     if (!newQuestionText.trim()) {
       toast.error("Please enter a question prompt.");
@@ -569,8 +582,8 @@ export const ScheduleInterviewModal = ({
       expectedAnswerOrKeyPoints: newQuestionExpected.trim()
     };
 
-    setAvailableQuestions(prev => [newQ, ...prev]);
-    setSelectedQuestionIds(prev => [newQ.id, ...prev]);
+    setAvailableQuestions(prev => appendInForwardCustomOrder(prev, [newQ]));
+    setSelectedQuestionIds(prev => [...prev, newQ.id]);
     setNewQuestionText("");
     setNewQuestionExpected("");
     setIsAddingCustomQuestion(false);
@@ -668,8 +681,8 @@ export const ScheduleInterviewModal = ({
       return;
     }
 
-    setAvailableQuestions(prev => [...imported, ...prev]);
-    setSelectedQuestionIds(prev => [...imported.map(q => q.id), ...prev]);
+    setAvailableQuestions(prev => appendInForwardCustomOrder(prev, imported));
+    setSelectedQuestionIds(prev => [...prev, ...imported.map(q => q.id)]);
     setBulkQuestionsInput("");
     setIsBulkMode(false);
     toast.success(`Imported & selected ${imported.length} questions successfully!`);
@@ -753,8 +766,8 @@ export const ScheduleInterviewModal = ({
     if (isBulkMode && bulkQuestionsInput.trim()) {
       const autoImported = parseQuestionsInput(bulkQuestionsInput, isSequentialProTrack);
       if (autoImported.length > 0) {
-        effectiveAvailable = [...autoImported, ...effectiveAvailable];
-        effectiveSelectedIds = [...autoImported.map(q => q.id), ...effectiveSelectedIds];
+        effectiveAvailable = appendInForwardCustomOrder(effectiveAvailable, autoImported);
+        effectiveSelectedIds = [...effectiveSelectedIds, ...autoImported.map(q => q.id)];
         setAvailableQuestions(effectiveAvailable);
         setSelectedQuestionIds(effectiveSelectedIds);
         setBulkQuestionsInput("");
@@ -788,8 +801,8 @@ export const ScheduleInterviewModal = ({
           difficulty: newQuestionDifficulty,
           expectedAnswerOrKeyPoints: newQuestionExpected.trim()
         };
-        effectiveAvailable = [pendingQ, ...effectiveAvailable];
-        effectiveSelectedIds = [pendingQ.id, ...effectiveSelectedIds];
+        effectiveAvailable = appendInForwardCustomOrder(effectiveAvailable, [pendingQ]);
+        effectiveSelectedIds = [...effectiveSelectedIds, pendingQ.id];
       }
       setAvailableQuestions(effectiveAvailable);
       setSelectedQuestionIds(effectiveSelectedIds);
@@ -863,7 +876,7 @@ export const ScheduleInterviewModal = ({
           });
         } else {
           toast.success(`Mock Interview Drive scheduled! Dispatched to ${finalEmails.length} candidate(s).`, {
-            description: `Direct Link generated with ${finalQuestions.length} bank questions. Each student gets ${theoreticalQuota} Theoretical + ${codingQuota} Coding randomized questions.`,
+            description: `Direct Link generated with ${finalQuestions.length} bank questions. Each student gets ${theoreticalQuota} Theoretical + ${codingQuota} Coding questions in fixed sequence.`,
             action: {
               label: "Copy Link",
               onClick: () => {

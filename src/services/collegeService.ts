@@ -2438,16 +2438,19 @@ export const collegeService = {
       }
     ];
 
-    const sourceQuestions = (drive?.customQuestions && drive.customQuestions.length > 0)
-      ? drive.customQuestions
+    const hasCustomQuestions = Boolean(drive?.customQuestions && drive.customQuestions.length > 0);
+    const sourceQuestions = hasCustomQuestions
+      ? drive.customQuestions!
       : defaultPresetQuestions;
 
-    const rawQuestions = sourceQuestions.filter(q =>
-      !q.question.toLowerCase().includes("introduce yourself") &&
-      !q.question.toLowerCase().includes("tell me about yourself")
-    );
+    const rawQuestions = hasCustomQuestions
+      ? sourceQuestions.filter(q => q.question?.trim())
+      : sourceQuestions.filter(q =>
+          !q.question.toLowerCase().includes("introduce yourself") &&
+          !q.question.toLowerCase().includes("tell me about yourself")
+        );
 
-    // Divide pool into theoretical and coding
+    // Divide pool into theoretical and coding while keeping original sequence intact
     const theoreticalPool = rawQuestions.filter(q =>
       q.type === "theoretical" || !q.type || q.type === "technical" || q.type === "system_design" || q.type === "behavioral"
     );
@@ -2456,35 +2459,30 @@ export const collegeService = {
     // Quotas: default 8 theory + 1 coding if pools exist and counts not explicitly defined
     let targetTheoryCount = typeof drive.theoreticalQuestionCount === "number"
       ? drive.theoreticalQuestionCount
-      : (codingPool.length > 0 && theoreticalPool.length >= 8 ? 8 : (drive.questionCountLimit || theoreticalPool.length));
+      : (hasCustomQuestions
+          ? theoreticalPool.length
+          : (codingPool.length > 0 && theoreticalPool.length >= 8 ? 8 : (drive.questionCountLimit || theoreticalPool.length)));
 
     let targetCodingCount = typeof drive.codingQuestionCount === "number"
       ? drive.codingQuestionCount
-      : (codingPool.length > 0 ? 1 : 0);
+      : (hasCustomQuestions ? codingPool.length : (codingPool.length > 0 ? 1 : 0));
 
-    // Shuffle using Fisher-Yates
-    const shuffleArray = <T>(array: T[]): T[] => {
-      const arr = [...array];
-      for (let i = arr.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [arr[i], arr[j]] = [arr[j], arr[i]];
-      }
-      return arr;
-    };
+    // Preserve exact question sequence when drive uses uploaded/custom questions;
+    // only pick deterministically in original order without shuffling positions.
+    const selectedTheory = theoreticalPool.slice(0, Math.max(0, targetTheoryCount));
+    const selectedCoding = codingPool.slice(0, Math.max(0, targetCodingCount));
 
-    const shuffledTheory = shuffleArray(theoreticalPool);
-    const shuffledCoding = shuffleArray(codingPool);
-
-    const selectedTheory = shuffledTheory.slice(0, Math.max(0, targetTheoryCount));
-    const selectedCoding = shuffledCoding.slice(0, Math.max(0, targetCodingCount));
-
-    // Fallback if counts resulted in empty list
     if (selectedTheory.length === 0 && selectedCoding.length === 0) {
-      const shuffledAll = shuffleArray(rawQuestions);
-      return shuffledAll.slice(0, drive.questionCountLimit || 5);
+      return rawQuestions.slice(0, drive.questionCountLimit || rawQuestions.length || 5);
     }
 
-    // Return theoretical questions first, followed by coding challenges
+    // When custom questions are selected in full (or interleaved), preserve exact uploaded array sequence
+    if (hasCustomQuestions) {
+      const allowedIds = new Set([...selectedTheory, ...selectedCoding].map(q => q.id));
+      return rawQuestions.filter(q => allowedIds.has(q.id));
+    }
+
+    // Return theoretical questions first, followed by coding challenges (deterministic order)
     return [...selectedTheory, ...selectedCoding];
   },
 

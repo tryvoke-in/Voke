@@ -358,7 +358,7 @@ const CollegeDriveDetails: React.FC = () => {
                   </Badge>
                   <Badge className="bg-blue-600 text-white text-[10px] flex items-center gap-1 font-medium">
                     <Sparkles className="w-2.5 h-2.5" />
-                    Per Student: {drive.theoreticalQuestionCount ?? (customQuestions.some(q => q.type === "coding") ? 8 : customQuestions.length)} Theory + {drive.codingQuestionCount ?? (customQuestions.some(q => q.type === "coding") ? 1 : 0)} Code (Randomized)
+                    Per Student: {drive.theoreticalQuestionCount ?? (customQuestions.some(q => q.type === "coding") ? 8 : customQuestions.length)} Theory + {drive.codingQuestionCount ?? (customQuestions.some(q => q.type === "coding") ? 1 : 0)} Code (Ordered)
                   </Badge>
                 </div>
               </div>

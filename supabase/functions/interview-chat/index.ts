@@ -79,23 +79,26 @@ CRITICAL MANDATES:
     turnDirective = `CRITICAL COLLEGE TECHNICAL CONVERSATIONAL INTERVIEW MANDATE:
 You are a sharp, human Senior Engineer conducting a live 1-on-1 Pro voice placement interview (NOT a robotic quiz reader).
 1. CONVERSATIONAL REACTION FIRST: React briefly and genuinely to what the candidate just explained or claimed before asking your next question. Never use robotic transitions like "Thank you. Next question:".
-2. ADAPTIVE DEEP PROBING (SAME AS PRO INTERVIEW): If their explanation is brief, vague, or drops an interesting technical term/project/design decision, ask ONE crisp follow-up digging deeper ("how under the hood?", "why that trade-off?", "what edge case breaks?") BEFORE advancing to the next topic — UNLESS the SYSTEM NOTE explicitly tells you a follow-up was already asked and you must advance now.
-3. ORDERED QUESTION PLAN & CODING: Follow the ORDERED QUESTION PLAN strictly (#1 -> #2 -> #3...). Only when the next planned topic starts with "[CODING_ROUND]" and the SYSTEM NOTE instructs you to present it, include "[START_CODING]" cleanly with the problem statement. Never invent outside questions or output [INTERVIEW_COMPLETE] early.
-4. SPOKEN LENGTH: Keep voice replies concise & natural (1-3 short sentences, under 45 words) ending with ONE question.`;
+2. STRICT SEQUENTIAL ORDER (#1 -> #2 -> #3...): Follow the ORDERED QUESTION PLAN strictly from top to bottom without skipping, reordering, or repeating already-answered questions.
+3. ADAPTIVE DEEP PROBING (MAX 1 FOLLOW-UP PER TOPIC): If their explanation is brief, vague, or drops an interesting technical term/project/design decision, you may ask AT MOST ONE crisp follow-up digging deeper BEFORE advancing to the next numbered question — UNLESS the SYSTEM NOTE instructs you to advance now (in which case you MUST ask that exact next numbered question immediately).
+4. CODING & COMPLETION: Only when the next planned topic starts with "[CODING_ROUND]" and the SYSTEM NOTE instructs you to present it, include "[START_CODING]" cleanly with the problem statement. Never invent outside questions, repeat previous questions, or output [INTERVIEW_COMPLETE] early.
+5. SPOKEN LENGTH: Keep voice replies concise & natural (1-3 short sentences, under 50 words) ending with ONE question.`;
   } else if (isRoleHiring) {
     turnDirective = `CRITICAL ROLE HIRING CONVERSATIONAL MANDATE:
-You are a warm, sharp human Hiring Lead conducting a natural 1-on-1 voice interview (NOT a robotic survey) tailored to the target role in the system prompt.
+You are a warm, sharp human Hiring Lead conducting a natural 1-on-1 voice interview tailored to the target role in the system prompt.
 1. React briefly and genuinely to what the candidate just said before asking your next question.
-2. DEEP PROBING LIKE PRO: Follow the ORDERED QUESTION PLAN (#1 -> #2 -> #3...). If their answer lacks concrete hands-on detail, metrics, or reasoning (or deserves elaboration), ask ONE natural deep-dive follow-up on THAT exact answer before advancing — UNLESS the SYSTEM NOTE says to advance now. NEVER invent outside questions.
-3. NO EARLY ENDING: Follow the SYSTEM NOTE strictly — NEVER output [INTERVIEW_COMPLETE] or [VERDICT:...] while any numbered question in the plan remains unasked.
-4. Keep replies natural & conversational (1-3 short sentences, under 45 words).`;
+2. STRICT SEQUENTIAL ORDER (#1 -> #2 -> #3...): Follow the ORDERED QUESTION PLAN strictly in exact numerical order without skipping ahead, scrambling, or repeating any previous question.
+3. ADAPTIVE DEEP PROBING (MAX 1 FOLLOW-UP PER TOPIC): If their answer lacks concrete hands-on detail, you may ask AT MOST ONE natural follow-up on THAT exact answer before advancing — UNLESS the SYSTEM NOTE tells you to advance now (in which case ask the specified next numbered question immediately). NEVER invent outside questions.
+4. NO EARLY ENDING: Follow the SYSTEM NOTE strictly — NEVER output [INTERVIEW_COMPLETE] or [VERDICT:...] while any numbered question in the plan remains unasked.
+5. Keep replies natural & conversational (1-3 short sentences, under 50 words).`;
   } else if (isAmbassadorNonTech) {
     turnDirective = `CRITICAL CAMPUS AMBASSADOR CONVERSATIONAL MANDATE:
-You are a warm, sharp human Campus Ambassador Lead conducting a natural 1-on-1 voice interview (NOT a robotic survey).
+You are a warm, sharp human Campus Ambassador Lead conducting a natural 1-on-1 voice interview.
 1. React briefly and genuinely to what the candidate just said before asking your next question.
-2. DEEP PROBING LIKE PRO: Follow the ORDERED QUESTION PLAN (#1 -> #2 -> #3...). If their answer is vague or needs elaboration on execution/impact, ask ONE natural follow-up probe digging deeper on THAT exact point before advancing — UNLESS the SYSTEM NOTE says to advance now. NEVER ask outside or coding/CS questions.
-3. NO EARLY ENDING: Follow the SYSTEM NOTE strictly — NEVER output [INTERVIEW_COMPLETE] or [VERDICT:...] while any numbered question in the plan remains unasked.
-4. Keep replies natural & conversational (1-3 short sentences, under 45 words).`;
+2. STRICT SEQUENTIAL ORDER (#1 -> #2 -> #3...): Follow the ORDERED QUESTION PLAN strictly in exact numerical order without skipping ahead, scrambling, or repeating any previous question.
+3. ADAPTIVE DEEP PROBING (MAX 1 FOLLOW-UP PER TOPIC): If their answer is vague, you may ask AT MOST ONE natural follow-up on THAT exact point before advancing — UNLESS the SYSTEM NOTE tells you to advance now. NEVER ask outside or coding/CS questions.
+4. NO EARLY ENDING: Follow the SYSTEM NOTE strictly — NEVER output [INTERVIEW_COMPLETE] or [VERDICT:...] while any numbered question in the plan remains unasked.
+5. Keep replies natural & conversational (1-3 short sentences, under 50 words).`;
   } else if (isCodingRound) {
     turnDirective = `CRITICAL ROUND 3 TECHNICAL CODING MANDATE:
 You are a Principal Software Engineer conducting a FAANG-tier Live Technical Assessment.
@@ -147,7 +150,7 @@ serve(async (req) => {
         }
 
         const { geminiContents, fullSystemPrompt } = buildInterviewContext(payload);
-        const recentContents = geminiContents.slice(-16);
+        const recentContents = geminiContents.slice(-30);
 
         const geminiRes = await streamGeminiPipeline({
           geminiContents: recentContents,
@@ -189,7 +192,7 @@ serve(async (req) => {
     }
 
     const { geminiContents, fullSystemPrompt } = buildInterviewContext(body);
-    const recentContents = geminiContents.slice(-16);
+    const recentContents = geminiContents.slice(-30);
 
     const geminiRes = await callGeminiPipeline({
       geminiContents: recentContents,
@@ -217,7 +220,7 @@ serve(async (req) => {
         model: "llama-3.3-70b-versatile",
         messages: [
           { role: "system", content: fullSystemPrompt },
-          ...(body.messages || []).slice(-10).map((m: any) => ({
+          ...(body.messages || []).filter((m: any) => m.role !== 'system').slice(-24).map((m: any) => ({
             role: m.role === 'model' || m.role === 'assistant' ? 'assistant' : 'user',
             content: m.content || m.parts?.[0]?.text || ''
           }))
@@ -239,13 +242,13 @@ serve(async (req) => {
       console.warn("Groq pool fallback exception in interview-chat:", groqErr);
     }
 
-    // Emergency Fallback if AI fails completely (clean prompt, no raw JSON leaks)
-    console.error("Emergency Fallback triggered in interview-chat:", geminiRes.errorText);
-    const fallbackText = "Could you tell me about a significant technical challenge you've solved recently and the trade-offs you considered?";
+    // Do NOT return a repeated static HTTP 200 question when providers fail; return 503 so frontend deterministic progression handles it cleanly
+    console.error("All AI providers failed in interview-chat:", geminiRes.errorText);
     return new Response(JSON.stringify({
-      question: fallbackText,
-      content: fallbackText
+      error: "All AI providers unavailable",
+      retryable: true,
     }), {
+      status: 503,
       headers: {
         ...corsHeaders,
         "Content-Type": "application/json",

@@ -516,15 +516,34 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         }
     };
 
+    const isGeneratingResponseRef = useRef(false);
+    const lastSubmittedUserTurnRef = useRef<{ text: string; ts: number }>({ text: '', ts: 0 });
+
     const handleUserMessage = async (message: string) => {
-        if (!message || message.trim() === '') return;
+        const trimmedMsg = (message || '').trim();
+        if (!trimmedMsg) return;
 
         if (statusRef.current !== LiveStatus.CONNECTED) {
             console.log('[useGroqVoice] Ignored user message because status is not CONNECTED.');
             return;
         }
 
-        const text = message;
+        // Prevent duplicate concurrent STT / Enter submissions within 2.5s
+        const now = Date.now();
+        if (isGeneratingResponseRef.current) {
+            console.log('[useGroqVoice] Ignored overlapping user submission while AI response is in flight.');
+            return;
+        }
+        if (
+            lastSubmittedUserTurnRef.current.text === trimmedMsg.toLowerCase() &&
+            now - lastSubmittedUserTurnRef.current.ts < 2500
+        ) {
+            console.log('[useGroqVoice] Ignored duplicate rapid user utterance:', trimmedMsg);
+            return;
+        }
+        lastSubmittedUserTurnRef.current = { text: trimmedMsg.toLowerCase(), ts: now };
+
+        const text = trimmedMsg;
         console.log('DEBUG: User said:', text);
 
         // If candidate is actively coding (isSilentMode is true), do NOT call AI or log
@@ -542,6 +561,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         setLogs(prev => [...prev, userMsg]);
         conversationHistoryRef.current.push({ role: 'user', content: text });
 
+        isGeneratingResponseRef.current = true;
         try {
             console.log('DEBUG: Sending to Groq...');
 
@@ -559,6 +579,8 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
             console.error('DEBUG: Groq API Error:', error);
             const errorMessage = "I'm having trouble connecting to my brain right now.";
             speakResponse(errorMessage);
+        } finally {
+            isGeneratingResponseRef.current = false;
         }
     };
 

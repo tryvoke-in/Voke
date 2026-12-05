@@ -683,13 +683,16 @@ export default function CollegeAssessmentSession() {
       }));
     }
 
+    const sampled = collegeService.sampleQuestionsForCandidate(drive, studentEmail);
+    if (drive.customQuestions && drive.customQuestions.length > 0 && sampled.length > 0) {
+      return sampled;
+    }
     const introQ: CollegeCustomQuestion = {
       id: "mandatory-intro-q1",
       question: "Please introduce yourself, your academic background, core technical skills, and key projects you have built.",
       type: "behavioral",
       difficulty: "Easy",
     };
-    const sampled = collegeService.sampleQuestionsForCandidate(drive, studentEmail);
     return [introQ, ...sampled];
   };
 

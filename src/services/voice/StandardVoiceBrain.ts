@@ -1,12 +1,45 @@
 import { supabase } from "@/integrations/supabase/client";
 import { IVoiceBrain } from "./VoiceBrainInterface";
 
-const STOP_WORDS = new Set([
+const STATIC_EMERGENCY_QUESTION =
+    "could you tell me about a significant technical challenge you ve solved recently and the trade offs you considered";
+
+const GENERIC_NON_TOPIC_WORDS = new Set([
     "about", "would", "could", "should", "which", "where", "there", "their", "these",
     "those", "being", "through", "using", "across", "before", "after", "while",
     "between", "during", "first", "explain", "describe", "imagine", "suppose",
-    "interview", "candidate", "question", "questions", "answer", "platform", "student", "students"
+    "interview", "candidate", "question", "questions", "answer", "platform", "student", "students",
+    "thank", "thanks", "great", "solid", "wonderful", "touch", "share", "shared", "moving",
+    "build", "built", "work", "works", "working", "example", "please", "really", "actually"
 ]);
+
+function normalizeTextForComparison(text: string): string {
+    return (text || "")
+        .replace(/\[[^\]]+\]/g, " ")
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+const TECH_STOP_WORDS = new Set([
+    "the", "and", "for", "are", "but", "not", "you", "all", "can", "had", "her", "was", "one", "our", "out",
+    "how", "why", "who", "what", "when", "with", "that", "this", "from", "they", "will", "have", "your",
+    "into", "than", "then", "them", "some", "such", "only", "very", "also", "just", "like", "more", "most",
+    "about", "would", "could", "should", "which", "where", "there", "their", "these",
+    "those", "being", "through", "using", "across", "before", "after", "while",
+    "between", "during", "first", "explain", "describe", "imagine", "suppose",
+    "interview", "candidate", "question", "questions", "answer", "platform", "student", "students",
+    "walk", "compare", "contrast", "difference", "differ", "scenario", "scenarios"
+]);
+
+function stemSimple(word: string): string {
+    if (word.length > 5 && word.endsWith("ing")) return word.slice(0, -3);
+    if (word.length > 4 && word.endsWith("ies")) return `${word.slice(0, -3)}y`;
+    if (word.length > 4 && word.endsWith("es")) return word.slice(0, -2);
+    if (word.length > 3 && word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1);
+    return word;
+}
 
 function extractKeywords(text: string): string[] {
     return Array.from(
@@ -15,12 +48,78 @@ function extractKeywords(text: string): string[] {
                 .toLowerCase()
                 .replace(/[^a-z0-9\s]/g, " ")
                 .split(/\s+/)
-                .filter((w) => w.length >= 4 && !STOP_WORDS.has(w))
+                .map(stemSimple)
+                .filter((w) => w.length >= 3 && !TECH_STOP_WORDS.has(w))
         )
     );
 }
 
-function extractOrderedPlan(sysPrompt: string): string[] {
+/**
+ * Extracts the core question/topic sentence from an assistant message (ignoring brief reactions)
+ * to accurately detect repeated questions across turns.
+ */
+function extractCoreQuestionPart(text: string): string {
+    const cleaned = (text || "").replace(/\[[^\]]+\]/g, " ").trim();
+    const sentences = cleaned.split(/(?<=[?!.])\s+/).map(s => s.trim()).filter(Boolean);
+    const qSentences = sentences.filter(s => s.includes("?"));
+    if (qSentences.length > 0) {
+        return qSentences[qSentences.length - 1];
+    }
+    return sentences[sentences.length - 1] || cleaned;
+}
+
+/**
+ * Returns true if candidateResponse repeats the same question as any earlier assistant turn.
+ */
+export function isDuplicateAssistantQuestion(candidateResponse: string, previousAssistantMessages: string[]): boolean {
+    const cleanCandidateFull = normalizeTextForComparison(candidateResponse);
+    if (!cleanCandidateFull) return false;
+    if (cleanCandidateFull.includes(STATIC_EMERGENCY_QUESTION)) return true;
+
+    const candidateCore = normalizeTextForComparison(extractCoreQuestionPart(candidateResponse));
+    if (candidateCore.length < 18) return false;
+
+    const candidateTokens = candidateCore
+        .split(" ")
+        .filter(w => w.length >= 4 && !GENERIC_NON_TOPIC_WORDS.has(w));
+
+    for (const prev of previousAssistantMessages) {
+        const cleanPrevFull = normalizeTextForComparison(prev);
+        if (!cleanPrevFull) continue;
+        if (cleanPrevFull === cleanCandidateFull) return true;
+
+        const prevCore = normalizeTextForComparison(extractCoreQuestionPart(prev));
+        if (!prevCore) continue;
+        if (prevCore === candidateCore) return true;
+
+        // Prefix / containment check on substantial question stems
+        if (candidateCore.length >= 32 && prevCore.length >= 32) {
+            if (prevCore.includes(candidateCore.slice(0, 32)) || candidateCore.includes(prevCore.slice(0, 32))) {
+                return true;
+            }
+        }
+
+        const prevTokenSet = new Set(
+            prevCore.split(" ").filter(w => w.length >= 4 && !GENERIC_NON_TOPIC_WORDS.has(w))
+        );
+        if (candidateTokens.length >= 4 && prevTokenSet.size >= 4) {
+            let intersection = 0;
+            for (const tok of candidateTokens) {
+                if (prevTokenSet.has(tok)) intersection++;
+            }
+            const union = new Set([...candidateTokens, ...prevTokenSet]).size;
+            const jaccard = union > 0 ? intersection / union : 0;
+            const overlapMin = intersection / Math.min(candidateTokens.length, prevTokenSet.size);
+            if (jaccard >= 0.62 || overlapMin >= 0.78) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+export function extractOrderedPlan(sysPrompt: string): string[] {
     const planMatch = sysPrompt.match(
         /ORDERED QUESTION PLAN[^\n]*:\n([\s\S]*?)(?:\n\nHOW TO INTERVIEW|\n\nCRITICAL GUIDELINES|$)/
     );
@@ -32,20 +131,99 @@ function extractOrderedPlan(sysPrompt: string): string[] {
 }
 
 function doesMessageCoverQuestion(messageText: string, questionText: string): boolean {
-    const cleanMsg = messageText.toLowerCase().replace(/\s+/g, " ").trim();
-    const cleanQ = questionText.toLowerCase().replace(/\s+/g, " ").trim();
+    const cleanMsg = normalizeTextForComparison(messageText);
+    const cleanQ = normalizeTextForComparison(questionText);
     if (!cleanMsg || !cleanQ) return false;
-    if (cleanQ.length >= 24 && cleanMsg.includes(cleanQ.slice(0, 24))) return true;
+    if (cleanQ.length >= 22 && cleanMsg.includes(cleanQ.slice(0, 22))) return true;
 
     const qKeywords = extractKeywords(cleanQ);
     if (qKeywords.length === 0) return false;
-    const msgWordSet = new Set(cleanMsg.replace(/[^a-z0-9\s]/g, " ").split(/\s+/));
+    const msgWordSet = new Set(cleanMsg.split(" ").map(stemSimple));
     let matches = 0;
     for (const kw of qKeywords) {
         if (msgWordSet.has(kw)) matches++;
     }
     const minMatches = qKeywords.length <= 3 ? 1 : 2;
-    return matches >= minMatches || matches / qKeywords.length >= 0.34;
+    return matches >= minMatches || matches / qKeywords.length >= 0.3;
+}
+
+/**
+ * Computes strictly monotonic question progress through `orderedPlan` (#1 -> #2 -> #3 -> ...),
+ * never skipping ahead out-of-order and forcing advance after at most 1 follow-up probe per topic.
+ */
+export function computeSequentialPlanProgress(
+    nonSystemMessages: { role: string; content: string }[],
+    orderedPlan: string[]
+): {
+    askedMask: boolean[];
+    answeredMask: boolean[];
+    nextUnaskedIdx: number;
+    remainingCount: number;
+    canProbeOnce: boolean;
+} {
+    const n = orderedPlan.length;
+    const askedMask = new Array(n).fill(false);
+    const answeredMask = new Array(n).fill(false);
+    if (n === 0) {
+        return { askedMask, answeredMask, nextUnaskedIdx: -1, remainingCount: 0, canProbeOnce: false };
+    }
+
+    let lastUserIdx = -1;
+    for (let i = nonSystemMessages.length - 1; i >= 0; i--) {
+        if (nonSystemMessages[i].role === "user") {
+            lastUserIdx = i;
+            break;
+        }
+    }
+
+    let firstAssistantSeen = false;
+    let currentIdx = -1;
+    let followUpsOnCurrent = 0;
+    // Tracks when the previous assistant turn had already exhausted its 1 allowed follow-up
+    // and was explicitly instructed to advance to `currentIdx + 1`.
+    let advanceRequiredNextTurn = false;
+
+    for (let i = 0; i < nonSystemMessages.length; i++) {
+        const msg = nonSystemMessages[i];
+        if (msg.role !== "assistant") continue;
+        const hasUserReplyAfter = i < lastUserIdx;
+
+        if (!firstAssistantSeen) {
+            firstAssistantSeen = true;
+            currentIdx = 0;
+            askedMask[0] = true;
+            if (hasUserReplyAfter) answeredMask[0] = true;
+            followUpsOnCurrent = 0;
+            advanceRequiredNextTurn = false;
+            continue;
+        }
+
+        const nextTargetIdx = currentIdx + 1;
+        if (nextTargetIdx < n) {
+            const matchedNext = doesMessageCoverQuestion(msg.content || "", orderedPlan[nextTargetIdx]);
+            if (matchedNext || advanceRequiredNextTurn) {
+                // Strictly sequential: advance ONLY to nextTargetIdx (never jump out of order)
+                currentIdx = nextTargetIdx;
+                askedMask[nextTargetIdx] = true;
+                if (hasUserReplyAfter) answeredMask[nextTargetIdx] = true;
+                followUpsOnCurrent = 0;
+                advanceRequiredNextTurn = false;
+                continue;
+            }
+        }
+
+        // Did not match nextTargetIdx yet; treat as single follow-up on currentIdx
+        followUpsOnCurrent += 1;
+        if (followUpsOnCurrent >= 1) {
+            advanceRequiredNextTurn = true;
+        }
+    }
+
+    const nextUnaskedIdx = askedMask.findIndex((asked) => !asked);
+    const remainingCount = askedMask.filter((asked) => !asked).length;
+    const canProbeOnce = followUpsOnCurrent === 0 && !advanceRequiredNextTurn;
+
+    return { askedMask, answeredMask, nextUnaskedIdx, remainingCount, canProbeOnce };
 }
 
 export class StandardVoiceBrain implements IVoiceBrain {
@@ -89,57 +267,17 @@ export class StandardVoiceBrain implements IVoiceBrain {
             ? orderedPlan.length
             : (targetMatch ? Math.max(1, Math.min(25, parseInt(targetMatch[1], 10))) : 6);
 
-        // Track exact question-by-question progress across assistant/user exchanges
-        const askedMask = new Array(orderedPlan.length).fill(false);
-        const answeredMask = new Array(orderedPlan.length).fill(false);
-        let lastAssistantAdvancedTopic = true;
+        // Track strict monotonic sequential progress (#1 -> #2 -> #3...)
+        const seqProgress = orderedPlan.length > 0
+            ? computeSequentialPlanProgress(nonSystemMessages, orderedPlan)
+            : null;
 
-        if (orderedPlan.length > 0) {
-            let lastUserIdx = -1;
-            for (let i = nonSystemMessages.length - 1; i >= 0; i--) {
-                if (nonSystemMessages[i].role === "user") {
-                    lastUserIdx = i;
-                    break;
-                }
-            }
-
-            let firstAssistantSeen = false;
-            for (let i = 0; i < nonSystemMessages.length; i++) {
-                const msg = nonSystemMessages[i];
-                if (msg.role !== "assistant") continue;
-                const hasUserReplyAfter = i < lastUserIdx;
-
-                if (!firstAssistantSeen) {
-                    firstAssistantSeen = true;
-                    askedMask[0] = true;
-                    if (hasUserReplyAfter) answeredMask[0] = true;
-                    lastAssistantAdvancedTopic = true;
-                    continue;
-                }
-
-                // Match this assistant turn to the earliest unasked question it covers
-                let matchedIdx = -1;
-                for (let qIdx = 0; qIdx < orderedPlan.length; qIdx++) {
-                    if (!askedMask[qIdx] && doesMessageCoverQuestion(msg.content || "", orderedPlan[qIdx])) {
-                        matchedIdx = qIdx;
-                        break;
-                    }
-                }
-                if (matchedIdx >= 0) {
-                    askedMask[matchedIdx] = true;
-                    if (hasUserReplyAfter) answeredMask[matchedIdx] = true;
-                    lastAssistantAdvancedTopic = true;
-                } else {
-                    lastAssistantAdvancedTopic = false;
-                }
-            }
-        }
-
-        const nextUnaskedIdx = orderedPlan.length > 0
-            ? askedMask.findIndex((asked) => !asked)
+        const askedMask = seqProgress ? seqProgress.askedMask : [];
+        const nextUnaskedIdx = seqProgress
+            ? seqProgress.nextUnaskedIdx
             : (userTurnCount < targetQuestionCount ? userTurnCount : -1);
-        const remainingCount = orderedPlan.length > 0
-            ? askedMask.filter((asked) => !asked).length
+        const remainingCount = seqProgress
+            ? seqProgress.remainingCount
             : Math.max(0, targetQuestionCount - userTurnCount);
         const lastCandidateReplyWords = (
             [...nonSystemMessages].reverse().find((m) => m.role === "user")?.content || ""
@@ -167,7 +305,7 @@ export class StandardVoiceBrain implements IVoiceBrain {
                     .map((q, idx) => (!askedMask[idx] ? `#${idx + 1}. ${q.replace(/^\[CODING_ROUND\]\s*/i, "[Coding] ")}` : null))
                     .filter(Boolean)
                     .join("\n");
-                const canProbeOnce = lastAssistantAdvancedTopic && lastCandidateReplyWords > 0;
+                const canProbeOnce = (seqProgress?.canProbeOnce ?? true) && lastCandidateReplyWords > 0;
                 const codingRule = isCollegeTechnical
                     ? (isNextCodingQuestion
                         ? `THIS NEXT TOPIC (#${nextQuestionNumber}) IS A CODING CHALLENGE: if advancing to it, include the exact tag [START_CODING] followed by the problem statement so the Live Code Editor opens automatically.`
@@ -286,8 +424,13 @@ HOW TO RESPOND THIS TURN (EXACT PRO CONVERSATIONAL STYLE):
             );
 
             if (!edgeErr && responseText && typeof responseText === 'string' && responseText.trim().length > 0 && !isErrorLeak) {
-                aiText = responseText.trim();
-                console.log('✓ Edge Function generated question:', aiText, 'API:', detectedLabel || '(edge function)');
+                const trimmedEdge = responseText.trim();
+                if (!isDuplicateAssistantQuestion(trimmedEdge, previousAssistantQuestions)) {
+                    aiText = trimmedEdge;
+                    console.log('✓ Edge Function generated question:', aiText, 'API:', detectedLabel || '(edge function)');
+                } else {
+                    console.warn('[StandardBrain] Rejected duplicate/static Edge Function response, failing over:', trimmedEdge);
+                }
             } else {
                 console.warn('[StandardBrain] Edge Function returned error or timed out, falling back to local engines...', edgeErr || 'empty');
             }
@@ -355,10 +498,14 @@ HOW TO RESPOND THIS TURN (EXACT PRO CONVERSATIONAL STYLE):
                             addTokens(usage.promptTokenCount || 0, usage.candidatesTokenCount || 0);
                         }
                         if (text && text.trim().length > 0) {
-                            aiText = text.trim();
-                            apiLabel = `(gemini ${model.replace('gemini-', '')})`;
-                            console.log(`✓ Gemini (${model}) generated:`, aiText);
-                            break;
+                            const trimmedGem = text.trim();
+                            if (!isDuplicateAssistantQuestion(trimmedGem, previousAssistantQuestions)) {
+                                aiText = trimmedGem;
+                                apiLabel = `(gemini ${model.replace('gemini-', '')})`;
+                                console.log(`✓ Gemini (${model}) generated:`, aiText);
+                                break;
+                            }
+                            console.warn(`[StandardBrain] Rejected duplicate Gemini (${model}) response.`);
                         }
                     }
                 } catch (geminiErr) {
@@ -398,9 +545,14 @@ HOW TO RESPOND THIS TURN (EXACT PRO CONVERSATIONAL STYLE):
                             addTokens(usage.prompt_tokens || 0, usage.completion_tokens || 0);
                         }
                         if (groqData?.choices?.[0]?.message?.content) {
-                            aiText = groqData.choices[0].message.content.trim();
-                            apiLabel = '(groq 3.3 direct)';
-                            console.log('✓ Success with Direct Groq API:', aiText);
+                            const trimmedGroq = groqData.choices[0].message.content.trim();
+                            if (!isDuplicateAssistantQuestion(trimmedGroq, previousAssistantQuestions)) {
+                                aiText = trimmedGroq;
+                                apiLabel = '(groq 3.3 direct)';
+                                console.log('✓ Success with Direct Groq API:', aiText);
+                            } else {
+                                console.warn('[StandardBrain] Rejected duplicate Direct Groq response.');
+                            }
                         }
                     }
                 }
@@ -467,8 +619,16 @@ HOW TO RESPOND THIS TURN (EXACT PRO CONVERSATIONAL STYLE):
             }
         }
 
-        // HARD RUNTIME GUARD: Never allow premature [INTERVIEW_COMPLETE] / [VERDICT:...] while selected questions remain unasked
+        // HARD RUNTIME GUARDS FOR SEQUENTIAL DRIVES:
+        // 1) Never allow premature [INTERVIEW_COMPLETE] / [VERDICT:...] while selected questions remain unasked
+        // 2) Never repeat an already-asked question or fail to advance when a follow-up probe was already spent
         if (isOpenSequential && orderedPlan.length > 0 && nextUnaskedIdx !== -1 && !safetyValveHit) {
+            const rawNextPlanned = orderedPlan[nextUnaskedIdx];
+            const cleanPlanned = rawNextPlanned.replace(/^\[CODING_ROUND\]\s*/i, "");
+            const prefixedPlanned = rawNextPlanned.startsWith("[CODING_ROUND]")
+                ? `[START_CODING] ${cleanPlanned}`
+                : cleanPlanned;
+
             const hadPrematureEnd =
                 aiText.includes("[INTERVIEW_COMPLETE]") ||
                 /\[VERDICT:[^\]]*\]/i.test(aiText);
@@ -481,15 +641,24 @@ HOW TO RESPOND THIS TURN (EXACT PRO CONVERSATIONAL STYLE):
                     .replace(/\[INTERVIEW_COMPLETE\]/gi, "")
                     .replace(/\[VERDICT:[^\]]*\]/gi, "")
                     .trim();
-                const cleanPlanned = orderedPlan[nextUnaskedIdx].replace(/^\[CODING_ROUND\]\s*/i, "");
                 if (!doesMessageCoverQuestion(aiText, cleanPlanned)) {
                     const bridge = aiText && !aiText.includes("?") ? `${aiText} ` : "";
-                    const prefixed = orderedPlan[nextUnaskedIdx].startsWith("[CODING_ROUND]")
-                        ? `[START_CODING] ${cleanPlanned}`
-                        : cleanPlanned;
-                    aiText = `${bridge}${prefixed}`;
+                    aiText = `${bridge}${prefixedPlanned}`;
                 }
             }
+
+            const duplicateDetected = isDuplicateAssistantQuestion(aiText, previousAssistantQuestions);
+            const mustAdvanceNow = !(seqProgress?.canProbeOnce ?? true);
+            const advancedToNext = doesMessageCoverQuestion(aiText, cleanPlanned);
+
+            if (duplicateDetected || (mustAdvanceNow && !advancedToNext)) {
+                console.warn(
+                    `[StandardBrain] Enforcing sequential question #${nextUnaskedIdx + 1} (${duplicateDetected ? "duplicate suppressed" : "mandatory advance after probe"}).`
+                );
+                aiText = `Got it, thanks for sharing that. Moving to our next question: ${prefixedPlanned}`;
+            }
+        } else if (aiText && isDuplicateAssistantQuestion(aiText, previousAssistantQuestions)) {
+            aiText = "Thank you for explaining that. Let's continue with your next project experience or architectural trade-off you haven't shared yet.";
         }
 
         return { text: aiText, apiLabel };
