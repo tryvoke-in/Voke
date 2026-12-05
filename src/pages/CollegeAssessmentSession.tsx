@@ -235,8 +235,8 @@ export default function CollegeAssessmentSession() {
     }
   });
 
-  // Browser Proctoring & Anti-Cheat Engine (Tab switch, window blur, DevTools, copy-paste, 3-strike terminate)
-  const { violationCount: antiCheatViolations, AntiCheatOverlay } = useAntiCheat({
+  // Browser Proctoring & Anti-Cheat Engine (Tab switch, DevTools, copy-paste, 3-strike terminate)
+  const { violationCount: antiCheatViolations, isTerminated: isAntiCheatTerminated, AntiCheatOverlay } = useAntiCheat({
     isActive: isConnected && !isCompleted && !loading && !alreadyCompletedRecord,
     onTerminate: () => {
       console.warn("[CollegeAssessment] Assessment terminated by AntiCheat (3 strikes exceeded)");
@@ -1914,7 +1914,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
       </main>
 
       <FeedbackFormDialog
-        open={showMandatoryFeedback}
+        open={showMandatoryFeedback && !isAntiCheatTerminated}
         onOpenChange={(open) => {
           if (!open && hasCompletedFeedback) {
             setShowMandatoryFeedback(false);
