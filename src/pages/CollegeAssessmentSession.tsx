@@ -528,7 +528,16 @@ export default function CollegeAssessmentSession() {
         targetDrive = await resolveDrive();
       }
 
-      if (targetDrive) {
+      // Expiry check: past deadlineDate -> block entry (link expired). Today == deadline is allowed (full day).
+      const deadlineDateOnly = (targetDrive?.deadlineDate || "").split("T")[0];
+      const now = new Date();
+      const todayDateOnly = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+
+      if (targetDrive && deadlineDateOnly && todayDateOnly > deadlineDateOnly) {
+        setDriveLoadError(
+          `This interview link has expired. The deadline for "${targetDrive.title || "this drive"}" was ${deadlineDateOnly}. Please contact your placement team if you need a new link.`
+        );
+      } else if (targetDrive) {
         setDrive(targetDrive);
         setTimeLeftSeconds((targetDrive.durationMinutes || 30) * 60);
 
