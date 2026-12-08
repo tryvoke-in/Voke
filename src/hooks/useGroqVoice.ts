@@ -8,7 +8,7 @@ import { IVoiceBrain } from '../services/voice/VoiceBrainInterface';
 // Unified auto-submit end-of-turn rules (auto speech submit stays the default; these
 // values are shared by BOTH listening paths so they can never diverge again).
 // Whatever the student says is always submitted — no filler/fragment filtering.
-const AUTO_SILENCE_MS = 8000; // silence after speech before auto-submitting an answer
+const AUTO_SILENCE_MS = 2000; // fast Alexa-style end-of-speech: submit ~2s after the student stops
 
 export type GroqVoiceConnectOptions = string | {
     systemPrompt?: string;
