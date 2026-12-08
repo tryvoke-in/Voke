@@ -4,49 +4,20 @@ import { LiveStatus, MessageLog } from '../types/voice';
 import { toast } from 'sonner';
 import { useTokenCounter } from '../contexts/TokenContext';
 import { IVoiceBrain } from '../services/voice/VoiceBrainInterface';
+import {
+    IV_STATE_PREFIX,
+    IV_STATE_TTL_MS,
+    isSameQuestion,
+    questionStem,
+    makeInterviewSignature,
+    nextUnaskedIndex,
+    shortenForSpeech,
+} from '@/utils/interviewLedger';
 
 // Unified auto-submit end-of-turn rules (auto speech submit stays the default; these
 // values are shared by BOTH listening paths so they can never diverge again).
 // Whatever the student says is always submitted — no filler/fragment filtering.
 const AUTO_SILENCE_MS = 6000; // 6s of silence after speech -> auto-submit the answer
-const IV_STATE_PREFIX = 'voke_iv_state::';
-const IV_STATE_TTL_MS = 8 * 60 * 60 * 1000; // resume a broken interview for up to 8 hours
-
-function normalizeQuestion(text: string): string {
-    return (text || '')
-        .toLowerCase()
-        .replace(/\[[^\]]*\]/g, ' ')
-        .replace(/[^a-z0-9\s]/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-}
-
-// The actual question sentence (last "?" segment) so greetings/transitions don't fool the ledger.
-function questionStem(text: string): string {
-    const parts = (text || '').match(/[^.?!]*\?/g);
-    return normalizeQuestion(parts && parts.length > 0 ? parts[parts.length - 1] : text);
-}
-
-function isSameQuestion(a: string, b: string): boolean {
-    const na = questionStem(a);
-    const nb = questionStem(b);
-    if (!na || !nb) return false;
-    if (na === nb) return true;
-    const shorter = na.length < nb.length ? na : nb;
-    const longer = na.length < nb.length ? nb : na;
-    return shorter.length >= 20 && longer.includes(shorter);
-}
-
-// Speak long college-uploaded questions in a short spoken form; the full text stays on screen.
-function shortenForSpeech(text: string): string {
-    const words = (text || '').split(/\s+/).filter(Boolean);
-    if (words.length <= 35) return text;
-    const firstQuestion = (text || '').match(/^[^.?!]*\?/);
-    if (firstQuestion && firstQuestion[0].split(/\s+/).length >= 6) {
-        return firstQuestion[0].trim();
-    }
-    return words.slice(0, 32).join(' ') + '?';
-}
 
 function ivStateKey(): string {
     try {
@@ -147,13 +118,10 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
     }, []);
 
     // ---------- Interview progress persistence + question ledger (root fix) ----------
-    const makeInterviewSignature = (fixedQuestions: string[] | null, systemPrompt: string) =>
-        `${fixedQuestions?.length || 0}|${normalizeQuestion(fixedQuestions?.[0] || '').slice(0, 40)}|${normalizeQuestion(systemPrompt).slice(0, 40)}`;
-
     const hasAskedQuestion = (text: string) =>
         !!questionStem(text) && askedQuestionsRef.current.some((q) => isSameQuestion(q, text));
 
-    const saveInterviewState = () => {
+    const saveInterviewState = useCallback(() => {
         const key = ivStateKey();
         if (!key) return;
         try {
@@ -165,10 +133,12 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                 history: conversationHistoryRef.current.slice(-40),
                 ts: Date.now()
             }));
-        } catch { }
-    };
+        } catch {
+            // storage unavailable/quota — interview still works in-memory
+        }
+    }, []);
 
-    const restoreInterviewState = () => {
+    const restoreInterviewState = useCallback(() => {
         const key = ivStateKey();
         if (!key) return null;
         try {
@@ -184,24 +154,28 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         } catch {
             return null;
         }
-    };
+    }, []);
 
-    const clearInterviewState = () => {
+    const clearInterviewState = useCallback(() => {
         const key = ivStateKey();
-        if (!key) return;
-        try { sessionStorage.removeItem(key); } catch { }
         askedQuestionsRef.current = [];
         fixedQuestionIndexRef.current = 0;
-    };
+        if (!key) return;
+        try {
+            sessionStorage.removeItem(key);
+        } catch {
+            // ignore storage errors
+        }
+    }, []);
 
-    const markQuestionAsked = (text: string) => {
+    const markQuestionAsked = useCallback((text: string) => {
         const stem = questionStem(text);
         if (!stem) return;
         if (!askedQuestionsRef.current.some((q) => isSameQuestion(q, text))) {
             askedQuestionsRef.current = [...askedQuestionsRef.current, stem].slice(-60);
         }
         saveInterviewState();
-    };
+    }, [saveInterviewState]);
 
     // Sync refs with state
     useEffect(() => {
@@ -256,11 +230,8 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         // ================= ENGINE 0: STRICT COLLEGE FIXED QUESTION MODE (0 TOKEN CONSUMPTION) =================
         if (fixedQuestionsRef.current && fixedQuestionsRef.current.length > 0) {
             const questions = fixedQuestionsRef.current;
-            let nextIndex = fixedQuestionIndexRef.current + 1;
             // Skip any question already asked (duplicate rows in uploaded data can never loop again)
-            while (nextIndex < questions.length && hasAskedQuestion(questions[nextIndex])) {
-                nextIndex++;
-            }
+            const nextIndex = nextUnaskedIndex(questions, fixedQuestionIndexRef.current, askedQuestionsRef.current);
             fixedQuestionIndexRef.current = nextIndex;
 
             if (nextIndex < questions.length) {
@@ -1238,7 +1209,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
             setErrorDetails("Failed to access microphone. Please allow microphone access.");
             setStatus(LiveStatus.ERROR);
         }
-    }, [status, setIsSilentMode]);
+    }, [status, setIsSilentMode, restoreInterviewState, markQuestionAsked]);
 
     const disconnect = useCallback(() => {
         console.log('DEBUG: Disconnect called');

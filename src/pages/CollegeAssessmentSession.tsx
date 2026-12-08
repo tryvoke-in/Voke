@@ -29,6 +29,7 @@ import { useTokenCounter } from "@/contexts/TokenContext";
 import { StandardVoiceBrain } from "@/services/voice/StandardVoiceBrain";
 import { loadUserProfileContext } from "@/utils/profileContext";
 import { clearPendingAuthRedirect, savePendingAuthRedirect } from "@/utils/authRedirect";
+import { isDriveExpired } from "@/utils/interviewLedger";
 import { analyzeCandidateResponses, finalizeAssessmentScore } from "@/utils/assessmentScoring";
 import { executeCode, SupportedLanguage } from "@/utils/codeExecutor";
 import {
@@ -530,10 +531,8 @@ export default function CollegeAssessmentSession() {
 
       // Expiry check: past deadlineDate -> block entry (link expired). Today == deadline is allowed (full day).
       const deadlineDateOnly = (targetDrive?.deadlineDate || "").split("T")[0];
-      const now = new Date();
-      const todayDateOnly = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
-      if (targetDrive && deadlineDateOnly && todayDateOnly > deadlineDateOnly) {
+      if (targetDrive && isDriveExpired(targetDrive.deadlineDate)) {
         setDriveLoadError(
           `This interview link has expired. The deadline for "${targetDrive.title || "this drive"}" was ${deadlineDateOnly}. Please contact your placement team if you need a new link.`
         );
