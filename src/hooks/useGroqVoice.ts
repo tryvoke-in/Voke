@@ -9,6 +9,52 @@ import { IVoiceBrain } from '../services/voice/VoiceBrainInterface';
 // values are shared by BOTH listening paths so they can never diverge again).
 // Whatever the student says is always submitted — no filler/fragment filtering.
 const AUTO_SILENCE_MS = 6000; // 6s of silence after speech -> auto-submit the answer
+const IV_STATE_PREFIX = 'voke_iv_state::';
+const IV_STATE_TTL_MS = 8 * 60 * 60 * 1000; // resume a broken interview for up to 8 hours
+
+function normalizeQuestion(text: string): string {
+    return (text || '')
+        .toLowerCase()
+        .replace(/\[[^\]]*\]/g, ' ')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+// The actual question sentence (last "?" segment) so greetings/transitions don't fool the ledger.
+function questionStem(text: string): string {
+    const parts = (text || '').match(/[^.?!]*\?/g);
+    return normalizeQuestion(parts && parts.length > 0 ? parts[parts.length - 1] : text);
+}
+
+function isSameQuestion(a: string, b: string): boolean {
+    const na = questionStem(a);
+    const nb = questionStem(b);
+    if (!na || !nb) return false;
+    if (na === nb) return true;
+    const shorter = na.length < nb.length ? na : nb;
+    const longer = na.length < nb.length ? nb : na;
+    return shorter.length >= 20 && longer.includes(shorter);
+}
+
+// Speak long college-uploaded questions in a short spoken form; the full text stays on screen.
+function shortenForSpeech(text: string): string {
+    const words = (text || '').split(/\s+/).filter(Boolean);
+    if (words.length <= 35) return text;
+    const firstQuestion = (text || '').match(/^[^.?!]*\?/);
+    if (firstQuestion && firstQuestion[0].split(/\s+/).length >= 6) {
+        return firstQuestion[0].trim();
+    }
+    return words.slice(0, 32).join(' ') + '?';
+}
+
+function ivStateKey(): string {
+    try {
+        return IV_STATE_PREFIX + window.location.pathname;
+    } catch {
+        return '';
+    }
+}
 
 export type GroqVoiceConnectOptions = string | {
     systemPrompt?: string;
@@ -83,6 +129,10 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
     // auto-silence expiry — a browser cycle ending early must never submit.
     const answerBufferRef = useRef<string>('');
     const forceSubmitRef = useRef<boolean>(false);
+    // Root fix for "same question repeated again and again":
+    // ledger of asked questions + persisted interview progress across reconnects.
+    const askedQuestionsRef = useRef<string[]>([]);
+    const interviewSigRef = useRef<string>('');
     const speechRateRef = useRef<number>(1.0);
 
     const setManualSubmitMode = useCallback((manual: boolean) => {
@@ -95,6 +145,63 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         speechRateRef.current = clamped;
         _setSpeechRate(clamped);
     }, []);
+
+    // ---------- Interview progress persistence + question ledger (root fix) ----------
+    const makeInterviewSignature = (fixedQuestions: string[] | null, systemPrompt: string) =>
+        `${fixedQuestions?.length || 0}|${normalizeQuestion(fixedQuestions?.[0] || '').slice(0, 40)}|${normalizeQuestion(systemPrompt).slice(0, 40)}`;
+
+    const hasAskedQuestion = (text: string) =>
+        !!questionStem(text) && askedQuestionsRef.current.some((q) => isSameQuestion(q, text));
+
+    const saveInterviewState = () => {
+        const key = ivStateKey();
+        if (!key) return;
+        try {
+            sessionStorage.setItem(key, JSON.stringify({
+                sig: interviewSigRef.current,
+                index: fixedQuestionIndexRef.current,
+                asked: askedQuestionsRef.current,
+                // keep enough turns for context, capped to avoid storage bloat
+                history: conversationHistoryRef.current.slice(-40),
+                ts: Date.now()
+            }));
+        } catch { }
+    };
+
+    const restoreInterviewState = () => {
+        const key = ivStateKey();
+        if (!key) return null;
+        try {
+            const raw = sessionStorage.getItem(key);
+            if (!raw) return null;
+            const saved = JSON.parse(raw);
+            if (!saved || saved.sig !== interviewSigRef.current) return null;
+            if (Date.now() - Number(saved.ts || 0) > IV_STATE_TTL_MS) {
+                sessionStorage.removeItem(key);
+                return null;
+            }
+            return saved as { index: number; asked: string[]; history: { role: 'user' | 'assistant' | 'system'; content: string }[] };
+        } catch {
+            return null;
+        }
+    };
+
+    const clearInterviewState = () => {
+        const key = ivStateKey();
+        if (!key) return;
+        try { sessionStorage.removeItem(key); } catch { }
+        askedQuestionsRef.current = [];
+        fixedQuestionIndexRef.current = 0;
+    };
+
+    const markQuestionAsked = (text: string) => {
+        const stem = questionStem(text);
+        if (!stem) return;
+        if (!askedQuestionsRef.current.some((q) => isSameQuestion(q, text))) {
+            askedQuestionsRef.current = [...askedQuestionsRef.current, stem].slice(-60);
+        }
+        saveInterviewState();
+    };
 
     // Sync refs with state
     useEffect(() => {
@@ -149,7 +256,11 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         // ================= ENGINE 0: STRICT COLLEGE FIXED QUESTION MODE (0 TOKEN CONSUMPTION) =================
         if (fixedQuestionsRef.current && fixedQuestionsRef.current.length > 0) {
             const questions = fixedQuestionsRef.current;
-            const nextIndex = fixedQuestionIndexRef.current + 1;
+            let nextIndex = fixedQuestionIndexRef.current + 1;
+            // Skip any question already asked (duplicate rows in uploaded data can never loop again)
+            while (nextIndex < questions.length && hasAskedQuestion(questions[nextIndex])) {
+                nextIndex++;
+            }
             fixedQuestionIndexRef.current = nextIndex;
 
             if (nextIndex < questions.length) {
@@ -164,6 +275,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                 aiText = `${transition}${nextQ}`;
             } else {
                 aiText = "Thank you for answering all questions in this placement assessment round! Please click the red End Interview button below to finish and submit your session. [INTERVIEW_COMPLETE]";
+                clearInterviewState();
             }
             setApiLabel('(college uploaded questions • 0 tokens)');
             console.log(`[useGroqVoice] College Fixed Question Progression (Turn ${nextIndex + 1}/${questions.length}):`, aiText);
@@ -184,6 +296,19 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
             }
         }
 
+        // ================= LOOP GUARD: never speak a question already asked =================
+        if (aiText && !aiText.includes('[INTERVIEW_COMPLETE]') && hasAskedQuestion(aiText)) {
+            console.warn('[useGroqVoice] Duplicate question blocked:', aiText);
+            const pool = fixedQuestionsRef.current;
+            const unusedFromPool = pool?.find((q, i) => i > fixedQuestionIndexRef.current && !hasAskedQuestion(q));
+            if (unusedFromPool && pool) {
+                fixedQuestionIndexRef.current = pool.indexOf(unusedFromPool);
+                aiText = unusedFromPool;
+            } else {
+                aiText = "Let's move to a different area. Tell me about the most technically challenging project you have built, and one important decision you made in it.";
+            }
+        }
+
         // If candidate is coding (isSilentMode is true), do NOT speak or log AI message
         if (isSilentModeRef.current) {
             console.log('[useGroqVoice] Candidate is coding (isSilentMode=true). Suppressing AI voice output.');
@@ -198,6 +323,9 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         };
         setLogs(prev => [...prev, aiMsg]);
         conversationHistoryRef.current.push({ role: 'assistant', content: aiText });
+
+        // Record the question so it can never be asked twice in this interview.
+        markQuestionAsked(aiText);
 
         speakResponse(aiText);
     };
@@ -234,7 +362,9 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         }
 
         try {
-            console.log('DEBUG: Speaking AI response via Web Speech API:', speechText);
+            // Long uploaded questions are spoken in a short form; full text stays in the chat.
+            const spokenText = shortenForSpeech(speechText);
+            console.log('DEBUG: Speaking AI response via Web Speech API:', spokenText);
 
             if (resumeTimerRef.current) {
                 clearInterval(resumeTimerRef.current);
@@ -249,7 +379,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                 setIsAiSpeaking(true);
                 setVolume(0.8);
 
-                const utterance = new SpeechSynthesisUtterance(speechText);
+                const utterance = new SpeechSynthesisUtterance(spokenText);
                 activeUtteranceRef.current = utterance;
                 (window as any).__vokeUtterance = utterance;
 
@@ -604,6 +734,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         };
         setLogs(prev => [...prev, userMsg]);
         conversationHistoryRef.current.push({ role: 'user', content: text });
+        saveInterviewState();
 
         isGeneratingResponseRef.current = true;
         try {
@@ -1066,6 +1197,22 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         contextRef.current = systemPromptText;
         conversationHistoryRef.current = [];
 
+        // Root fix: resume a broken/reconnected interview instead of restarting from question 1.
+        interviewSigRef.current = makeInterviewSignature(fixedQuestionsRef.current, systemPromptText);
+        const restored = restoreInterviewState();
+        if (restored) {
+            fixedQuestionIndexRef.current = Number(restored.index) || 0;
+            askedQuestionsRef.current = Array.isArray(restored.asked) ? restored.asked : [];
+            conversationHistoryRef.current = Array.isArray(restored.history) ? restored.history : [];
+            if (!initialGreetingText) {
+                const lastAssistant = [...conversationHistoryRef.current].reverse().find(m => m.role === 'assistant');
+                if (lastAssistant?.content) initialGreetingText = lastAssistant.content;
+            }
+            console.log(`[useGroqVoice] Resumed interview at question #${fixedQuestionIndexRef.current} (asked: ${askedQuestionsRef.current.length}).`);
+        } else {
+            askedQuestionsRef.current = [];
+        }
+
         try {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
             stream.getTracks().forEach(track => track.stop());
@@ -1082,6 +1229,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                     text: initialGreetingText,
                     timestamp: new Date()
                 }]);
+                markQuestionAsked(initialGreetingText);
                 speakResponse(initialGreetingText);
             }
 
