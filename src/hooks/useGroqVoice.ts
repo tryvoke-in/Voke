@@ -5,6 +5,11 @@ import { toast } from 'sonner';
 import { useTokenCounter } from '../contexts/TokenContext';
 import { IVoiceBrain } from '../services/voice/VoiceBrainInterface';
 
+// Unified auto-submit end-of-turn rules (auto speech submit stays the default; these
+// values are shared by BOTH listening paths so they can never diverge again).
+// Whatever the student says is always submitted — no filler/fragment filtering.
+const AUTO_SILENCE_MS = 8000; // silence after speech before auto-submitting an answer
+
 export type GroqVoiceConnectOptions = string | {
     systemPrompt?: string;
     initialGreeting?: string;
@@ -73,6 +78,11 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
     const preferMediaRecorderRef = useRef<boolean>(false);
     const manualSubmitRef = useRef<boolean>(false);
     const manualSubmitModeRef = useRef<boolean>(false);
+    // One answer/turn: transcript accumulated across browser recognition restarts,
+    // and a submit-intent flag that is true ONLY on manual Send or genuine
+    // auto-silence expiry — a browser cycle ending early must never submit.
+    const answerBufferRef = useRef<string>('');
+    const forceSubmitRef = useRef<boolean>(false);
     const speechRateRef = useRef<number>(1.0);
 
     const setManualSubmitMode = useCallback((manual: boolean) => {
@@ -573,6 +583,10 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         }
         lastSubmittedUserTurnRef.current = { text: trimmedMsg.toLowerCase(), ts: now };
 
+        // A full answer was accepted: reset the cross-cycle transcript buffer.
+        answerBufferRef.current = '';
+        forceSubmitRef.current = false;
+
         const text = trimmedMsg;
         console.log('DEBUG: User said:', text);
 
@@ -633,6 +647,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
     const recognitionRef = useRef<any>(null);
 
     const submitCurrentSpeech = useCallback(() => {
+        forceSubmitRef.current = true;
         if (recognitionRef.current) {
             try {
                 console.log('[useGroqVoice] Manual submit: stopping recognition.');
@@ -727,8 +742,8 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                     lastSpeechTime = Date.now();
                 } else if (speechStarted) {
                     const elapsedSilence = Date.now() - lastSpeechTime;
-                    // Allow generous 3.8s pauses inside answers before auto-submitting; skip auto-stop in Think/Manual Mode
-                    if (!manualSubmitModeRef.current && elapsedSilence > 3800) {
+                    // Unified auto-submit silence (12s): thinking pauses inside an answer must not cut it off.
+                    if (!manualSubmitModeRef.current && elapsedSilence > AUTO_SILENCE_MS) {
                         if (mediaRecorder.state === 'recording') {
                             mediaRecorder.stop();
                         }
@@ -784,7 +799,10 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                     const transcription = await transcribeAudio(audioBlob);
 
                     if (transcription && transcription.trim().length > 0) {
-                        await handleUserMessage(transcription);
+                        // Keep any partial transcript captured before the STT fallback switched.
+                        const merged = [answerBufferRef.current, transcription.trim()].filter(Boolean).join(' ').trim();
+                        answerBufferRef.current = '';
+                        await handleUserMessage(merged);
                     } else if (!isSilentModeRef.current && statusRef.current === LiveStatus.CONNECTED && !isAiSpeakingRef.current) {
                         setTimeout(() => startListeningRef.current?.(), 250);
                     }
@@ -798,11 +816,13 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
             mediaRecorderRef.current = mediaRecorder;
             mediaRecorder.start(250);
 
+            // Safety cap only (3 min): answers are normally ended by silence/manual above.
+            // The old hard 30s stop was cutting long answers mid-speech and submitting them.
             setTimeout(() => {
                 if (mediaRecorder.state === 'recording') {
                     mediaRecorder.stop();
                 }
-            }, 30000);
+            }, 180000);
 
         } catch (error) {
             console.error('[useGroqVoice] MediaRecorder error:', error);
@@ -819,6 +839,10 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         }
         if (isListeningRef.current || isAiSpeakingRef.current) return;
         if (statusRef.current !== LiveStatus.CONNECTED) return;
+
+        // A new listening turn begins: reset the submit intent (it is only ever set
+        // immediately before a deliberate stop by Send or genuine auto-silence).
+        forceSubmitRef.current = false;
 
         // If Web Speech API failed previously (e.g. Brave shield / 'network' error), go straight to MediaRecorder + AI STT
         if (preferMediaRecorderRef.current) {
@@ -841,16 +865,19 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                 let capturedTranscript = '';
                 let errorHandled = false;
                 let silenceTimer: NodeJS.Timeout | null = null;
+                const bufferBeforeSession = answerBufferRef.current;
+                let speechStartedAt: number | null = null;
 
                 const resetSilenceTimer = () => {
                     if (silenceTimer) clearTimeout(silenceTimer);
                     if (manualSubmitModeRef.current) return;
                     silenceTimer = setTimeout(() => {
                         if (recognitionRef.current && isListeningRef.current && !manualSubmitModeRef.current) {
-                            console.log('[useGroqVoice] Silence detected (4.8s). Stopping recognition manually.');
+                            console.log(`[useGroqVoice] Silence detected (${AUTO_SILENCE_MS}ms). Auto-submitting answer.`);
+                            forceSubmitRef.current = true;
                             try { recognitionRef.current.stop(); } catch (e) { }
                         }
-                    }, 4800);
+                    }, AUTO_SILENCE_MS);
                 };
 
                 recognition.onstart = () => {
@@ -862,6 +889,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                 recognition.onspeechstart = () => {
                     console.log('[useGroqVoice] Candidate speech started!');
                     speechDetected = true;
+                    if (speechStartedAt === null) speechStartedAt = Date.now();
                     setIsUserSpeaking(true);
                     setVolume(0.7);
                     resetSilenceTimer();
@@ -873,7 +901,8 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                         fullTranscript += event.results[i][0].transcript;
                     }
                     if (fullTranscript && fullTranscript.trim().length > 0) {
-                        capturedTranscript = fullTranscript.trim();
+                        if (speechStartedAt === null) speechStartedAt = Date.now();
+                        capturedTranscript = [bufferBeforeSession, fullTranscript.trim()].filter(Boolean).join(' ').trim();
                         setIsUserSpeaking(true);
                         setVolume(0.8);
                         resetSilenceTimer();
@@ -901,10 +930,34 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                         return;
                     }
 
-                    if (capturedTranscript && capturedTranscript.trim().length > 0) {
-                        await handleUserMessage(capturedTranscript.trim());
-                    } else if (!isSilentModeRef.current && statusRef.current === LiveStatus.CONNECTED && !isAiSpeakingRef.current) {
-                        setTimeout(() => startListeningRef.current?.(), speechDetected ? 200 : 150);
+                    const finalText = (capturedTranscript || '').trim();
+                    // capturedTranscript already contains bufferBeforeSession (prepended in onresult),
+                    // so never prepend it again here or words would be duplicated.
+                    const bufferedText = finalText || bufferBeforeSession;
+                    const submitIntent = forceSubmitRef.current;
+
+                    const resumeListening = (delay: number) => {
+                        if (!isSilentModeRef.current && statusRef.current === LiveStatus.CONNECTED && !isAiSpeakingRef.current) {
+                            setTimeout(() => startListeningRef.current?.(), delay);
+                        }
+                    };
+
+                    if (!submitIntent) {
+                        // Browser ended its own recognition cycle mid-answer: keep what was said,
+                        // keep listening. Only a real silence/manual stop submits.
+                        console.log('[useGroqVoice] Browser cycle ended, listening continues. Buffered:', bufferedText);
+                        if (bufferedText) answerBufferRef.current = bufferedText;
+                        resumeListening(200);
+                        return;
+                    }
+
+                    // Submit exactly what the student said — no filtering, no word/length checks.
+                    answerBufferRef.current = '';
+                    forceSubmitRef.current = false;
+                    if (bufferedText) {
+                        await handleUserMessage(bufferedText);
+                    } else {
+                        resumeListening(150);
                     }
                 };
 
