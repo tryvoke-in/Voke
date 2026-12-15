@@ -18,6 +18,7 @@ import { Mail, Lock, User, ArrowRight, Sparkles, Github, Loader2, Eye, EyeOff, G
 import { motion, AnimatePresence } from "framer-motion";
 import { isDisposableEmail } from "@/utils/emailValidation";
 import { collegeService } from "@/services/collegeService";
+import { ambassadorService } from "@/services/ambassadorService";
 import {
   Dialog,
   DialogContent,
@@ -153,6 +154,25 @@ const Auth = () => {
             fullName: session.user.user_metadata?.full_name || session.user.email.split("@")[0].replace(/[._]/g, " ")
           });
         }
+        // Attribute Campus Ambassador referral if user arrived via ?ref= or UTM and isn't attributed yet
+        const storedUtm = getStoredUTM();
+        const pendingRef = localStorage.getItem("voke_pending_referral");
+        const refCode = storedUtm?.utm_source || pendingRef || "";
+        if (refCode && !session.user.user_metadata?.utm_source) {
+          supabase.auth.updateUser({
+            data: {
+              utm_source: refCode.toLowerCase(),
+              utm_medium: storedUtm?.utm_medium || "campus_ambassador",
+              utm_campaign: storedUtm?.utm_campaign || `${refCode.toLowerCase()}_campaign`,
+            },
+          }).catch(() => {});
+          ambassadorService.recordReferralSignup({
+            referralCode: refCode,
+            userId: session.user.id,
+            email: session.user.email,
+            fullName: session.user.user_metadata?.full_name || session.user.email?.split("@")[0],
+          });
+        }
         commitPostAuthNavigation(session.user.email);
       }
     });
@@ -254,6 +274,15 @@ const Auth = () => {
         // Signup successful – process referral if one was pending
         const newUser = data?.user;
         const storedRef = localStorage.getItem("voke_pending_referral");
+        const activeRefCode = storedUtm?.utm_source || storedRef;
+        if (newUser && activeRefCode) {
+          ambassadorService.recordReferralSignup({
+            referralCode: activeRefCode,
+            userId: newUser.id,
+            email: email.trim().toLowerCase(),
+            fullName: fullName.trim(),
+          });
+        }
         if (newUser && storedRef) {
           // Fire-and-forget – don't block the UI
           (async () => {

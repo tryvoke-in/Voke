@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { recordAmbassadorPaidConversion } from "../_shared/ambassadorAttribution.ts";
 
 async function verifyRazorpayWebhookSignature(
   payloadBody: string,
@@ -114,6 +115,29 @@ Deno.serve(async (req: Request) => {
             ...userData.user.user_metadata,
             is_premium: true,
           },
+        });
+      }
+
+      // Record Campus Ambassador paid conversion if attributed
+      const notes = paymentEntity.notes || {};
+      const resolvedRef =
+        (typeof notes.referral_code === "string" && notes.referral_code.trim()) ||
+        (typeof userData?.user?.user_metadata?.utm_source === "string" && userData.user.user_metadata.utm_source.trim()) ||
+        "";
+      if (resolvedRef) {
+        const amountInr =
+          Number(notes.amount_inr) ||
+          (paymentEntity.amount ? Math.round(Number(paymentEntity.amount) / 100) : 399);
+        await recordAmbassadorPaidConversion(supabaseAdmin, {
+          referralCode: resolvedRef,
+          userId,
+          userEmail: userData?.user?.email || null,
+          userName: userData?.user?.user_metadata?.full_name || null,
+          planName: notes.plan || "voke_pro",
+          billingCycle: notes.billing_cycle || "monthly",
+          amountInr,
+          paymentId,
+          orderId,
         });
       }
       

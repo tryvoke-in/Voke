@@ -3,6 +3,7 @@ import { useLocation } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { trackEvent } from "@/utils/analytics";
 import { captureUTM } from "@/utils/utm";
+import { ambassadorService } from "@/services/ambassadorService";
 
 export const AnalyticsTracker = () => {
   const location = useLocation();
@@ -11,11 +12,17 @@ export const AnalyticsTracker = () => {
 
   // 1. Track page views on location change and capture any UTM campaign attribution
   useEffect(() => {
-    // Capture UTM attribution from URL query params (persisted in localStorage)
-    const hasUtmParams = location.search && (
-      location.search.toLowerCase().includes("utm_") || 
-      location.search.toLowerCase().includes("influencer=") || 
-      location.search.toLowerCase().includes("creator=")
+    // Capture UTM / referral attribution from URL query params (persisted in localStorage)
+    const searchLower = (location.search || "").toLowerCase();
+    const hasUtmParams = Boolean(
+      searchLower && (
+        searchLower.includes("utm_") ||
+        searchLower.includes("influencer=") ||
+        searchLower.includes("creator=") ||
+        searchLower.includes("ref=") ||
+        searchLower.includes("ambassador=") ||
+        searchLower.includes("ca=")
+      )
     );
 
     if (hasUtmParams) {
@@ -26,6 +33,7 @@ export const AnalyticsTracker = () => {
           utm_medium: captured.utm_medium,
           utm_campaign: captured.utm_campaign,
         });
+        ambassadorService.recordReferralClick(captured.utm_source);
       }
     }
 

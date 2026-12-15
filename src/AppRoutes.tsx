@@ -15,6 +15,8 @@ const CollegeAuth = lazy(() => import("./pages/CollegeAuth"));
 const CollegeAdminDashboard = lazy(() => import("./pages/CollegeAdminDashboard"));
 const CollegeAdminProfile = lazy(() => import("./pages/CollegeAdminProfile"));
 const CollegeDriveDetails = lazy(() => import("./pages/CollegeDriveDetails"));
+const AmbassadorAuth = lazy(() => import("./pages/AmbassadorAuth"));
+const AmbassadorDashboard = lazy(() => import("./pages/AmbassadorDashboard"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
 const Profile = lazy(() => import("./pages/Profile"));
@@ -75,6 +77,10 @@ export const AppRoutes: React.FC = () => {
         <Route path="/college/dashboard" element={<CollegeAdminDashboard />} />
         <Route path="/college/profile" element={<CollegeAdminProfile />} />
         <Route path="/college/drive/:driveId" element={<CollegeDriveDetails />} />
+        {/* Separate Campus Ambassador Portal */}
+        <Route path="/ambassador" element={<Navigate to="/ambassador/auth" replace />} />
+        <Route path="/ambassador/auth" element={<AmbassadorAuth />} />
+        <Route path="/ambassador/dashboard" element={<AmbassadorDashboard />} />
         <Route path="/help" element={<Help />} />
         <Route path="/privacy" element={<Privacy />} />
         <Route path="/about" element={<About />} />

@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { recordAmbassadorPaidConversion } from "../_shared/ambassadorAttribution.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -77,7 +78,15 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = await req.json();
+    const {
+      razorpay_order_id,
+      razorpay_payment_id,
+      razorpay_signature,
+      referral_code,
+      plan_name,
+      billing_cycle,
+      amount_inr,
+    } = await req.json();
 
     if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
       return new Response(
@@ -127,6 +136,29 @@ Deno.serve(async (req: Request) => {
         is_premium: true,
       },
     });
+
+    // Credit Campus Ambassador if user came through a referral link
+    const resolvedRef =
+      (typeof referral_code === "string" && referral_code.trim()) ||
+      (typeof user.user_metadata?.utm_source === "string" && user.user_metadata.utm_source.trim()) ||
+      "";
+    if (resolvedRef) {
+      const fallbackAmount =
+        String(plan_name || "").includes("elite")
+          ? (billing_cycle === "annual" ? 5748 : 599)
+          : (billing_cycle === "annual" ? 3828 : 399);
+      await recordAmbassadorPaidConversion(supabaseAdmin, {
+        referralCode: resolvedRef,
+        userId: user.id,
+        userEmail: user.email,
+        userName: user.user_metadata?.full_name || null,
+        planName: plan_name || "voke_pro",
+        billingCycle: billing_cycle || "monthly",
+        amountInr: Number(amount_inr) > 0 ? Number(amount_inr) : fallbackAmount,
+        paymentId: razorpay_payment_id,
+        orderId: razorpay_order_id,
+      });
+    }
 
     return new Response(
       JSON.stringify({ success: true, message: "Payment verified successfully and premium granted." }),

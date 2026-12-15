@@ -7,10 +7,10 @@ export const ProfileCompletionGuard = ({ children }: { children: React.ReactNode
     const location = useLocation();
     const isSSR = typeof window === "undefined";
     const isPublicPage = [
-        "/", "/auth", "/college", "/college/auth", "/pricing", "/companies", "/dsa-sheet", "/question-practice",
+        "/", "/auth", "/college", "/college/auth", "/ambassador", "/ambassador/auth", "/ambassador/dashboard", "/pricing", "/companies", "/dsa-sheet", "/question-practice",
         "/daily-challenge", "/elite-prep", "/curriculum-gap", "/skill-india", "/community", "/leaderboard",
         "/help", "/privacy", "/about", "/terms", "/contact", "/waitlist"
-    ].includes(location.pathname) || location.pathname.startsWith("/companies/") || location.pathname.startsWith("/blog");
+    ].includes(location.pathname) || location.pathname.startsWith("/companies/") || location.pathname.startsWith("/blog") || location.pathname.startsWith("/ambassador");
 
     const [loading, setLoading] = useState(!isSSR && !isPublicPage);
 

@@ -33,8 +33,14 @@ export const parseUTMFromSearch = (searchStr: string, pathname = window.location
   try {
     const params = new URLSearchParams(searchStr);
 
-    // Support standard UTMs and friendly creator aliases
-    const rawSource = params.get("utm_source") || params.get("influencer") || params.get("creator") || params.get("ref");
+    // Support standard UTMs and friendly creator / campus ambassador aliases
+    const rawSource =
+      params.get("utm_source") ||
+      params.get("ambassador") ||
+      params.get("ca") ||
+      params.get("influencer") ||
+      params.get("creator") ||
+      params.get("ref");
     if (!rawSource) return null;
 
     const source = rawSource.trim().toLowerCase();

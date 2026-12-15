@@ -33,6 +33,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "sonner";
 import { TractionChartWidget } from "@/components/admin/TractionChartWidget";
 import { InfluencerCampaignsTab } from "@/components/admin/InfluencerCampaignsTab";
+import { CampusAmbassadorsTab } from "@/components/admin/CampusAmbassadorsTab";
 import { fetchPlatformInterviewStats, getISTDateKey, PlatformModuleBreakdown } from "@/services/adminInterviewStatsService";
 
 const formatDate = (dateString: string) => {
@@ -354,7 +355,11 @@ const AdminDashboard = () => {
         if (payload.new?.status === 'interview_feedback') {
           fetchFeedback();
           toast.info(`New interview feedback received from ${payload.new.email}`);
-        } else if (!payload.new?.status?.startsWith('college_')) {
+        } else if (
+          !payload.new?.status?.startsWith('college_') &&
+          !payload.new?.status?.startsWith('ambassador_') &&
+          payload.new?.status !== 'platform_daily_stats'
+        ) {
           toast.info(`New waitlist sign-up: ${payload.new.email}`);
         }
       })
@@ -479,7 +484,14 @@ const AdminDashboard = () => {
         .order('created_at', { ascending: false });
       
       if (error) throw error;
-      setWaitlist(data || []);
+      const realWaitlist = (data || []).filter(
+        (row: any) =>
+          !row?.status?.startsWith('college_') &&
+          !row?.status?.startsWith('ambassador_') &&
+          row?.status !== 'platform_daily_stats' &&
+          row?.status !== 'interview_feedback'
+      );
+      setWaitlist(realWaitlist);
     } catch (error) {
       console.error('Error fetching waitlist:', error);
       toast.error("Failed to fetch waitlist entries");
@@ -977,6 +989,7 @@ const AdminDashboard = () => {
           {[
             { id: "overview", label: "Overview", icon: LayoutDashboard },
             { id: "feedback", label: "Interview Feedback", icon: Star },
+            { id: "ambassadors", label: "Campus Ambassadors", icon: Award },
             { id: "campaigns", label: "Influencer Campaigns", icon: Megaphone },
             { id: "colleges", label: "Partner Colleges", icon: GraduationCap },
             { id: "analytics", label: "Analytics", icon: TrendingUp },
@@ -1267,6 +1280,18 @@ const AdminDashboard = () => {
                   users={users}
                   isLoading={isLoadingAnalytics}
                   onRefresh={fetchAnalytics}
+                />
+              </div>
+            )}
+
+            {activeTab === "ambassadors" && (
+              <div>
+                <CampusAmbassadorsTab
+                  activities={activities}
+                  users={users}
+                  isLoading={isLoadingAnalytics}
+                  onRefresh={fetchAnalytics}
+                  externalSearchQuery={searchQuery}
                 />
               </div>
             )}

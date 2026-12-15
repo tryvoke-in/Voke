@@ -37,6 +37,8 @@ import { Footer } from "@/components/Footer";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { trackEvent } from "@/utils/analytics";
+import { getStoredUTM } from "@/utils/utm";
+import { ambassadorService } from "@/services/ambassadorService";
 import { toast } from "sonner";
 import ReactConfetti from "react-confetti";
 
@@ -49,33 +51,85 @@ export const Pricing = () => {
   const [isPremium, setIsPremium] = useState(false);
   const [couponInput, setCouponInput] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
+  const [appliedDiscountPercent, setAppliedDiscountPercent] = useState<number>(0);
+  const [appliedCouponReferralCode, setAppliedCouponReferralCode] = useState<string>("");
+  const [checkingCoupon, setCheckingCoupon] = useState(false);
   const [couponError, setCouponError] = useState("");
 
-  const handleApplyCoupon = () => {
-    const code = couponInput.trim().toLowerCase();
+  const applyCouponCode = async (rawCode: string, silent = false) => {
+    const code = rawCode.trim().toLowerCase();
     if (!code) {
-      setCouponError("Please enter a coupon code");
+      if (!silent) setCouponError("Please enter a coupon code");
       return;
     }
     if (code === "vickybyte30") {
       setAppliedCoupon(code);
+      setAppliedDiscountPercent(30);
+      setAppliedCouponReferralCode("");
       setCouponError("");
-      setShowConfetti(true);
-      setTimeout(() => setShowConfetti(false), 3000);
-      toast.success("🎉 Coupon applied! 30% discount unlocked.");
-      trackEvent("pricing_coupon_applied", "/pricing", { code });
-    } else {
-      setCouponError("Invalid coupon code");
-      toast.error("Invalid coupon code");
+      if (!silent) {
+        setShowConfetti(true);
+        setTimeout(() => setShowConfetti(false), 3000);
+        toast.success("Coupon applied! 30% discount unlocked.");
+      }
+      trackEvent("pricing_coupon_applied", "/pricing", { code, discount_percent: 30 });
+      return;
     }
+
+    setCheckingCoupon(true);
+    try {
+      const res = await ambassadorService.validateCouponAsync(code);
+      if (res.valid) {
+        const pct = Number(res.discount_percent) || 15;
+        setAppliedCoupon(code);
+        setAppliedDiscountPercent(pct);
+        setAppliedCouponReferralCode(res.referral_code || "");
+        setCouponError("");
+        if (!silent) {
+          setShowConfetti(true);
+          setTimeout(() => setShowConfetti(false), 3000);
+          toast.success(`Partner coupon applied! ${pct}% discount unlocked.`);
+        }
+        trackEvent("pricing_coupon_applied", "/pricing", {
+          code,
+          discount_percent: pct,
+          referral_code: res.referral_code,
+        });
+      } else if (!silent) {
+        setCouponError("Invalid coupon code");
+        toast.error("Invalid coupon code");
+      }
+    } catch {
+      if (!silent) {
+        setCouponError("Could not validate coupon code");
+        toast.error("Could not validate coupon code");
+      }
+    } finally {
+      setCheckingCoupon(false);
+    }
+  };
+
+  const handleApplyCoupon = () => {
+    void applyCouponCode(couponInput, false);
   };
 
   const handleRemoveCoupon = () => {
     setAppliedCoupon(null);
+    setAppliedDiscountPercent(0);
+    setAppliedCouponReferralCode("");
     setCouponInput("");
     setCouponError("");
     toast.info("Coupon removed");
   };
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const urlCoupon = params.get("coupon");
+    if (urlCoupon) {
+      setCouponInput(urlCoupon.toUpperCase());
+      void applyCouponCode(urlCoupon, true);
+    }
+  }, []);
 
   useEffect(() => {
     const checkPremiumStatus = async () => {
@@ -163,6 +217,13 @@ export const Pricing = () => {
 
       // Create Razorpay order based on selected plan and annual billing state
       const targetPlan = planKey === "elite" ? "voke_elite" : "voke_pro";
+      const storedUtm = getStoredUTM();
+      const activeReferralCode =
+        storedUtm?.utm_source ||
+        appliedCouponReferralCode ||
+        (typeof user.user_metadata?.utm_source === "string" ? user.user_metadata.utm_source : "") ||
+        localStorage.getItem("voke_pending_referral") ||
+        "";
       const { data: orderData, error: orderError } = await supabase.functions.invoke(
         "create-razorpay-order",
         {
@@ -170,6 +231,7 @@ export const Pricing = () => {
             plan: targetPlan,
             isAnnual: isAnnual,
             couponCode: appliedCoupon || undefined,
+            referralCode: activeReferralCode || undefined,
           },
         }
       );
@@ -224,11 +286,14 @@ export const Pricing = () => {
           : `Upgrade to ${planDisplayName} ${cycleLabel}`,
         image: "/images/voke_logo.png",
         handler: async function (response: any) {
+          const paidAmountInr = Math.round((Number(orderData.amount) || 0) / 100);
           trackEvent("pricing_upgrade_success", "/pricing", {
             payment_id: response.razorpay_payment_id,
             order_id: response.razorpay_order_id,
             plan: planKey,
             billing: isAnnual ? "annual" : "monthly",
+            amount_inr: paidAmountInr,
+            ...(activeReferralCode ? { utm_source: activeReferralCode } : {}),
           });
           toast.success("Payment successful! Verifying and upgrading your account...");
 
@@ -239,9 +304,27 @@ export const Pricing = () => {
                 razorpay_order_id: response.razorpay_order_id,
                 razorpay_payment_id: response.razorpay_payment_id,
                 razorpay_signature: response.razorpay_signature,
+                referral_code: activeReferralCode || undefined,
+                plan_name: targetPlan,
+                billing_cycle: isAnnual ? "annual" : "monthly",
+                amount_inr: paidAmountInr,
               },
             }
           );
+
+          if (!verifyError && verifyData?.success && activeReferralCode) {
+            ambassadorService.recordPaidConversion({
+              referralCode: activeReferralCode,
+              userId: user.id,
+              email: user.email,
+              fullName: user.user_metadata?.full_name || user.email?.split("@")[0],
+              planName: targetPlan,
+              billingCycle: isAnnual ? "annual" : "monthly",
+              amountInr: paidAmountInr,
+              paymentId: response.razorpay_payment_id,
+              orderId: response.razorpay_order_id,
+            }).catch(() => {});
+          }
 
           if (verifyError || !verifyData?.success) {
             console.error("Payment verification failed:", verifyError || verifyData);
@@ -292,23 +375,27 @@ export const Pricing = () => {
   };
 
   // Pricing calculations
+  const discountMultiplier = appliedCoupon && appliedDiscountPercent > 0
+    ? 1 - appliedDiscountPercent / 100
+    : 1;
+
   // Pro: Monthly ₹399 | Annual ₹319/mo equivalent (charged ₹3,828/yr upfront)
   const proMonthly = 399;
   const proAnnualYearly = 3828; // ₹319/mo × 12
   const proChargeAmount = isAnnual ? proAnnualYearly : proMonthly;
-  const proFinalCharge = appliedCoupon ? Math.round(proChargeAmount * 0.70) : proChargeAmount;
+  const proFinalCharge = appliedCoupon ? Math.round(proChargeAmount * discountMultiplier) : proChargeAmount;
   const proDisplayMonthly = isAnnual
     ? (appliedCoupon ? Math.round(proFinalCharge / 12) : 319)
-    : (appliedCoupon ? Math.round(proMonthly * 0.70) : proMonthly);
+    : (appliedCoupon ? Math.round(proMonthly * discountMultiplier) : proMonthly);
 
   // Elite: Monthly ₹599 | Annual ₹479/mo equivalent (charged ₹5,748/yr upfront)
   const eliteMonthly = 599;
   const eliteAnnualYearly = 5748; // ₹479/mo × 12
   const eliteChargeAmount = isAnnual ? eliteAnnualYearly : eliteMonthly;
-  const eliteFinalCharge = appliedCoupon ? Math.round(eliteChargeAmount * 0.70) : eliteChargeAmount;
+  const eliteFinalCharge = appliedCoupon ? Math.round(eliteChargeAmount * discountMultiplier) : eliteChargeAmount;
   const eliteDisplayMonthly = isAnnual
     ? (appliedCoupon ? Math.round(eliteFinalCharge / 12) : 479)
-    : (appliedCoupon ? Math.round(eliteMonthly * 0.70) : eliteMonthly);
+    : (appliedCoupon ? Math.round(eliteMonthly * discountMultiplier) : eliteMonthly);
 
   // EXACT plans matching landing page prices
   const PLANS = [
@@ -758,9 +845,10 @@ export const Pricing = () => {
                     type="button"
                     size="sm"
                     onClick={handleApplyCoupon}
+                    disabled={checkingCoupon}
                     className="h-8 px-3.5 text-xs font-bold bg-[#003B2D] hover:bg-[#054533] text-white dark:bg-emerald-600 dark:hover:bg-emerald-500 rounded-xl shrink-0 cursor-pointer shadow-xs transition-all"
                   >
-                    Apply
+                    {checkingCoupon ? "..." : "Apply"}
                   </Button>
                 </div>
               ) : (
@@ -768,7 +856,7 @@ export const Pricing = () => {
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                     <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
-                      Coupon Applied (30% Discount Active)
+                      Coupon Applied ({appliedDiscountPercent}% Discount Active)
                     </span>
                   </div>
                   <button
