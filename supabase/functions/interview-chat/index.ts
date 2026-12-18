@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { streamGeminiPipeline, callGeminiPipeline } from "../_shared/gemini-pipeline.ts";
 import { callGroqWithRotation } from "../_shared/groq-key-pool.ts";
+import { requireUser, rateLimit, tooManyRequests } from "../_shared/auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -135,51 +136,11 @@ serve(async (req) => {
     return new Response(null, { headers: corsHeaders });
   }
 
-  // STEP 2: Handle WebSocket Upgrade
+  // STEP 2: WebSocket streaming is disabled. Browsers can't send an
+  // Authorization header on a WebSocket, so this path had no way to check the
+  // caller, and the frontend doesn't use it.
   if (req.headers.get("upgrade") === "websocket") {
-    const { socket, response } = Deno.upgradeWebSocket(req);
-
-    socket.onmessage = async (e) => {
-      try {
-        const payload = JSON.parse(e.data);
-
-        // STEP 5: Pre-warm ping
-        if (payload.type === 'ping') {
-          socket.send(JSON.stringify({ type: 'pong', status: 'warm' }));
-          return;
-        }
-
-        const { geminiContents, fullSystemPrompt } = buildInterviewContext(payload);
-        const recentContents = geminiContents.slice(-30);
-
-        const geminiRes = await streamGeminiPipeline({
-          geminiContents: recentContents,
-          systemPrompt: fullSystemPrompt,
-          temperature: 0.7,
-        });
-
-        if (geminiRes.ok && geminiRes.stream) {
-          const reader = geminiRes.stream.getReader();
-          const decoder = new TextDecoder("utf-8");
-          while (true) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            const chunk = decoder.decode(value, { stream: true });
-            socket.send(chunk);
-          }
-          socket.send("[DONE]");
-        } else {
-          console.error("WebSocket streamGeminiPipeline error:", geminiRes.errorText);
-          socket.send(`data: {"candidates": [{"content": {"parts": [{"text": "Could you tell me about a significant technical challenge you've solved recently and the trade-offs you considered?"}]}}]}\n\n`);
-          socket.send("[DONE]");
-        }
-      } catch (err: any) {
-        console.error(err);
-        socket.send(JSON.stringify({ error: err.message }));
-      }
-    };
-
-    return response;
+    return new Response("WebSocket streaming is disabled", { status: 400, headers: corsHeaders });
   }
 
   // STEP 1: Handle HTTP POST (SSE Fallback)
@@ -190,6 +151,11 @@ serve(async (req) => {
     if (body.type === 'ping') {
       return new Response(JSON.stringify({ status: 'warm' }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
+
+    // Only signed-in users may run interview turns (each one is a paid LLM call).
+    const auth = await requireUser(req, corsHeaders);
+    if (auth.error) return auth.error;
+    if (!(await rateLimit(`interview-chat:${auth.user.id}`, 40, 60))) return tooManyRequests(corsHeaders);
 
     const { geminiContents, fullSystemPrompt } = buildInterviewContext(body);
     const recentContents = geminiContents.slice(-30);

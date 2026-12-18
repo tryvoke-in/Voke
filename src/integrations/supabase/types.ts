@@ -1186,6 +1186,9 @@ export type Database = {
       user_subscriptions: {
         Row: {
           created_at: string
+          credits_video: number
+          credits_voice: number
+          has_given_feedback: boolean
           id: string
           is_premium: boolean
           order_id: string | null
@@ -1195,6 +1198,9 @@ export type Database = {
         }
         Insert: {
           created_at?: string
+          credits_video?: number
+          credits_voice?: number
+          has_given_feedback?: boolean
           id?: string
           is_premium?: boolean
           order_id?: string | null
@@ -1204,6 +1210,9 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          credits_video?: number
+          credits_voice?: number
+          has_given_feedback?: boolean
           id?: string
           is_premium?: boolean
           order_id?: string | null

@@ -1,4 +1,16 @@
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../integrations/supabase/client';
+import { supabase, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../integrations/supabase/client';
+
+// Signed-in users send their own session token so execute-code rate-limits them
+// per user (students on a shared campus network would otherwise share one IP
+// limit). Logged-out visitors fall back to the public anon key.
+const getExecuteCodeToken = async (): Promise<string> => {
+  try {
+    const { data } = await supabase.auth.getSession();
+    return data.session?.access_token || SUPABASE_PUBLISHABLE_KEY;
+  } catch {
+    return SUPABASE_PUBLISHABLE_KEY;
+  }
+};
 
 export type TestCase = {
   input: string;
@@ -93,7 +105,7 @@ const executeViaEdgeCompiler = async (
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+      'Authorization': `Bearer ${await getExecuteCodeToken()}`,
     },
     body: JSON.stringify({ language, code, stdin }),
   });
@@ -573,14 +585,23 @@ def buildList(arr):
 };
 
 // ─── AI Static Code Validator (Low Token "Jugaad") ───────────────────────────
+// AI calls go through the groq-proxy edge function with the user's session token,
+// so no API key ever ships to the browser.
+const AI_PROXY_URL = `${SUPABASE_URL}/functions/v1/groq-proxy`;
+const AI_PROXY_MODEL = "gemini-flash-lite-latest";
+const getAiProxyToken = async (): Promise<string | null> => {
+  const { data } = await supabase.auth.getSession();
+  return data.session?.access_token ?? null;
+};
+
 export const validateCodeWithAI = async (
   userCode: string,
   problemDescription: string,
   language: string
 ): Promise<ExecutionResult> => {
-  const apiKey = import.meta.env.VITE_GROQ_API_KEY;
+  const apiKey = await getAiProxyToken();
   if (!apiKey) {
-    return { passed: false, logs: ["API Key missing for AI Validator"], results: [] };
+    return { passed: false, logs: ["Please sign in to use the AI validator"], results: [] };
   }
 
   const prompt = `You are a strict, expert coding interviewer evaluating a candidate's code.
@@ -601,14 +622,14 @@ ${userCode.substring(0, 2000)}
 `;
 
   try {
-    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    const response = await fetch(AI_PROXY_URL, {
       method: "POST",
       headers: {
         "Authorization": `Bearer ${apiKey}`,
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        model: "llama-3.1-8b-instant",
+        model: AI_PROXY_MODEL,
         messages: [{ role: "user", content: prompt }],
         temperature: 0.1
       })
@@ -650,9 +671,9 @@ export const generateEliteCodingEvaluation = async (
   codingPassed: boolean,
   durationSeconds: number
 ) => {
-  const apiKey = import.meta.env.VITE_GROQ_API_KEY;
+  const apiKey = await getAiProxyToken();
   if (!apiKey) {
-    throw new Error("API Key missing for Evaluation");
+    throw new Error("Please sign in to run the AI evaluation");
   }
 
   // Check if candidate actually spoke
@@ -696,14 +717,14 @@ Return ONLY JSON:
   "summary": "<2 sentence brutal summary>"
 }`;
 
-  const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+  const response = await fetch(AI_PROXY_URL, {
     method: "POST",
     headers: {
       "Authorization": `Bearer ${apiKey}`,
       "Content-Type": "application/json"
     },
     body: JSON.stringify({
-      model: "llama-3.1-8b-instant",
+      model: AI_PROXY_MODEL,
       messages: [{ role: "user", content: prompt }],
       temperature: 0.1
     })
@@ -738,9 +759,9 @@ export const submitCodeWithAI = async (
 
   const desc = problemDescription || "No specific problem description provided. Evaluate if the code runs conceptually and is well-formed.";
 
-  const apiKey = import.meta.env.VITE_GROQ_API_KEY;
+  const apiKey = await getAiProxyToken();
   if (!apiKey) {
-    const err = "API Key missing for AI Validator";
+    const err = "Please sign in to use the AI validator";
     captureLog(`❌ ${err}`);
     return { passed: false, logs, results: [], error: err };
   }
@@ -770,14 +791,14 @@ ${userCode.substring(0, 2000)}
 `;
 
   try {
-    const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    const response = await fetch(AI_PROXY_URL, {
       method: "POST",
       headers: {
         "Authorization": `Bearer ${apiKey}`,
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
-        model: "llama-3.1-8b-instant",
+        model: AI_PROXY_MODEL,
         messages: [{ role: "user", content: prompt }],
         temperature: 0.1
       })

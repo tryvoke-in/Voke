@@ -9,16 +9,26 @@ export const UpgradeButton = () => {
     const [isPremium, setIsPremium] = useState(false);
 
     useEffect(() => {
-        const updatePremiumStatus = async () => {
-            const { data: { session } } = await supabase.auth.getSession();
-            setIsPremium(!!session?.user?.user_metadata?.is_premium);
+        // Premium status comes from the server-written user_subscriptions table,
+        // never from user_metadata (which users can edit themselves).
+        const updatePremiumStatus = async (userId?: string | null) => {
+            if (!userId) {
+                setIsPremium(false);
+                return;
+            }
+            const { data } = await supabase
+                .from('user_subscriptions')
+                .select('is_premium')
+                .eq('user_id', userId)
+                .maybeSingle();
+            setIsPremium(!!data?.is_premium);
         };
 
-        updatePremiumStatus();
+        supabase.auth.getSession().then(({ data: { session } }) => updatePremiumStatus(session?.user?.id));
 
         // Listen for auth state changes to dynamically update status
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-            setIsPremium(!!session?.user?.user_metadata?.is_premium);
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+            void updatePremiumStatus(session?.user?.id);
         });
 
         return () => {

@@ -1,5 +1,6 @@
 import { callGeminiPipeline } from "../_shared/gemini-pipeline.ts";
 import { callGroqWithRotation } from "../_shared/groq-key-pool.ts";
+import { requireUser, rateLimit, tooManyRequests, getAuthUser, clientIp } from "../_shared/auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -11,6 +12,12 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
+
+  // Only signed-in users may spend AI credits on this endpoint.
+  const auth = await requireUser(req, corsHeaders);
+  if (auth.error) return auth.error;
+  const authUser = auth.user;
+  if (!(await rateLimit(`evaluate-interview:${authUser.id}`, 20, 60))) return tooManyRequests(corsHeaders);
 
   try {
     const { messages, interview_type } = await req.json();

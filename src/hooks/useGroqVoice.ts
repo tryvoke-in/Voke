@@ -536,73 +536,32 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         try {
             console.log('DEBUG: Transcribing captured candidate audio...', audioBlob.size, 'bytes');
 
-            // Engine 1: Direct Groq Whisper if VITE_GROQ_API_KEY is configured
-            const directGroqKey = import.meta.env.VITE_GROQ_API_KEY;
-            if (directGroqKey) {
+            // Engine 1: Groq Whisper through our transcribe-audio edge function.
+            // (API keys stay on the server; the browser only sends its session token.)
+            const session = await supabase.auth.getSession();
+            const token = session.data.session?.access_token;
+            if (token) {
                 try {
                     const audioFile = new File([audioBlob], 'audio.webm', { type: audioBlob.type || 'audio/webm' });
                     const formData = new FormData();
                     formData.append('file', audioFile);
-                    formData.append('model', 'whisper-large-v3-turbo');
-                    formData.append('language', 'en');
-                    formData.append('prompt', 'Professional interview speech strictly in English.');
-                    formData.append('temperature', '0');
-
-                    const directRes = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+                    const whisperRes = await fetch(`${SUPABASE_URL}/functions/v1/transcribe-audio`, {
                         method: 'POST',
-                        headers: { 'Authorization': `Bearer ${directGroqKey}` },
+                        headers: { 'Authorization': `Bearer ${token}` },
                         body: formData
                     });
-                    if (directRes.ok) {
-                        const directData = await directRes.json();
-                        const text = cleanTranscript(directData.text || '');
+                    if (whisperRes.ok) {
+                        const whisperData = await whisperRes.json();
+                        const text = cleanTranscript(whisperData.text || '');
                         if (text) return text;
                     }
-                } catch (groqErr) {
-                    console.warn('[useGroqVoice] Direct Groq Whisper note:', groqErr);
+                } catch (whisperErr) {
+                    console.warn('[useGroqVoice] Server Whisper note:', whisperErr);
                 }
             }
 
-            // Engine 2: Direct Gemini audio transcription if frontend key is configured
-            const directGeminiKey = import.meta.env.VITE_PRO_INTERVIEW_GEMINI_KEY || import.meta.env.VITE_GEMINI_API_KEY;
-            if (directGeminiKey && directGeminiKey.startsWith('AQ.')) {
-                const rawBase64 = await blobToBase64(audioBlob);
-                for (const model of ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest', 'gemini-3.8-flash', 'gemini-3.5-flash']) {
-                    try {
-                        const genConfig: Record<string, any> = { temperature: 0, maxOutputTokens: 300 };
-                        if (!model.includes('flash-lite')) {
-                            genConfig.thinkingConfig = { thinkingBudget: 0 };
-                        }
-                        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${directGeminiKey}`, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                contents: [{
-                                    role: 'user',
-                                    parts: [
-                                        { text: 'Transcribe the exact spoken words from this candidate audio in plain English text only. Do not add commentary or timestamps. If there is only silence or background noise, return [SILENCE].' },
-                                        { inline_data: { mime_type: audioBlob.type || 'audio/webm', data: rawBase64 } }
-                                    ]
-                                }],
-                                generationConfig: genConfig
-                            })
-                        });
-                        if (res.ok) {
-                            const json = await res.json();
-                            const text = cleanTranscript(json.candidates?.[0]?.content?.parts?.[0]?.text || '');
-                            console.log(`DEBUG: Gemini (${model}) STT result:`, text);
-                            if (text) return text;
-                            break;
-                        }
-                    } catch (gemErr) {
-                        console.warn(`[useGroqVoice] Gemini (${model}) STT note:`, gemErr);
-                    }
-                }
-            }
-
-            // Engine 3: Supabase groq-proxy JSON chat completions endpoint with OpenAI-compatible WAV input_audio
-            const session = await supabase.auth.getSession();
-            const token = session.data.session?.access_token;
+            // Engine 2: Gemini audio via the authenticated groq-proxy edge function
+            // (OpenAI-compatible WAV input_audio)
             if (token) {
                 const wavBase64 = await blobToWavBase64(audioBlob);
                 if (wavBase64) {

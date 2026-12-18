@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { requireUser, rateLimit, tooManyRequests, getAuthUser, clientIp } from "../_shared/auth.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -19,6 +20,12 @@ serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
+
+  const execUser = await getAuthUser(req);
+  const allowed = execUser
+    ? await rateLimit(`execute-code:${execUser.id}`, 30, 60)
+    : await rateLimit(`execute-code:ip:${clientIp(req)}`, 10, 60);
+  if (!allowed) return tooManyRequests(corsHeaders);
 
   try {
     const { language, code, stdin } = await req.json();

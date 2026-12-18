@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { callGeminiPipeline } from "../_shared/gemini-pipeline.ts";
+import { requireUser, rateLimit, tooManyRequests, getAuthUser, clientIp } from "../_shared/auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -12,9 +13,18 @@ serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
+
+  // Only signed-in users may spend AI credits on this endpoint.
+  const auth = await requireUser(req, corsHeaders);
+  if (auth.error) return auth.error;
+  const authUser = auth.user;
+  if (!(await rateLimit(`adaptive-interview-chat:${authUser.id}`, 30, 60))) return tooManyRequests(corsHeaders);
   
   try {
-    const { messages, userId, skillGaps, userContext } = await req.json();
+    const { messages, skillGaps, userContext } = await req.json();
+    // Always use the caller's own id; a userId in the body is ignored so one
+    // user can't load another user's interview history.
+    const userId = authUser.id;
 
     if (!messages || !Array.isArray(messages)) {
       return new Response(

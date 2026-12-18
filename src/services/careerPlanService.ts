@@ -1,4 +1,4 @@
-import { supabase } from "@/integrations/supabase/client";
+import { supabase, SUPABASE_URL } from "@/integrations/supabase/client";
 
 export interface TaskItem {
   id: string;
@@ -842,8 +842,11 @@ async function generatePlanWithGemini(
   skillGaps: Array<{ skill: string }>,
   options: CreatePlanOptions
 ): Promise<CareerPlanData | null> {
-  const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
-  if (!apiKey || apiKey === "YOUR_GEMINI_API_KEY") return null;
+  // Generated through the authenticated groq-proxy edge function so the
+  // Gemini key never ships to the browser.
+  const { data: sessionData } = await supabase.auth.getSession();
+  const accessToken = sessionData.session?.access_token;
+  if (!accessToken) return null;
 
   const durationWeeks = options.durationWeeks || 4;
   const level = options.experienceLevel || "mid";
@@ -894,28 +897,28 @@ Return a single JSON object strictly matching this schema:
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 7000);
 
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: 0.4,
-            responseMimeType: "application/json",
-          },
-        }),
-      }
-    );
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/groq-proxy`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: "gemini-flash-lite-latest",
+        temperature: 0.4,
+        response_format: { type: "json_object" },
+        messages: [{ role: "user", content: prompt }],
+      }),
+    });
 
     clearTimeout(timeoutId);
     if (!res.ok) return null;
 
     const json = await res.json();
-    const textContent = json.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!textContent) return null;
+    const rawText: string | undefined = json.choices?.[0]?.message?.content;
+    if (!rawText) return null;
+    const textContent = rawText.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "");
 
     const parsed = JSON.parse(textContent);
     if (parsed.weekly_tasks && Array.isArray(parsed.weekly_tasks) && parsed.weekly_tasks.length >= durationWeeks) {

@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { callGeminiPipeline } from "../_shared/gemini-pipeline.ts";
+import { requireUser, rateLimit, tooManyRequests, getAuthUser, clientIp } from "../_shared/auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -11,6 +12,12 @@ serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
+
+  // Only signed-in users may spend AI credits on this endpoint.
+  const auth = await requireUser(req, corsHeaders);
+  if (auth.error) return auth.error;
+  const authUser = auth.user;
+  if (!(await rateLimit(`generate-interview-question:${authUser.id}`, 30, 60))) return tooManyRequests(corsHeaders);
 
   try {
     const { messages, interview_type, question_count, total_questions, coding_stats, profile_context } = await req.json();

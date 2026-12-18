@@ -78,14 +78,13 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    // plan_name / billing_cycle / amount_inr from the client are ignored: the
+    // payment record fetched from Razorpay below is the source of truth.
     const {
       razorpay_order_id,
       razorpay_payment_id,
       razorpay_signature,
       referral_code,
-      plan_name,
-      billing_cycle,
-      amount_inr,
     } = await req.json();
 
     if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
@@ -109,6 +108,41 @@ Deno.serve(async (req: Request) => {
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
+
+    // The signature only proves Razorpay issued this order/payment pair. Fetch the
+    // payment to confirm it belongs to THIS user and was actually paid, so one
+    // person's payment can't be replayed to unlock someone else's account.
+    const RAZORPAY_KEY_ID = Deno.env.get("RAZORPAY_KEY_ID");
+    if (!RAZORPAY_KEY_ID) {
+      throw new Error("RAZORPAY_KEY_ID is not configured in Supabase.");
+    }
+    const paymentRes = await fetch(
+      `https://api.razorpay.com/v1/payments/${encodeURIComponent(razorpay_payment_id)}`,
+      { headers: { Authorization: `Basic ${btoa(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`)}` } }
+    );
+    if (!paymentRes.ok) {
+      console.error("Razorpay payment lookup failed:", paymentRes.status, await paymentRes.text());
+      return new Response(
+        JSON.stringify({ error: "Could not confirm payment with Razorpay" }),
+        { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    const payment = await paymentRes.json();
+    const paymentNotes = payment?.notes || {};
+    if (
+      payment?.order_id !== razorpay_order_id ||
+      String(paymentNotes.user_id || "") !== user.id ||
+      !["captured", "authorized"].includes(String(payment?.status))
+    ) {
+      console.error(`Payment ${razorpay_payment_id} does not belong to user ${user.id} or is not paid`);
+      return new Response(
+        JSON.stringify({ error: "Payment does not match this account" }),
+        { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+    const plan_name = String(paymentNotes.plan || "voke_pro");
+    const billing_cycle = String(paymentNotes.billing_cycle || "monthly");
+    const amount_inr = Math.round(Number(payment.amount || 0) / 100);
 
     // Upsert verified entitlement into protected user_subscriptions table
     const { error: dbError } = await supabaseAdmin
@@ -139,6 +173,7 @@ Deno.serve(async (req: Request) => {
 
     // Credit Campus Ambassador if user came through a referral link
     const resolvedRef =
+      (typeof paymentNotes.referral_code === "string" && paymentNotes.referral_code.trim()) ||
       (typeof referral_code === "string" && referral_code.trim()) ||
       (typeof user.user_metadata?.utm_source === "string" && user.user_metadata.utm_source.trim()) ||
       "";

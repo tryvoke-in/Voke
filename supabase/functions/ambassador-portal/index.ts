@@ -42,6 +42,18 @@ function computeCommission(
   return Math.round((paymentAmountInr * val) / 100);
 }
 
+// Constant-time comparison; an empty or missing hash never matches.
+function passwordMatches(ambassador: AmbassadorRecord, suppliedHash: string): boolean {
+  const stored = String(ambassador?.access_password_hash || "");
+  const supplied = String(suppliedHash || "");
+  if (!stored || !supplied || stored.length !== supplied.length) return false;
+  let diff = 0;
+  for (let i = 0; i < stored.length; i++) {
+    diff |= stored.charCodeAt(i) ^ supplied.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
 function maskEmail(email?: string | null): string {
   if (!email || !email.includes("@")) return "Student";
   const [local, domain] = email.split("@");
@@ -124,7 +136,7 @@ Deno.serve(async (req: Request) => {
         );
       }
 
-      if (match.access_password_hash !== passwordHash) {
+      if (!passwordMatches(match, passwordHash)) {
         return new Response(
           JSON.stringify({ success: false, error: "Incorrect password. Please contact Voke admin if you need a reset." }),
           { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -147,7 +159,7 @@ Deno.serve(async (req: Request) => {
       const { list, usesDedicatedTable } = await loadAllAmbassadors(supabaseAdmin);
       const match = list.find((a) => a.id === ambassadorId);
 
-      if (!match || (passwordHash && match.access_password_hash !== passwordHash)) {
+      if (!match || !passwordMatches(match, passwordHash)) {
         return new Response(
           JSON.stringify({ success: false, error: "Unauthorized ambassador session." }),
           { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -262,6 +274,26 @@ Deno.serve(async (req: Request) => {
         }
       }
 
+      // user_activities rows can be written by anyone through track-analytics,
+      // so a "pricing_upgrade_success" event only counts when the server-side
+      // user_subscriptions table confirms that user actually paid.
+      const claimedPaidUserIds = Array.from(new Set(
+        (actRows || [])
+          .filter((a: any) => a.event_type === "pricing_upgrade_success" && a.user_id)
+          .map((a: any) => String(a.user_id))
+      ));
+      const verifiedPremiumUsers = new Map<string, any>();
+      if (claimedPaidUserIds.length > 0) {
+        const { data: subRows } = await supabaseAdmin
+          .from("user_subscriptions")
+          .select("user_id, is_premium, payment_id, order_id")
+          .in("user_id", claimedPaidUserIds)
+          .eq("is_premium", true);
+        for (const row of subRows || []) {
+          if (row.payment_id) verifiedPremiumUsers.set(String(row.user_id), row);
+        }
+      }
+
       for (const act of actRows || []) {
         const sid = act.session_id || act.id;
         clickSessionIds.add(sid);
@@ -297,15 +329,15 @@ Deno.serve(async (req: Request) => {
           }
         }
 
-        if (act.event_type === "pricing_upgrade_success") {
+        const verifiedSub = act.user_id ? verifiedPremiumUsers.get(String(act.user_id)) : null;
+        if (act.event_type === "pricing_upgrade_success" && verifiedSub) {
           const details = act.action_details || {};
           const plan = String(details.plan || "pro");
           const billing = String(details.billing || "monthly");
-          const amountInr = Number(details.amount_inr) || (
-            plan.includes("elite")
-              ? (billing === "annual" ? 5748 : 599)
-              : (billing === "annual" ? 3828 : 399)
-          );
+          // Never trust a client-supplied amount: use the list price for the plan.
+          const amountInr = plan.includes("elite")
+            ? (billing === "annual" ? 5748 : 599)
+            : (billing === "annual" ? 3828 : 399);
           const existing = refMap.get(userKey);
           if (!existing || existing.status !== "paid") {
             const commissionInr = computeCommission(match, amountInr);
@@ -324,8 +356,8 @@ Deno.serve(async (req: Request) => {
               payment_amount_inr: amountInr,
               commission_amount_inr: commissionInr,
               payout_status: existing?.payout_status === "paid" ? "paid" : "pending",
-              payment_id: details.payment_id || existing?.payment_id,
-              order_id: details.order_id || existing?.order_id,
+              payment_id: verifiedSub.payment_id || existing?.payment_id,
+              order_id: verifiedSub.order_id || existing?.order_id,
               paid_at: act.created_at,
               created_at: existing?.created_at || act.created_at,
             });
@@ -423,7 +455,7 @@ Deno.serve(async (req: Request) => {
       const { list, usesDedicatedTable } = await loadAllAmbassadors(supabaseAdmin);
       const match = list.find((a) => a.id === ambassadorId);
 
-      if (!match || match.access_password_hash !== passwordHash) {
+      if (!match || !passwordMatches(match, passwordHash)) {
         return new Response(
           JSON.stringify({ success: false, error: "Unauthorized" }),
           { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -463,7 +495,7 @@ Deno.serve(async (req: Request) => {
       const { list, usesDedicatedTable } = await loadAllAmbassadors(supabaseAdmin);
       const match = list.find((a) => a.id === ambassadorId);
 
-      if (!match || match.access_password_hash !== passwordHash) {
+      if (!match || !passwordMatches(match, passwordHash)) {
         return new Response(
           JSON.stringify({ success: false, error: "Unauthorized" }),
           { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -521,7 +553,7 @@ Deno.serve(async (req: Request) => {
       const { list } = await loadAllAmbassadors(supabaseAdmin);
       const match = list.find((a) => a.id === ambassadorId);
 
-      if (!match || match.access_password_hash !== passwordHash) {
+      if (!match || !passwordMatches(match, passwordHash)) {
         return new Response(
           JSON.stringify({ success: false, error: "Unauthorized" }),
           { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -566,7 +598,7 @@ Deno.serve(async (req: Request) => {
       const { list } = await loadAllAmbassadors(supabaseAdmin);
       const match = list.find((a) => a.id === ambassadorId);
 
-      if (!match || match.access_password_hash !== passwordHash) {
+      if (!match || !passwordMatches(match, passwordHash)) {
         return new Response(
           JSON.stringify({ success: false, error: "Unauthorized" }),
           { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -643,7 +675,7 @@ Deno.serve(async (req: Request) => {
       const { list, usesDedicatedTable } = await loadAllAmbassadors(supabaseAdmin);
       const match = list.find((a) => a.id === ambassadorId);
 
-      if (!match || match.access_password_hash !== currentPasswordHash) {
+      if (!match || !passwordMatches(match, currentPasswordHash)) {
         return new Response(
           JSON.stringify({ success: false, error: "Current password is incorrect." }),
           { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -683,7 +715,7 @@ Deno.serve(async (req: Request) => {
       const { list } = await loadAllAmbassadors(supabaseAdmin);
       const match = list.find((a) => a.id === ambassadorId);
 
-      if (!match || match.access_password_hash !== passwordHash) {
+      if (!match || !passwordMatches(match, passwordHash)) {
         return new Response(
           JSON.stringify({ success: false, error: "Unauthorized" }),
           { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -728,7 +760,7 @@ Deno.serve(async (req: Request) => {
       const { list } = await loadAllAmbassadors(supabaseAdmin);
       const match = list.find((a) => a.id === ambassadorId);
 
-      if (!match || match.access_password_hash !== passwordHash) {
+      if (!match || !passwordMatches(match, passwordHash)) {
         return new Response(
           JSON.stringify({ success: false, error: "Unauthorized" }),
           { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -799,7 +831,7 @@ Deno.serve(async (req: Request) => {
       const { list, usesDedicatedTable } = await loadAllAmbassadors(supabaseAdmin);
       const match = list.find((a) => a.id === ambassadorId);
 
-      if (!match || match.access_password_hash !== passwordHash) {
+      if (!match || !passwordMatches(match, passwordHash)) {
         return new Response(
           JSON.stringify({ success: false, error: "Unauthorized" }),
           { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -831,6 +863,32 @@ Deno.serve(async (req: Request) => {
       };
 
       if (usesDedicatedTable) {
+        const [{ data: pendingRefs }, { data: paidOut }, { data: crackedDeals }] = await Promise.all([
+          supabaseAdmin
+            .from("ambassador_referrals")
+            .select("commission_amount_inr")
+            .eq("ambassador_id", match.id)
+            .eq("status", "paid"),
+          supabaseAdmin
+            .from("ambassador_payouts")
+            .select("amount_inr")
+            .eq("ambassador_id", match.id),
+          supabaseAdmin
+            .from("ambassador_college_deals")
+            .select("commission_amount_inr")
+            .eq("ambassador_id", match.id)
+            .eq("status", "deal_cracked"),
+        ]);
+        const earned =
+          (pendingRefs || []).reduce((sum: number, r: any) => sum + (Number(r.commission_amount_inr) || 0), 0) +
+          (crackedDeals || []).reduce((sum: number, d: any) => sum + (Number(d.commission_amount_inr) || 0), 0);
+        const alreadyPaid = (paidOut || []).reduce((sum: number, p: any) => sum + (Number(p.amount_inr) || 0), 0);
+        if (amountInr > earned - alreadyPaid) {
+          return new Response(
+            JSON.stringify({ success: false, error: "Requested amount is more than your available balance." }),
+            { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          );
+        }
         const { data: existing } = await supabaseAdmin
           .from("ambassador_payout_requests")
           .select("id")
@@ -868,7 +926,7 @@ Deno.serve(async (req: Request) => {
       const { list, usesDedicatedTable } = await loadAllAmbassadors(supabaseAdmin);
       const match = list.find((a) => a.id === ambassadorId);
 
-      if (!match || match.access_password_hash !== passwordHash) {
+      if (!match || !passwordMatches(match, passwordHash)) {
         return new Response(
           JSON.stringify({ success: false, error: "Unauthorized" }),
           { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -967,7 +1025,7 @@ Deno.serve(async (req: Request) => {
       const { list } = await loadAllAmbassadors(supabaseAdmin);
       const match = list.find((a) => a.id === ambassadorId);
 
-      if (!match || match.access_password_hash !== passwordHash) {
+      if (!match || !passwordMatches(match, passwordHash)) {
         return new Response(
           JSON.stringify({ success: false, error: "Unauthorized" }),
           { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -1012,7 +1070,7 @@ Deno.serve(async (req: Request) => {
       const { list } = await loadAllAmbassadors(supabaseAdmin);
       const match = list.find((a) => a.id === ambassadorId);
 
-      if (!match || match.access_password_hash !== passwordHash) {
+      if (!match || !passwordMatches(match, passwordHash)) {
         return new Response(
           JSON.stringify({ success: false, error: "Unauthorized" }),
           { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -1079,7 +1137,7 @@ Deno.serve(async (req: Request) => {
       const { list } = await loadAllAmbassadors(supabaseAdmin);
       const match = list.find((a) => a.id === ambassadorId);
 
-      if (!match || match.access_password_hash !== passwordHash) {
+      if (!match || !passwordMatches(match, passwordHash)) {
         return new Response(
           JSON.stringify({ success: false, error: "Unauthorized" }),
           { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -1113,7 +1171,7 @@ Deno.serve(async (req: Request) => {
       const { list } = await loadAllAmbassadors(supabaseAdmin);
       const match = list.find((a) => a.id === ambassadorId);
 
-      if (!match || match.access_password_hash !== passwordHash) {
+      if (!match || !passwordMatches(match, passwordHash)) {
         return new Response(
           JSON.stringify({ success: false, error: "Unauthorized" }),
           { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -1158,7 +1216,7 @@ Deno.serve(async (req: Request) => {
       const { list } = await loadAllAmbassadors(supabaseAdmin);
       const match = list.find((a) => a.id === ambassadorId);
 
-      if (!match || match.access_password_hash !== passwordHash) {
+      if (!match || !passwordMatches(match, passwordHash)) {
         return new Response(
           JSON.stringify({ success: false, error: "Unauthorized" }),
           { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } }

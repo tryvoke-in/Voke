@@ -262,7 +262,7 @@ const VideoInterviewResults = () => {
                     <p className="text-sm italic text-blue-600 dark:text-blue-400 mb-3">
                       Here's an ideal response to this question:
                     </p>
-                    <div dangerouslySetInnerHTML={{ __html: session.model_answer.replace(/\n/g, "<br>") }} />
+                    <div className="whitespace-pre-line">{session.model_answer}</div>
                   </div>
                 </CardContent>
               </Card>
@@ -420,7 +420,7 @@ const VideoInterviewResults = () => {
               <CardContent>
                 <div className="prose prose-sm max-w-none dark:prose-invert text-muted-foreground leading-relaxed">
                   {session.feedback_summary ? (
-                    <div dangerouslySetInnerHTML={{ __html: session.feedback_summary.replace(/\n/g, "<br>") }} />
+                    <div className="whitespace-pre-line">{session.feedback_summary}</div>
                   ) : (
                     <p>Analysis is still in progress...</p>
                   )}

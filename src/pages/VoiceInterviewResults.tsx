@@ -673,11 +673,11 @@ const VoiceInterviewResults = () => {
                 </CardHeader>
                 <CardContent>
                    <div className="prose prose-sm max-w-none dark:prose-invert text-muted-foreground leading-relaxed">
-                    <div dangerouslySetInnerHTML={{ 
-                      __html: typeof session.feedback_summary === 'string'
-                        ? session.feedback_summary.replace(/\n/g, "<br>")
-                        : JSON.stringify(session.feedback_summary)
-                    }} />
+                    <div className="whitespace-pre-line">
+                      {typeof session.feedback_summary === 'string'
+                        ? session.feedback_summary
+                        : JSON.stringify(session.feedback_summary)}
+                    </div>
                   </div>
                 </CardContent>
               </Card>

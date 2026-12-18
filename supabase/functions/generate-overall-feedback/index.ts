@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { callGeminiPipeline } from "../_shared/gemini-pipeline.ts";
+import { requireUser, rateLimit, tooManyRequests, getAuthUser, clientIp } from "../_shared/auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -12,6 +13,12 @@ serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
+
+  // Only signed-in users may spend AI credits on this endpoint.
+  const auth = await requireUser(req, corsHeaders);
+  if (auth.error) return auth.error;
+  const authUser = auth.user;
+  if (!(await rateLimit(`generate-overall-feedback:${authUser.id}`, 10, 60))) return tooManyRequests(corsHeaders);
 
   try {
     const { sessionId } = await req.json();
@@ -38,6 +45,13 @@ serve(async (req) => {
     if (sessionError) {
       console.error("Session fetch error:", JSON.stringify(sessionError));
       throw sessionError;
+    }
+
+    if (session.user_id !== authUser.id) {
+      return new Response(
+        JSON.stringify({ error: "Session not found" }),
+        { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
     }
 
     // Get all answers

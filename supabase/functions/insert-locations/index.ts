@@ -5,6 +5,11 @@ serve(async (req) => {
     try {
         const supabaseUrl = Deno.env.get('SUPABASE_URL')!
         const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+        // Admin-only seeding job: the caller must present the service-role key itself.
+        const callerKey = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '')
+        if (!callerKey || callerKey !== supabaseServiceKey) {
+            return new Response(JSON.stringify({ error: 'Forbidden' }), { status: 403 })
+        }
         const supabase = createClient(supabaseUrl, supabaseServiceKey)
 
         const locations = [

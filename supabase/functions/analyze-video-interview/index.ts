@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { encode as base64Encode } from "https://deno.land/std@0.168.0/encoding/base64.ts";
 import { callGeminiPipeline } from "../_shared/gemini-pipeline.ts";
+import { requireUser, rateLimit, tooManyRequests, getAuthUser, clientIp } from "../_shared/auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -13,6 +14,12 @@ serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
+
+  // Only signed-in users may spend AI credits on this endpoint.
+  const auth = await requireUser(req, corsHeaders);
+  if (auth.error) return auth.error;
+  const authUser = auth.user;
+  if (!(await rateLimit(`analyze-video-interview:${authUser.id}`, 10, 60))) return tooManyRequests(corsHeaders);
 
   try {
     const { sessionId, videoUrl, videoBase64, question, transcript, userContext, role } = await req.json();
@@ -35,7 +42,20 @@ serve(async (req) => {
       // Optional session lookup fallback
     }
 
-    const targetVideoUrl = videoUrl || session?.video_url;
+    if (session && session.user_id !== authUser.id) {
+      return new Response(
+        JSON.stringify({ error: "Session not found" }),
+        { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    // Only fetch videos from our own Supabase Storage (prevents the function
+    // being used to fetch arbitrary URLs on the server's behalf).
+    const requestedVideoUrl = videoUrl || session?.video_url;
+    const targetVideoUrl =
+      typeof requestedVideoUrl === "string" && requestedVideoUrl.startsWith(`${supabaseUrl}/storage/v1/`)
+        ? requestedVideoUrl
+        : null;
     console.log("Target Video URL for Gemini 2.5 Flash analysis:", targetVideoUrl);
 
     let videoInlineData: any = null;
@@ -332,7 +352,8 @@ ANALYSIS REQUIREMENTS:
           personality_cluster: analysis.personality_cluster,
           analyzed_at: new Date().toISOString(),
         })
-        .eq("id", sessionId);
+        .eq("id", sessionId)
+        .eq("user_id", authUser.id);
     } catch (dbErr) {
       console.log("Note: video_interview_sessions update optional skip:", dbErr);
     }

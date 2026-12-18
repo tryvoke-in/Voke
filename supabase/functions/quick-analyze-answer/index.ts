@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { requireUser, rateLimit, tooManyRequests, getAuthUser, clientIp } from "../_shared/auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -11,6 +12,12 @@ serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
+
+  // Only signed-in users may spend AI credits on this endpoint.
+  const auth = await requireUser(req, corsHeaders);
+  if (auth.error) return auth.error;
+  const authUser = auth.user;
+  if (!(await rateLimit(`quick-analyze-answer:${authUser.id}`, 30, 60))) return tooManyRequests(corsHeaders);
 
   try {
     const body = await req.json();
@@ -35,6 +42,19 @@ serve(async (req) => {
     }
 
     const supabase = createClient(supabaseUrl, supabaseKey);
+
+    // The service-role client bypasses RLS, so confirm the answer belongs to the caller.
+    const { data: ownedAnswer } = await supabase
+      .from("interview_answers")
+      .select("id, interview_sessions!inner(user_id)")
+      .eq("id", answerId)
+      .maybeSingle();
+    if (!ownedAnswer || (ownedAnswer as any).interview_sessions?.user_id !== authUser.id) {
+      return new Response(
+        JSON.stringify({ error: "Answer not found" }),
+        { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
 
     // Default fallback analysis (used if AI fails for any reason)
     let analysis = {

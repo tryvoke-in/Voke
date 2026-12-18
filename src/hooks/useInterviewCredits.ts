@@ -87,26 +87,21 @@ export const useInterviewCredits = (type: PrepType = 'elite') => {
       let creditsVoice = 1;
       let creditsVideo = 1;
 
-      try {
-        const { data: sub, error: subError } = await supabase
-          .from('user_subscriptions')
-          .select('is_premium')
-          .eq('user_id', user.id)
-          .maybeSingle();
+      // Credits and premium come only from user_subscriptions, which users cannot
+      // write to. user_metadata is editable by the user, so it is never trusted here.
+      const { data: sub, error: subError } = await supabase
+        .from('user_subscriptions')
+        .select('is_premium, credits_voice, credits_video, has_given_feedback')
+        .eq('user_id', user.id)
+        .maybeSingle();
 
-        if (!subError && sub) {
-          isPremium = sub.is_premium ?? false;
-        }
-        const metadata = user.user_metadata || {};
-        hasGivenFeedback = !!metadata.has_given_feedback;
-        creditsVoice = metadata.credits_voice !== undefined ? Number(metadata.credits_voice) : 1;
-        creditsVideo = metadata.credits_video !== undefined ? Number(metadata.credits_video) : 1;
-      } catch {
-        const metadata = user.user_metadata || {};
-        isPremium = !!metadata.is_premium;
-        hasGivenFeedback = !!metadata.has_given_feedback;
-        creditsVoice = metadata.credits_voice !== undefined ? Number(metadata.credits_voice) : 1;
-        creditsVideo = metadata.credits_video !== undefined ? Number(metadata.credits_video) : 1;
+      if (subError) {
+        console.error("Could not load subscription:", subError.message);
+      } else if (sub) {
+        isPremium = sub.is_premium ?? false;
+        hasGivenFeedback = !!sub.has_given_feedback;
+        creditsVoice = Number(sub.credits_voice ?? 1);
+        creditsVideo = Number(sub.credits_video ?? 1);
       }
 
       // Elite Prep is unlimited for all users at this stage (product decision)
@@ -201,14 +196,7 @@ export const useInterviewCredits = (type: PrepType = 'elite') => {
         return true;
       }
 
-      // Graceful fallback if migration RPC is not yet executed in Supabase
-      const newCredits = Math.max(0, state.credits - 1);
-      const updateData: any = {};
-      if (type === 'voice') updateData.credits_voice = newCredits;
-      else if (type === 'video') updateData.credits_video = newCredits;
-      await supabase.auth.updateUser({ data: updateData });
-      await fetchCredits();
-      return true;
+      throw rpcError;
     } catch (err: any) {
       handleAuthError(err, "Action Failed", "Could not update interview credits. Please try again.");
       return false;

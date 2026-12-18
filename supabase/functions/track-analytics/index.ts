@@ -50,10 +50,29 @@ serve(async (req) => {
         const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
         const supabase = createClient(supabaseUrl, supabaseServiceKey)
 
-        // 3. Insert secure record
+        // 3. Resolve the caller from their session token. user_id / user_email in the
+        //    body are ignored, so nobody can log events in another user's name.
+        let verifiedUserId: string | null = null
+        let verifiedEmail: string | null = null
+        const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '')
+        if (token) {
+            const { data: authData } = await supabase.auth.getUser(token)
+            if (authData?.user) {
+                verifiedUserId = authData.user.id
+                verifiedEmail = authData.user.email ?? null
+            }
+        }
+        void user_id; void user_email;
+
+        // Conversion events feed ambassador commissions, so they need a signed-in user.
+        if (cleanEventType === 'pricing_upgrade_success' && !verifiedUserId) {
+            return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: corsHeaders })
+        }
+
+        // 4. Insert secure record
         const { error } = await supabase.from("user_activities").insert({
-            user_id: user_id || null, // Optional
-            user_email: user_email || null, // Optional
+            user_id: verifiedUserId,
+            user_email: verifiedEmail,
             session_id: cleanSessionId,
             event_type: cleanEventType,
             page_path: cleanPagePath,

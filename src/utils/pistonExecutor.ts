@@ -3,7 +3,19 @@
 
 const PISTON_API_URL = 'https://emkc.org/api/v2/piston';
 
-import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../integrations/supabase/client';
+import { supabase, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../integrations/supabase/client';
+
+// Signed-in users send their own session token so execute-code rate-limits them
+// per user (students on a shared campus network would otherwise share one IP
+// limit). Logged-out visitors fall back to the public anon key.
+const getExecuteCodeToken = async (): Promise<string> => {
+  try {
+    const { data } = await supabase.auth.getSession();
+    return data.session?.access_token || SUPABASE_PUBLISHABLE_KEY;
+  } catch {
+    return SUPABASE_PUBLISHABLE_KEY;
+  }
+};
 
 // Language mapping for Piston API
 export const PISTON_LANGUAGES = {
@@ -151,7 +163,7 @@ export async function executePistonCode(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${SUPABASE_PUBLISHABLE_KEY}`
+        'Authorization': `Bearer ${await getExecuteCodeToken()}`
       },
       body: JSON.stringify(payload)
     });

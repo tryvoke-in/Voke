@@ -137,7 +137,12 @@ export const Pricing = () => {
         data: { user },
       } = await supabase.auth.getUser();
       if (user) {
-        setIsPremium(!!user.user_metadata?.is_premium);
+        const { data } = await supabase
+          .from("user_subscriptions")
+          .select("is_premium")
+          .eq("user_id", user.id)
+          .maybeSingle();
+        setIsPremium(!!data?.is_premium);
       }
     };
     checkPremiumStatus();
@@ -756,6 +761,7 @@ export const Pricing = () => {
                           >
                             <span>Already Premium — Open Dashboard</span>
                           </Button>
+                          {import.meta.env.DEV && (
                           <Button
                             variant="outline"
                             onClick={async () => {
@@ -777,6 +783,7 @@ export const Pricing = () => {
                           >
                             Revert to Free (Testing Only)
                           </Button>
+                          )}
                         </div>
                       ) : (
                         <Button

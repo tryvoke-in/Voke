@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { getGeminiApiKeys } from "../_shared/gemini-pipeline.ts";
+import { rateLimit, tooManyRequests } from "../_shared/auth.ts";
 
 const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
@@ -32,6 +33,9 @@ serve(async (req) => {
                 status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" }
             });
         }
+
+        // The browser now routes all direct AI calls through here, so cap usage per user.
+        if (!(await rateLimit(`groq-proxy:${user.id}`, 40, 60))) return tooManyRequests(corsHeaders);
 
         const keys = getGeminiApiKeys();
         if (keys.length === 0) throw new Error("No Gemini API keys configured on server");

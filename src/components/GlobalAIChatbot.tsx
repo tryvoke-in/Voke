@@ -525,8 +525,6 @@ const GlobalAIChatbot = () => {
     setLoading(true);
 
     try {
-      // 1. Primary AI Engine: Direct Gemini REST API
-      const geminiApiKey = import.meta.env.VITE_GEMINI_API_KEY;
       let assistantText = "";
       let actionObj: { label: string; path: string } | undefined = undefined;
 
@@ -537,45 +535,7 @@ const GlobalAIChatbot = () => {
         resume: "Mode: Voke Resume & ATS Specialist."
       }[persona];
 
-      if (geminiApiKey && geminiApiKey !== "YOUR_GEMINI_API_KEY") {
-        try {
-          const contents = messages.slice(-6).map(m => ({
-            role: m.role === "assistant" ? "model" : "user",
-            parts: [{ text: m.content }]
-          }));
-          contents.push({ role: "user", parts: [{ text }] });
-
-          const res = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${geminiApiKey}`,
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                contents,
-                systemInstruction: {
-                  parts: [{ text: `${VOKE_MASTER_SYSTEM_PROMPT}\n${personaInstruction}\n\nSTRICT REQUIREMENT: Answer ONLY about Voke. Decline non-Voke topics politely. Keep response short (under 100 words, max 2-4 bullets).` }]
-                },
-                generationConfig: { temperature: 0.4, maxOutputTokens: 300 }
-              })
-            }
-          );
-
-          if (res.ok) {
-            const data = await res.json();
-            if (data?.usageMetadata) {
-              addTokens(data.usageMetadata.promptTokenCount || 0, data.usageMetadata.candidatesTokenCount || 0);
-            }
-            const reply = data.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (reply && reply.trim()) {
-              assistantText = reply.trim();
-            }
-          }
-        } catch (e) {
-          console.warn("Direct Gemini API attempt failed:", e);
-        }
-      }
-
-      // 2. Secondary AI Engine: Supabase Edge Function
+      // 1. Primary AI Engine: Supabase Edge Function (API keys stay on the server)
       if (!assistantText) {
         try {
           const { data, error } = await supabase.functions.invoke("interview-coach-chat", {
@@ -592,7 +552,7 @@ const GlobalAIChatbot = () => {
         }
       }
 
-      // 3. Fallback Smart Knowledge Base Engine
+      // 2. Fallback Smart Knowledge Base Engine
       let followUpChips: string[] | undefined = undefined;
       if (!assistantText) {
         const fallback = generateIntelligentFallbackResponse(text, persona);
