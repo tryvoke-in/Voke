@@ -128,6 +128,26 @@ INSERT INTO public.user_subscriptions (user_id, is_premium, credits_voice, credi
 SELECT id, FALSE, 1, 1, FALSE FROM auth.users
 ON CONFLICT (user_id) DO NOTHING;
 
+-- One-time carry-over: until now credits lived in user_metadata, so copy each
+-- user's balance across instead of resetting everyone to 1. Metadata was
+-- user-editable, so values are clamped to the most a free user could hold (3).
+-- Only rows still at the column defaults are touched, so re-running is harmless.
+UPDATE public.user_subscriptions s
+SET
+  credits_voice = CASE WHEN u.raw_user_meta_data->>'credits_voice' ~ '^-?[0-9]+$'
+                       THEN LEAST(GREATEST((u.raw_user_meta_data->>'credits_voice')::int, 0), 3)
+                       ELSE s.credits_voice END,
+  credits_video = CASE WHEN u.raw_user_meta_data->>'credits_video' ~ '^-?[0-9]+$'
+                       THEN LEAST(GREATEST((u.raw_user_meta_data->>'credits_video')::int, 0), 3)
+                       ELSE s.credits_video END,
+  has_given_feedback = COALESCE((u.raw_user_meta_data->>'has_given_feedback') = 'true', FALSE)
+FROM auth.users u
+WHERE u.id = s.user_id
+  AND s.credits_voice = 1 AND s.credits_video = 1 AND s.has_given_feedback = FALSE
+  AND (u.raw_user_meta_data ? 'credits_voice'
+       OR u.raw_user_meta_data ? 'credits_video'
+       OR u.raw_user_meta_data ? 'has_given_feedback');
+
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 3. Admin check used by the policies below.
 --    Keep in sync with src/config/admin.ts (ADMIN_EMAILS). Longer term, replace
