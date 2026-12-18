@@ -3,6 +3,7 @@
 
 -- Allow anyone to read waitlist (needed for cross-device college/drive discovery)
 DROP POLICY IF EXISTS "Admins can view waitlist" ON public.waitlist;
+DROP POLICY IF EXISTS "Anyone can view waitlist" ON public.waitlist;
 CREATE POLICY "Anyone can view waitlist"
   ON public.waitlist FOR SELECT
   USING (true);
