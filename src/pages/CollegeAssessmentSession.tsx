@@ -30,6 +30,7 @@ import { StandardVoiceBrain } from "@/services/voice/StandardVoiceBrain";
 import { loadUserProfileContext } from "@/utils/profileContext";
 import { clearPendingAuthRedirect, savePendingAuthRedirect } from "@/utils/authRedirect";
 import { isDriveExpired } from "@/utils/interviewLedger";
+import { finishDesktopInterview } from "@/utils/desktopApp";
 import { analyzeCandidateResponses, finalizeAssessmentScore } from "@/utils/assessmentScoring";
 import { executeCode, SupportedLanguage } from "@/utils/codeExecutor";
 import {
@@ -1109,6 +1110,13 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
     setShowMandatoryFeedback(true);
     toast.success("Interview completed! Please fill out the quick feedback form to finalize.");
   };
+
+  // Desktop app only: close once the result, video upload and feedback are all saved.
+  useEffect(() => {
+    if (!isCompleted || !hasCompletedFeedback || isVideoSyncing) return;
+    const timer = setTimeout(() => void finishDesktopInterview(), 2500);
+    return () => clearTimeout(timer);
+  }, [isCompleted, hasCompletedFeedback, isVideoSyncing]);
 
   triggerEndRef.current = (force = false) => {
     void handleEndAssessment(force);

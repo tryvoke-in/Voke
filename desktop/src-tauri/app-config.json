@@ -1,0 +1,19 @@
+{
+  "baseUrl": "https://www.tryvoke.in",
+  "startPath": "/voice-assistant",
+  "allowedPaths": [
+    "/auth",
+    "/dashboard",
+    "/profile",
+    "/voice-assistant",
+    "/elite-prep",
+    "/adaptive-interview",
+    "/interview",
+    "/video-interview",
+    "/timed-interview",
+    "/voice-interview",
+    "/multi-question-results",
+    "/progress-analytics",
+    "/college/assessment"
+  ]
+}
