@@ -1,69 +1,60 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
-import { ArrowLeft, TrendingUp, Video, Award } from "lucide-react";
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
+import { ArrowLeft, ArrowRight, TrendingUp, Award, Target, MessageSquare, AlertCircle } from "lucide-react";
 import { format } from "date-fns";
+import { KIND_LABELS, SKILLS, summarize, type ProgressKind, type ProgressSession } from "@/lib/interviewProgress";
+import { fetchInterviewProgress } from "@/services/interviewProgressService";
+
+const HISTORY_PAGE = 10;
 
 export default function ProgressAnalytics() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
-  const [sessions, setSessions] = useState<any[]>([]);
-
-  useEffect(() => {
-    checkAuth();
-    loadSessions();
-  }, []);
-
-  const checkAuth = async () => {
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session) {
-      navigate("/auth");
-    }
-  };
+  const [failed, setFailed] = useState(false);
+  const [sessions, setSessions] = useState<ProgressSession[]>([]);
+  const [kind, setKind] = useState<ProgressKind | "All">("All");
+  const [shown, setShown] = useState(HISTORY_PAGE);
 
   const loadSessions = async () => {
+    setLoading(true);
+    setFailed(false);
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
-
-      const { data, error } = await supabase
-        .from("video_interview_sessions")
-        .select("*")
-        .eq("user_id", user.id)
-        .eq("status", "completed")
-        .order("created_at", { ascending: true });
-
-      if (error) throw error;
-      setSessions(data || []);
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        navigate("/auth");
+        return;
+      }
+      setSessions(await fetchInterviewProgress(session.user.id));
     } catch (error) {
-      console.error("Error loading sessions:", error);
+      console.error("Error loading progress:", error);
+      setFailed(true);
     } finally {
       setLoading(false);
     }
   };
 
-  const chartData = sessions.map((session, index) => ({
-    session: `Session ${index + 1}`,
-    date: format(new Date(session.created_at), "MMM dd"),
-    overall: session.overall_score || 0,
-    delivery: session.delivery_score || 0,
-    bodyLanguage: session.body_language_score || 0,
-    confidence: session.confidence_score || 0,
-  }));
+  useEffect(() => {
+    loadSessions();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const averageScores = {
-    overall: sessions.length > 0 ? Math.round(sessions.reduce((sum, s) => sum + (s.overall_score || 0), 0) / sessions.length) : 0,
-    delivery: sessions.length > 0 ? Math.round(sessions.reduce((sum, s) => sum + (s.delivery_score || 0), 0) / sessions.length) : 0,
-    bodyLanguage: sessions.length > 0 ? Math.round(sessions.reduce((sum, s) => sum + (s.body_language_score || 0), 0) / sessions.length) : 0,
-    confidence: sessions.length > 0 ? Math.round(sessions.reduce((sum, s) => sum + (s.confidence_score || 0), 0) / sessions.length) : 0,
-  };
-
-  const improvement = sessions.length >= 2
-    ? (sessions[sessions.length - 1].overall_score || 0) - (sessions[0].overall_score || 0)
-    : 0;
+  const kinds = useMemo(() => [...new Set(sessions.map((s) => s.kind))], [sessions]);
+  const visible = useMemo(() => (kind === "All" ? sessions : sessions.filter((s) => s.kind === kind)), [sessions, kind]);
+  const summary = useMemo(() => summarize(visible), [visible]);
+  const history = useMemo(() => [...visible].reverse(), [visible]);
+  const chartData = visible
+    .filter((s) => s.score !== null)
+    .map((s, index) => ({
+      index: index + 1,
+      date: format(new Date(s.date), "MMM d"),
+      score: s.score,
+      type: KIND_LABELS[s.kind],
+    }));
+  const focus = SKILLS.find((s) => s.key === summary.weakest);
 
   if (loading) {
     return (
@@ -73,148 +64,180 @@ export default function ProgressAnalytics() {
     );
   }
 
+  const stats = [
+    { label: "Interviews", value: summary.total, icon: MessageSquare },
+    { label: "Average Score", value: summary.averageScore ?? "–", icon: Target },
+    { label: "Best Score", value: summary.bestScore ?? "–", icon: Award },
+    {
+      label: "Improvement",
+      value: summary.improvement === null ? "–" : `${summary.improvement > 0 ? "+" : ""}${summary.improvement}`,
+      icon: TrendingUp,
+      color:
+        !summary.improvement ? "" : summary.improvement > 0 ? "text-green-600" : "text-red-600",
+    },
+  ];
+
   return (
     <div className="min-h-screen bg-background">
       <header className="border-b border-border bg-card">
-        <div className="container mx-auto px-4 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <Button variant="ghost" onClick={() => navigate("/video-practice")}>
-                <ArrowLeft className="h-4 w-4 mr-2" />
-                Back
-              </Button>
-              <h1 className="text-2xl font-bold text-foreground">Progress Analytics</h1>
-            </div>
-          </div>
+        <div className="container mx-auto px-4 py-4 flex items-center gap-2 sm:gap-4">
+          <Button variant="ghost" onClick={() => navigate("/dashboard")}>
+            <ArrowLeft className="h-4 w-4 mr-2" />
+            Dashboard
+          </Button>
+          <h1 className="text-xl sm:text-2xl font-bold text-foreground">Progress Analytics</h1>
         </div>
       </header>
 
       <main className="container mx-auto px-4 py-8">
-        {sessions.length === 0 ? (
+        {failed ? (
           <Card className="p-12 text-center">
-            <Video className="h-16 w-16 mx-auto mb-4 text-muted-foreground" />
-            <h2 className="text-2xl font-bold mb-2">No Data Yet</h2>
-            <p className="text-muted-foreground mb-6">
-              Complete video interviews to see your progress analytics
-            </p>
-            <Button onClick={() => navigate("/video-interview")}>
-              Start First Interview
-            </Button>
+            <AlertCircle className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
+            <h2 className="text-2xl font-bold mb-2">Couldn't load your progress</h2>
+            <p className="text-muted-foreground mb-6">Your interviews are safe. Please try again in a moment.</p>
+            <Button onClick={loadSessions}>Try again</Button>
+          </Card>
+        ) : sessions.length === 0 ? (
+          <Card className="p-12 text-center">
+            <TrendingUp className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
+            <h2 className="text-2xl font-bold mb-2">No interviews yet</h2>
+            <p className="text-muted-foreground mb-6">Finish any mock interview and your scores will show up here.</p>
+            <Button onClick={() => navigate("/interview/new")}>Start an interview</Button>
           </Card>
         ) : (
-          <div className="space-y-8">
-            {/* Summary Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <Card className="p-6">
-                <div className="flex items-center gap-3 mb-2">
-                  <Video className="h-5 w-5 text-primary" />
-                  <h3 className="font-semibold text-muted-foreground">Total Sessions</h3>
-                </div>
-                <p className="text-3xl font-bold">{sessions.length}</p>
-              </Card>
+          <div className="space-y-6">
+            {kinds.length > 1 && (
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by interview type">
+                {(["All", ...kinds] as const).map((k) => (
+                  <Button
+                    key={k}
+                    size="sm"
+                    variant={kind === k ? "default" : "outline"}
+                    aria-pressed={kind === k}
+                    onClick={() => {
+                      setKind(k);
+                      setShown(HISTORY_PAGE);
+                    }}
+                  >
+                    {k === "All" ? "All interviews" : KIND_LABELS[k]}
+                  </Button>
+                ))}
+              </div>
+            )}
 
-              <Card className="p-6">
-                <div className="flex items-center gap-3 mb-2">
-                  <Award className="h-5 w-5 text-primary" />
-                  <h3 className="font-semibold text-muted-foreground">Avg Overall</h3>
-                </div>
-                <p className="text-3xl font-bold">{averageScores.overall}</p>
-              </Card>
-
-              <Card className="p-6">
-                <div className="flex items-center gap-3 mb-2">
-                  <TrendingUp className="h-5 w-5 text-primary" />
-                  <h3 className="font-semibold text-muted-foreground">Improvement</h3>
-                </div>
-                <p className={`text-3xl font-bold ${improvement >= 0 ? 'text-green-600' : 'text-red-600'}`}>
-                  {improvement > 0 ? '+' : ''}{improvement}
-                </p>
-              </Card>
-
-              <Card className="p-6">
-                <div className="flex items-center gap-3 mb-2">
-                  <Award className="h-5 w-5 text-primary" />
-                  <h3 className="font-semibold text-muted-foreground">Best Score</h3>
-                </div>
-                <p className="text-3xl font-bold">
-                  {Math.max(...sessions.map(s => s.overall_score || 0))}
-                </p>
-              </Card>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              {stats.map(({ label, value, icon: Icon, color }) => (
+                <Card key={label} className="p-4 sm:p-6">
+                  <div className="flex items-center gap-2 mb-2 text-muted-foreground">
+                    <Icon className="h-4 w-4 shrink-0 text-primary" />
+                    <h2 className="text-sm font-semibold">{label}</h2>
+                  </div>
+                  <p className={`text-3xl font-bold ${color || ""}`}>{value}</p>
+                </Card>
+              ))}
             </div>
 
-            {/* Overall Progress Chart */}
-            <Card className="p-6">
-              <h2 className="text-xl font-bold mb-6">Overall Score Trend</h2>
-              <ResponsiveContainer width="100%" height={300}>
-                <LineChart data={chartData}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="date" />
-                  <YAxis domain={[0, 100]} />
-                  <Tooltip />
-                  <Legend />
-                  <Line type="monotone" dataKey="overall" stroke="hsl(var(--primary))" strokeWidth={3} name="Overall Score" />
-                </LineChart>
-              </ResponsiveContainer>
+            <Card className="p-4 sm:p-6">
+              <h2 className="text-xl font-bold mb-6">Score Trend</h2>
+              {chartData.length < 2 ? (
+                <p className="text-muted-foreground">
+                  {chartData.length === 1
+                    ? "One scored interview so far. Finish another to see your trend."
+                    : "None of these interviews have a score yet."}
+                </p>
+              ) : (
+                <ResponsiveContainer width="100%" height={300}>
+                  <LineChart data={chartData} margin={{ left: -20, right: 12, top: 8 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+                    <XAxis
+                      dataKey="index"
+                      tickFormatter={(i) => chartData[i - 1]?.date ?? ""}
+                      tick={{ fontSize: 12 }}
+                      minTickGap={24}
+                    />
+                    <YAxis domain={[0, 100]} tick={{ fontSize: 12 }} />
+                    <Tooltip
+                      contentStyle={{ backgroundColor: "hsl(var(--background))", border: "1px solid hsl(var(--border))" }}
+                      labelFormatter={(i) => `${chartData[i - 1]?.type}, ${chartData[i - 1]?.date}`}
+                    />
+                    <Line dataKey="score" name="Score" type="monotone" stroke="hsl(var(--primary))" strokeWidth={3} />
+                  </LineChart>
+                </ResponsiveContainer>
+              )}
             </Card>
 
-            {/* Detailed Scores Chart */}
-            <Card className="p-6">
-              <h2 className="text-xl font-bold mb-6">Score Breakdown</h2>
-              <ResponsiveContainer width="100%" height={350}>
-                <BarChart data={chartData}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="session" />
-                  <YAxis domain={[0, 100]} />
-                  <Tooltip />
-                  <Legend />
-                  <Bar dataKey="delivery" fill="hsl(var(--chart-1))" name="Delivery" />
-                  <Bar dataKey="bodyLanguage" fill="hsl(var(--chart-2))" name="Body Language" />
-                  <Bar dataKey="confidence" fill="hsl(var(--chart-3))" name="Confidence" />
-                </BarChart>
-              </ResponsiveContainer>
-            </Card>
+            <div className={`grid gap-6 ${focus ? "lg:grid-cols-3" : ""}`}>
+              <Card className="p-4 sm:p-6 lg:col-span-2">
+                <h2 className="text-xl font-bold mb-6">Average by Skill</h2>
+                <div className="space-y-5">
+                  {SKILLS.map(({ key, label }) => {
+                    const value = summary.skills[key];
+                    return (
+                      <div key={key}>
+                        <div className="flex justify-between mb-2">
+                          <span className="text-muted-foreground">{label}</span>
+                          <span className={value === null ? "text-sm text-muted-foreground" : "font-bold"}>
+                            {value ?? "Not measured yet"}
+                          </span>
+                        </div>
+                        <div className="bg-muted rounded-full h-2.5">
+                          <div className="bg-primary h-2.5 rounded-full" style={{ width: `${value ?? 0}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </Card>
 
-            {/* Average Scores Comparison */}
-            <Card className="p-6">
-              <h2 className="text-xl font-bold mb-6">Average Scores</h2>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div>
-                  <h3 className="text-muted-foreground mb-2">Delivery</h3>
-                  <div className="flex items-center gap-3">
-                    <div className="flex-1 bg-muted rounded-full h-3">
-                      <div 
-                        className="bg-chart-1 h-3 rounded-full transition-all"
-                        style={{ width: `${averageScores.delivery}%` }}
-                      />
+              {focus && (
+                <Card className="p-4 sm:p-6 flex flex-col">
+                  <h2 className="text-xl font-bold mb-2">Work on this next</h2>
+                  <p className="text-muted-foreground mb-6">
+                    <span className="font-semibold text-foreground">{focus.label}</span> is your lowest skill, averaging{" "}
+                    {summary.skills[focus.key]} out of 100.
+                  </p>
+                  <Button className="mt-auto" onClick={() => navigate(focus.practice.path)}>
+                    {focus.practice.label}
+                    <ArrowRight className="h-4 w-4 ml-2" />
+                  </Button>
+                </Card>
+              )}
+            </div>
+
+            <Card className="p-4 sm:p-6">
+              <h2 className="text-xl font-bold mb-4">Interview History</h2>
+              <ul className="divide-y divide-border">
+                {history.slice(0, shown).map((s) => (
+                  <li key={`${s.kind}-${s.id}`} className="py-3 flex items-center gap-3 sm:gap-4">
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium truncate">{s.title}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {s.title !== KIND_LABELS[s.kind] && `${KIND_LABELS[s.kind]} · `}
+                        {format(new Date(s.date), "d MMM yyyy")}
+                        {s.durationSeconds ? ` · ${Math.max(1, Math.round(s.durationSeconds / 60))} min` : ""}
+                      </p>
                     </div>
-                    <span className="font-bold text-lg">{averageScores.delivery}</span>
-                  </div>
-                </div>
-                <div>
-                  <h3 className="text-muted-foreground mb-2">Body Language</h3>
-                  <div className="flex items-center gap-3">
-                    <div className="flex-1 bg-muted rounded-full h-3">
-                      <div 
-                        className="bg-chart-2 h-3 rounded-full transition-all"
-                        style={{ width: `${averageScores.bodyLanguage}%` }}
-                      />
-                    </div>
-                    <span className="font-bold text-lg">{averageScores.bodyLanguage}</span>
-                  </div>
-                </div>
-                <div>
-                  <h3 className="text-muted-foreground mb-2">Confidence</h3>
-                  <div className="flex items-center gap-3">
-                    <div className="flex-1 bg-muted rounded-full h-3">
-                      <div 
-                        className="bg-chart-3 h-3 rounded-full transition-all"
-                        style={{ width: `${averageScores.confidence}%` }}
-                      />
-                    </div>
-                    <span className="font-bold text-lg">{averageScores.confidence}</span>
-                  </div>
-                </div>
-              </div>
+                    <span className={s.score === null ? "text-sm text-muted-foreground" : "font-bold text-lg"}>
+                      {s.score ?? "Not scored"}
+                    </span>
+                    {s.resultPath && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        aria-label={`View results for ${s.title}`}
+                        onClick={() => navigate(s.resultPath!)}
+                      >
+                        View
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {history.length > shown && (
+                <Button variant="ghost" className="w-full mt-3" onClick={() => setShown((n) => n + HISTORY_PAGE)}>
+                  Show more
+                </Button>
+              )}
             </Card>
           </div>
         )}

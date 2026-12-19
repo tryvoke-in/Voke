@@ -178,7 +178,7 @@ const VOKE_MASTER_SYSTEM_PROMPT = `You are Voke Assistant, the official AI assis
 - **Peer-to-Peer Mock Interviews** (/peer-interviews): Practice live mock interviews with peers in video rooms with a shared IDE and structured rubric scorecards.
 - **Code Playground & Compiler** (/playground): Multi-language browser code compiler (C++, Java, Python, JS, TS, Go, Rust), AI code debugger, test case execution.
 - **System Design Architect** (/playground, /elite-prep): High-level system design blueprints (Microservices, Load Balancers, Redis Caching, DB Sharding, Rate Limiters).
-- **Progress Analytics** (/progress-analytics): Detailed performance breakdown, speech fluency, coding speed, and overall interview readiness score.
+- **Progress Analytics** (/progress-analytics): Scores from every interview type in one place: score trend, averages for technical accuracy, communication, problem solving and body language, the weakest skill to work on next, and interview history.
 - **Daily Challenges & Streaks** (/daily-challenge, /leaderboard): Daily problem solving, streak counters, badges, and global community leaderboard.
 - **Elite Prep & Career Roadmap** (/elite-prep): 1-on-1 AI mentorship, custom career roadmaps tailored to target roles and experience.
 - **Job Recommendations** (/job-recommendations): AI-matched tech job openings based on interview performance.

@@ -29,7 +29,6 @@ const VideoInterviewResults = lazy(() => import("./pages/VideoInterviewResults")
 const TimedVideoInterviewResults = lazy(() => import("./pages/TimedVideoInterviewResults"));
 const VoiceInterviewResults = lazy(() => import("./pages/VoiceInterviewResults"));
 const MultiQuestionResults = lazy(() => import("./pages/MultiQuestionResults"));
-const VideoPracticeHistory = lazy(() => import("./pages/VideoPracticeHistory"));
 const ProgressAnalytics = lazy(() => import("./pages/ProgressAnalytics"));
 const AdaptiveInterview = lazy(() => import("./pages/AdaptiveInterview"));
 const CollegeAssessmentSession = lazy(() => import("./pages/CollegeAssessmentSession"));
@@ -115,7 +114,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="/multi-question-results/:id" element={<ProtectedRoute><MultiQuestionResults /></ProtectedRoute>} />
         <Route path="/voice-assistant" element={<ProtectedRoute><VoiceAssistant /></ProtectedRoute>} />
         
-        <Route path="/video-practice/history" element={<ProtectedRoute><VideoPracticeHistory /></ProtectedRoute>} />
+        <Route path="/video-practice/history" element={<Navigate to="/progress-analytics" replace />} />
         <Route path="/progress-analytics" element={<ProtectedRoute><ProgressAnalytics /></ProtectedRoute>} />
         <Route path="/adaptive-interview" element={<ProtectedRoute><AdaptiveInterview /></ProtectedRoute>} />
         <Route path="/college/assessment/:driveId" element={<ProtectedRoute><CollegeAssessmentRoute /></ProtectedRoute>} />

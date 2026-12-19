@@ -14,7 +14,7 @@ const InterviewResults = () => {
   const location = useLocation();
   const [loading, setLoading] = useState(true);
   const [session, setSession] = useState<any>(null);
-  const [score, setScore] = useState<number>(0);
+  const [score, setScore] = useState<number | null>(null);
   const [evaluation, setEvaluation] = useState<any>(null);
 
   useEffect(() => {
@@ -32,14 +32,14 @@ const InterviewResults = () => {
       if (error) throw error;
       setSession(data);
 
-      const stateScore = location.state?.score;
-      const dbScore = (data as any).score;
-
-      setScore(stateScore ?? dbScore ?? Math.floor(Math.random() * (95 - 75 + 1)) + 75);
-
-      if (location.state?.evaluation) {
-        setEvaluation(location.state.evaluation);
-      }
+      const analysis = data.analysis_result as any;
+      setScore(location.state?.score ?? data.overall_score ?? null);
+      setEvaluation(location.state?.evaluation ?? {
+        feedback: data.feedback_summary,
+        strengths: data.whats_good,
+        weaknesses: data.whats_wrong,
+        metrics: analysis?.metrics,
+      });
 
     } catch (error) {
       console.error("Error loading session:", error);
@@ -126,7 +126,7 @@ const InterviewResults = () => {
 
               return (
                 <div className="flex flex-col items-center justify-center p-5 bg-background/60 dark:bg-white/[0.01] border border-[#CFDDD2]/60 dark:border-white/5 rounded-2xl transition-colors duration-300">
-                  <span className="text-[9px] font-extrabold uppercase tracking-wider text-muted-foreground dark:text-emerald-300/40 mb-3">Overall score</span>
+                  <span className="text-[9px] font-extrabold uppercase tracking-wider text-muted-foreground dark:text-emerald-300/40 mb-3">{score === null ? "Not scored" : "Overall score"}</span>
                   <div className="relative flex items-center justify-center">
                     <svg className="w-28 h-28 transform -rotate-90">
                       <circle
@@ -158,7 +158,7 @@ const InterviewResults = () => {
                       </defs>
                     </svg>
                     <div className="absolute inset-0 flex items-center justify-center">
-                      <span className={`text-2xl font-black ${scoreTheme.textColor}`}>{score}%</span>
+                      <span className={`text-2xl font-black ${scoreTheme.textColor}`}>{score === null ? "–" : `${score}%`}</span>
                     </div>
                   </div>
                 </div>
@@ -173,7 +173,7 @@ const InterviewResults = () => {
                 </div>
                 <div>
                   <p className="text-[9px] text-muted-foreground dark:text-emerald-300/40 font-bold uppercase">Duration</p>
-                  <p className="text-xs font-bold text-foreground dark:text-slate-100">{session.duration || 15} mins</p>
+                  <p className="text-xs font-bold text-foreground dark:text-slate-100">{session.total_duration_seconds ? `${Math.max(1, Math.round(session.total_duration_seconds / 60))} mins` : "–"}</p>
                 </div>
               </div>
 
@@ -183,7 +183,7 @@ const InterviewResults = () => {
                 </div>
                 <div>
                   <p className="text-[9px] text-muted-foreground dark:text-emerald-300/40 font-bold uppercase">Questions</p>
-                  <p className="text-xs font-bold text-foreground dark:text-slate-100">{(session as any).questions_answered || 5} Ans</p>
+                  <p className="text-xs font-bold text-foreground dark:text-slate-100">{Array.isArray(session.transcript) ? `${session.transcript.filter((m: any) => m.role === "user").length} Ans` : "–"}</p>
                 </div>
               </div>
             </div>
@@ -195,15 +195,15 @@ const InterviewResults = () => {
                 {[
                   {
                     label: "Technical Accuracy",
-                    score: evaluation?.metrics?.technical_accuracy || (score > 80 ? 90 : 75),
+                    score: evaluation?.metrics?.technical_accuracy ?? null,
                   },
                   {
                     label: "Communication",
-                    score: evaluation?.metrics?.communication || (score > 80 ? 95 : 80),
+                    score: evaluation?.metrics?.communication ?? null,
                   },
                   {
                     label: "Problem Solving",
-                    score: evaluation?.metrics?.problem_solving || (score > 80 ? 85 : 70),
+                    score: evaluation?.metrics?.problem_solving ?? null,
                   },
                 ].map((metric, i) => {
                   const metricGradient =
@@ -217,9 +217,9 @@ const InterviewResults = () => {
                     <div key={i} className="space-y-1.5">
                       <div className="flex justify-between text-xs font-semibold">
                         <span className="text-foreground/80 dark:text-slate-200">{metric.label}</span>
-                        <span className="font-bold text-foreground dark:text-slate-100">{metric.score}%</span>
+                        <span className="font-bold text-foreground dark:text-slate-100">{metric.score === null ? "Not measured" : `${metric.score}%`}</span>
                       </div>
-                      <Progress value={metric.score} className="h-1.5 bg-muted/80 dark:bg-white/5 border-0" indicatorClassName={metricGradient} />
+                      <Progress value={metric.score ?? 0} className="h-1.5 bg-muted/80 dark:bg-white/5 border-0" indicatorClassName={metricGradient} />
                     </div>
                   );
                 })}

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { MessageSquare, Play, Users, ArrowRight, Activity, Calendar, Award } from "lucide-react";
 import { motion } from "framer-motion";
+import { KIND_LABELS, getResultPath, type ProgressKind } from "@/lib/interviewProgress";
 
 interface RecentMocksProps {
   sessions: any[];
@@ -17,8 +18,8 @@ export const RecentMocks = ({ sessions }: RecentMocksProps) => {
     switch (session.type) {
       case "Text":
         return {
-          title: "AI Chat Mock",
-          path: `/interview/results/${session.id}`,
+          title: KIND_LABELS[(session.kind || "Text") as ProgressKind],
+          path: getResultPath(session.id, session.kind || "Text") || "/progress-analytics",
           icon: MessageSquare,
           color: "text-blue-500 bg-blue-500/10 border-blue-500/20",
         };

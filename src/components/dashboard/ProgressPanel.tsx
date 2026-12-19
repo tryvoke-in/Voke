@@ -165,7 +165,8 @@ export const ProgressPanel = ({ allSessions = [] }: ProgressPanelProps) => {
     const recentHalf = scoredSessions.slice(Math.floor(scoredSessions.length / 2));
 
     const calcAvg = (sessions: typeof scoredSessions, key: 'confidence' | 'delivery' | 'body' | 'score') => {
-      const valid = sessions.map(s => (key === 'score' ? s.score : (typeof s[key] === 'number' ? s[key]! : s.score)));
+      // NaN when the skill was never measured; filtered out below.
+      const valid = sessions.map(s => s[key]).filter((v): v is number => typeof v === 'number');
       return valid.reduce((a, b) => a + b, 0) / valid.length;
     };
 
@@ -179,7 +180,7 @@ export const ProgressPanel = ({ allSessions = [] }: ProgressPanelProps) => {
       { name: "Communication Skills", val: commImp },
       { name: "Presentation & Delivery", val: bodyImp },
       { name: "Overall Performance", val: overallImp },
-    ];
+    ].filter(i => !isNaN(i.val));
     improvements.sort((a, b) => b.val - a.val);
 
     biggestImprovementLabel = improvements[0].name;
@@ -188,36 +189,31 @@ export const ProgressPanel = ({ allSessions = [] }: ProgressPanelProps) => {
     const techAvg = calcAvg(scoredSessions, 'confidence');
     const commAvg = calcAvg(scoredSessions, 'delivery');
     const bodyAvg = calcAvg(scoredSessions, 'body');
-    const overallAvg = calcAvg(scoredSessions, 'score');
 
     const averages = [
       { name: "Technical Reasoning", val: techAvg, route: "/question-practice" },
       { name: "Communication Skills", val: commAvg, route: "/voice-assistant" },
       { name: "Presentation & Delivery", val: bodyAvg, route: "/voice-assistant" },
-      { name: "Problem Solving", val: overallAvg, route: "/daily-challenge" },
-    ];
+    ].filter(a => !isNaN(a.val));
     averages.sort((a, b) => a.val - b.val);
 
-    needsAttentionLabel = averages[0].name;
-    needsAttentionVal = Math.round(averages[0].val);
+    needsAttentionLabel = averages[0]?.name ?? "Not enough data yet";
+    needsAttentionVal = Math.round(averages[0]?.val ?? 0);
   } else if (scoredSessions.length === 1) {
     const session = scoredSessions[0];
     biggestImprovementLabel = "Baseline Established";
     biggestImprovementVal = `${session.score}%`;
 
-    const tech = typeof session.confidence === 'number' ? session.confidence : session.score;
-    const comm = typeof session.delivery === 'number' ? session.delivery : session.score;
-    const body = typeof session.body === 'number' ? session.body : session.score;
 
     const scores = [
-      { name: "Technical Reasoning", val: tech, route: "/question-practice" },
-      { name: "Communication Skills", val: comm, route: "/voice-assistant" },
-      { name: "Presentation & Delivery", val: body, route: "/voice-assistant" },
-    ];
+      { name: "Technical Reasoning", val: session.confidence, route: "/question-practice" },
+      { name: "Communication Skills", val: session.delivery, route: "/voice-assistant" },
+      { name: "Presentation & Delivery", val: session.body, route: "/voice-assistant" },
+    ].filter((s): s is typeof s & { val: number } => typeof s.val === 'number');
     scores.sort((a, b) => a.val - b.val);
 
-    needsAttentionLabel = scores[0].name;
-    needsAttentionVal = Math.round(scores[0].val);
+    needsAttentionLabel = scores[0]?.name ?? "Not enough data yet";
+    needsAttentionVal = Math.round(scores[0]?.val ?? 0);
   } else {
     // 0 scored sessions
     biggestImprovementLabel = "First Practice Session";
@@ -332,11 +328,11 @@ export const ProgressPanel = ({ allSessions = [] }: ProgressPanelProps) => {
         </div>
       </div>
 
-      {/* Button to Profile Analytics */}
+      {/* Button to Progress Analytics */}
       <button
         id="tour-view-details-btn"
         type="button"
-        onClick={() => navigate("/profile", { state: { tab: "analytics" } })}
+        onClick={() => navigate("/progress-analytics")}
         className="w-full py-3 px-4 rounded-xl border border-emerald-500/30 text-[#0F6B38] dark:text-emerald-400 bg-[#EAF3ED]/80 hover:bg-[#0F6B38] hover:text-white dark:bg-emerald-500/10 dark:hover:bg-[#0F6B38] dark:hover:text-white font-semibold text-sm active:scale-95 transition-all duration-200 flex items-center justify-center gap-2 group cursor-pointer shadow-xs"
       >
         <span>View Detailed Analytics</span>

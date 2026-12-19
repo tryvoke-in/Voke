@@ -916,12 +916,17 @@ At the end of Phase 5, when the verdict is clear, close naturally — as a human
             total_duration_seconds: duration,
             overall_score: evaluation.finalScore,
             delivery_score: evaluation.details.communicationScore,
-            confidence_score: evaluation.details.technicalScore,
+            confidence_score: evaluation.details.confidenceScore,
             feedback_summary: evaluation.reason,
             whats_good: evaluation.details.strengths,
             whats_wrong: evaluation.details.improvements,
             analysis_result: {
               ...(evalReportData || evaluation),
+              metrics: {
+                technical_accuracy: evaluation.details.technicalScore,
+                communication: evaluation.details.communicationScore,
+                problem_solving: evaluation.details.confidenceScore
+              },
               transcript: logs,
               selected_project: selectedProject,
               round_number: round.roundNumber,

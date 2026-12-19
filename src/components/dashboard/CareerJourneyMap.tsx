@@ -105,11 +105,10 @@ export const CareerJourneyMap: React.FC<CareerJourneyMapProps> = ({
   const currentXP = useMemo(() => {
     let xp = 0;
 
-    // 1. XP from Solved Questions / Coding Practice (50 XP per question + bonus for high score)
+    // 1. XP from Solved Questions / Coding Practice (75 XP per question)
     const codingSessions = allSessions.filter((s: any) => s.type === 'Coding Practice' || s.question_id);
-    codingSessions.forEach((s: any) => {
-      xp += 50;
-      if (s.score && s.score >= 80) xp += 25;
+    codingSessions.forEach(() => {
+      xp += 75;
     });
 
     // 2. XP from Completed Interview Simulations (150 XP per mock + score bonus)

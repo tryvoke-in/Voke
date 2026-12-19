@@ -436,11 +436,8 @@ const VoiceInterviewResults = () => {
               const visionTelemetry = session?.vision_report || session?.analysis_result?.visionTelemetry || session?.analysis_result?.vision_report;
               const rawBodyLanguageScore = session?.body_language_score || session?.analysis_result?.body_language_score || session?.analysis_result?.video_analysis_details?.body_language_score || visionTelemetry?.overallNonVerbalScore;
               
-              // Derive body language score from real AI analysis or session performance
-              const derivedFallback = Math.min(92, Math.max(55, Math.round((session?.delivery_score || session?.overall_score || 70) * 0.95)));
-              const bodyLanguageScore = (rawBodyLanguageScore !== undefined && rawBodyLanguageScore !== null && rawBodyLanguageScore > 0)
-                ? rawBodyLanguageScore 
-                : derivedFallback;
+              // Only shown when it was actually measured
+              const bodyLanguageScore = Number(rawBodyLanguageScore) > 0 ? Number(rawBodyLanguageScore) : null;
 
               const rawVideoDetails = session?.video_analysis_details || session?.analysis_result?.video_analysis_details;
 
@@ -468,7 +465,7 @@ const VoiceInterviewResults = () => {
 
               return (
                 <>
-                  <div className={`grid ${hasRecordedVideo || isRealAiAnalysis || hasVisionData ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-4`}>
+                  <div className={`grid ${bodyLanguageScore !== null ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-4`}>
                     <Card className="bg-card/30 backdrop-blur-xl border-border/50">
                       <CardContent className="p-5">
                         <div className="flex items-center gap-2 mb-3 text-muted-foreground">
@@ -501,7 +498,7 @@ const VoiceInterviewResults = () => {
                       </CardContent>
                     </Card>
 
-                    {(hasRecordedVideo || isRealAiAnalysis || hasVisionData) && (
+                    {bodyLanguageScore !== null && (
                       <Card className="bg-card/30 backdrop-blur-xl border-border/50">
                         <CardContent className="p-5">
                           <div className="flex items-center gap-2 mb-3 text-muted-foreground">

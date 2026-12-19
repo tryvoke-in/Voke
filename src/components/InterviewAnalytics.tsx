@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { KIND_LABELS, fromInterviewRow, fromLegacyVideoRow, summarize } from "@/lib/interviewProgress";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { LineChart, Line, BarChart, Bar, RadarChart, Radar, PolarGrid, PolarAngleAxis, PolarRadiusAxis, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
@@ -57,29 +58,11 @@ const InterviewAnalytics = ({ userId }: InterviewAnalyticsProps) => {
             setScoreTrends(trends);
 
             // Calculate performance by type
-            const typePerformance = [
-                {
-                    type: "Voice",
-                    avgScore: textSessions.filter(s => s.interview_mode === "voice" && s.overall_score).length > 0
-                        ? Math.round(textSessions.filter(s => s.interview_mode === "voice" && s.overall_score).reduce((acc, s) => acc + s.overall_score, 0) / textSessions.filter(s => s.interview_mode === "voice" && s.overall_score).length)
-                        : 0,
-                    count: textSessions.filter(s => s.interview_mode === "voice").length
-                },
-                {
-                    type: "Video",
-                    avgScore: videoSessions.filter(s => s.overall_score).length > 0
-                        ? Math.round(videoSessions.filter(s => s.overall_score).reduce((acc, s) => acc + s.overall_score, 0) / videoSessions.filter(s => s.overall_score).length)
-                        : 0,
-                    count: videoSessions.length
-                },
-                {
-                    type: "Text",
-                    avgScore: textSessions.filter(s => (!s.interview_mode || s.interview_mode !== "voice") && s.overall_score).length > 0
-                        ? Math.round(textSessions.filter(s => (!s.interview_mode || s.interview_mode !== "voice") && s.overall_score).reduce((acc, s) => acc + s.overall_score, 0) / textSessions.filter(s => (!s.interview_mode || s.interview_mode !== "voice") && s.overall_score).length)
-                        : 0,
-                    count: textSessions.filter(s => !s.interview_mode || s.interview_mode !== "voice").length
-                }
-            ];
+            const progress = [...textSessions.map(fromInterviewRow), ...videoSessions.map(fromLegacyVideoRow)];
+            const typePerformance = [...new Set(progress.map(p => p.kind))].map(kind => {
+                const ofKind = progress.filter(p => p.kind === kind);
+                return { type: KIND_LABELS[kind], avgScore: summarize(ofKind).averageScore ?? 0, count: ofKind.length };
+            });
 
             setPerformanceByType(typePerformance);
 

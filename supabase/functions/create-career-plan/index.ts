@@ -47,55 +47,39 @@ serve(async (req) => {
         }
 
         // Fetch user's interview performance
-        const { data: textInterviews } = await supabase
+        // (video_interview_sessions is legacy; every interview type now saves here)
+        const { data: interviews } = await supabase
             .from('interview_sessions')
-            .select('overall_score, role')
+            .select('overall_score, delivery_score, metrics:analysis_result->metrics')
             .eq('user_id', userId)
+            .eq('status', 'completed')
             .order('created_at', { ascending: false })
             .limit(10)
 
-        const { data: videoInterviews } = await supabase
-            .from('video_interview_sessions')
-            .select('overall_score, delivery_score, body_language_score, confidence_score, role')
-            .eq('user_id', userId)
-            .order('created_at', { ascending: false })
-            .limit(10)
-
-        // Calculate strengths and weaknesses
-        const allScores = [
-            ...(textInterviews || []).map(i => i.overall_score).filter(Boolean),
-            ...(videoInterviews || []).map(i => i.overall_score).filter(Boolean)
-        ]
-        const avgScore = allScores.length > 0
-            ? Math.round(allScores.reduce((a, b) => a + b, 0) / allScores.length)
-            : 50
-
-        const videoScores = videoInterviews || []
-        const avgDelivery = videoScores.length > 0
-            ? Math.round(videoScores.reduce((sum, i) => sum + (i.delivery_score || 0), 0) / videoScores.length)
-            : 0
-        const avgBodyLanguage = videoScores.length > 0
-            ? Math.round(videoScores.reduce((sum, i) => sum + (i.body_language_score || 0), 0) / videoScores.length)
-            : 0
-        const avgConfidence = videoScores.length > 0
-            ? Math.round(videoScores.reduce((sum, i) => sum + (i.confidence_score || 0), 0) / videoScores.length)
-            : 0
+        // null means "never measured", so a new user isn't told they are weak at everything
+        const average = (values: any[]): number | null => {
+            const scored = values.map(Number).filter((v) => v > 0)
+            return scored.length > 0 ? Math.round(scored.reduce((a, b) => a + b, 0) / scored.length) : null
+        }
+        const rows: any[] = interviews || []
+        const avgScore = average(rows.map((i) => i.overall_score))
+        const avgDelivery = average(rows.map((i) => i.metrics?.communication ?? i.delivery_score))
+        const avgTechnical = average(rows.map((i) => i.metrics?.technical_accuracy))
+        const avgProblemSolving = average(rows.map((i) => i.metrics?.problem_solving))
 
         // Identify strengths and weaknesses
         const strengths: string[] = []
         const weaknesses: string[] = []
+        const rate = (score: number | null, strength: string, weakness: string) => {
+            if (score === null) return
+            if (score > 75) strengths.push(strength)
+            else if (score < 60) weaknesses.push(weakness)
+        }
 
-        if (avgDelivery > 75) strengths.push('Strong communication and delivery')
-        else if (avgDelivery < 60) weaknesses.push('Communication and delivery')
-
-        if (avgBodyLanguage > 75) strengths.push('Excellent body language and presence')
-        else if (avgBodyLanguage < 60) weaknesses.push('Body language and presence')
-
-        if (avgConfidence > 75) strengths.push('High confidence in interviews')
-        else if (avgConfidence < 60) weaknesses.push('Interview confidence')
-
-        if (avgScore > 75) strengths.push('Consistently strong interview performance')
-        else if (avgScore < 60) weaknesses.push('Overall interview performance')
+        rate(avgDelivery, 'Strong communication and delivery', 'Communication and delivery')
+        rate(avgTechnical, 'Accurate technical answers', 'Technical accuracy')
+        rate(avgProblemSolving, 'Strong problem solving', 'Problem solving')
+        rate(avgScore, 'Consistently strong interview performance', 'Overall interview performance')
 
         // Get skill gaps if job recommendation is provided
         let skillGaps: any[] = []
@@ -121,8 +105,8 @@ TARGET ROLE: ${targetRole}
 LEVEL: ${experienceLevel}
 DURATION: ${durationWeeks} Weeks
 CURRENT PROFILE:
-- Average Interview Score: ${avgScore}/100
-- Delivery Skills: ${avgDelivery}/100
+- Average Interview Score: ${avgScore === null ? 'No scored interviews yet' : `${avgScore}/100`}
+- Delivery Skills: ${avgDelivery === null ? 'Not measured yet' : `${avgDelivery}/100`}
 - Strengths: ${strengths.join(', ') || 'To be developed'}
 - Areas to Improve: ${weaknesses.join(', ') || 'None identified'}
 ${skillGaps.length > 0 ? `- Skill Gaps to Address: ${skillGaps.map((g: any) => g.skill).join(', ')}` : ''}

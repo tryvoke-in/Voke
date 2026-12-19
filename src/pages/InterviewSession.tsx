@@ -817,7 +817,7 @@ Tell me about a time you had to learn something quickly in order to deliver on a
 
                   if (aiError) throw aiError;
 
-                  const finalScore = evaluation?.score || 0;
+                  const finalScore: number | null = evaluation?.score ?? null;
 
                   // Update session in database if it is not a mock ID
                   if (id && !id.startsWith("mock-session-")) {
@@ -830,6 +830,10 @@ Tell me about a time you had to learn something quickly in order to deliver on a
                         feedback_summary: evaluation?.feedback || null,
                         whats_good: evaluation?.strengths || null,
                         whats_wrong: evaluation?.weaknesses || null,
+                        delivery_score: evaluation?.metrics?.communication ?? null,
+                        confidence_score: evaluation?.metrics?.problem_solving ?? null,
+                        six_q_score: evaluation?.six_q_score ?? null,
+                        analysis_result: evaluation ?? null,
                         completed_at: new Date().toISOString()
                       })
                       .eq("id", id);

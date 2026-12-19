@@ -38,11 +38,10 @@ serve(async (req) => {
       .select("*")
       .eq("user_id", userId);
 
-    const { data: videoSessions } = await supabase
-      .from("video_interview_sessions")
-      .select("*")
-      .eq("user_id", userId)
-      .eq("status", "completed");
+    // Every interview type saves to interview_sessions (video_interview_sessions is legacy)
+    const scores = (interviewSessions || [])
+      .map((s) => s.overall_score)
+      .filter((score) => score > 0);
 
     // Get current job market trends
     const { data: trends } = await supabase
@@ -55,14 +54,9 @@ serve(async (req) => {
     const userContext = {
       profile: profile || {},
       interviewCount: interviewSessions?.length || 0,
-      videoInterviewCount: videoSessions?.length || 0,
-      averageVideoScore:
-        videoSessions && videoSessions.length > 0
-          ? Math.round(
-              videoSessions.reduce((sum, s) => sum + (s.overall_score || 0), 0) /
-                videoSessions.length
-            )
-          : null,
+      averageInterviewScore: scores.length > 0
+        ? Math.round(scores.reduce((sum, score) => sum + score, 0) / scores.length)
+        : null,
       recentTrends: trends || [],
     };
 

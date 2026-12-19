@@ -1003,8 +1003,8 @@ ${isJobMode ? jobInterviewCategoryFlow : (isRound1 ? round1CategoryFlow : '')}
       if (user) {
         const computedBodyLangScore = visionReport?.overallNonVerbalScore ||
           videoAnalysisData?.body_language_score || 
-          videoAnalysisData?.scores?.body_language || 
-          Math.min(92, Math.max(60, Math.round(evaluation.details.communicationScore * 0.95)));
+          videoAnalysisData?.scores?.body_language ||
+          null;
 
         const { data: dbSession, error: dbError } = await supabase
           .from('interview_sessions')
@@ -1017,17 +1017,21 @@ ${isJobMode ? jobInterviewCategoryFlow : (isRound1 ? round1CategoryFlow : '')}
             total_duration_seconds: duration,
             overall_score: evaluation.finalScore,
             delivery_score: evaluation.details.communicationScore,
-            confidence_score: evaluation.details.technicalScore,
+            confidence_score: evaluation.details.confidenceScore,
             feedback_summary: evaluation.reason,
             whats_good: evaluation.details.strengths,
             whats_wrong: evaluation.details.improvements,
-            body_language_score: computedBodyLangScore,
-            vision_report: visionReport,
             analysis_result: {
               ...(evalReportData || evaluation),
+              metrics: {
+                technical_accuracy: evaluation.details.technicalScore,
+                communication: evaluation.details.communicationScore,
+                problem_solving: evaluation.details.confidenceScore
+              },
               transcript: logs,
               video_url: uploadedVideoUrl,
               body_language_score: computedBodyLangScore,
+              body_language_measured: computedBodyLangScore !== null,
               visionTelemetry: visionReport,
               video_analysis_details: videoAnalysisData?.video_analysis_details || null,
               six_q_score: evalReportData?.six_q_score || videoAnalysisData?.six_q_score || null,

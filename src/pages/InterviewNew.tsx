@@ -302,7 +302,8 @@ ${data.feedback.verification_note ? `### 🔍 Verification Note\n${data.feedback
           toast.error("Could not generate AI score. Please try again.");
         }
 
-        const finalScore = evaluation?.score || 0;
+        // null, not 0: a failed evaluation must not drag down the user's averages.
+        const finalScore: number | null = aiError || !evaluation ? null : evaluation.score ?? null;
         const durationSeconds = Math.max(1, Math.round((Date.now() - startTime) / 1000));
 
         const { data, error } = await supabase
@@ -312,8 +313,19 @@ ${data.feedback.verification_note ? `### 🔍 Verification Note\n${data.feedback
             interview_type: activeCategory,
             status: "completed",
             total_duration_seconds: durationSeconds,
+            completed_at: new Date().toISOString(),
             job_profile_id: null,
-          })
+            transcript: messages,
+            overall_score: finalScore,
+            delivery_score: evaluation?.metrics?.communication ?? null,
+            confidence_score: evaluation?.metrics?.problem_solving ?? null,
+            feedback_summary: evaluation?.feedback ?? null,
+            whats_good: evaluation?.strengths ?? null,
+            whats_wrong: evaluation?.weaknesses ?? null,
+            six_q_score: evaluation?.six_q_score ?? null,
+            personality_cluster: evaluation?.personality_cluster ?? null,
+            analysis_result: evaluation ?? null,
+          } as any)
           .select()
           .single();
 
@@ -330,7 +342,7 @@ ${data.feedback.verification_note ? `### 🔍 Verification Note\n${data.feedback
           score: finalScore,
           category: activeCategory
         });
-        toast.success(`Session Completed! Score: ${finalScore}%`);
+        toast.success(finalScore === null ? "Session completed" : `Session Completed! Score: ${finalScore}%`);
         
         navigate(`/interview/results/${data.id}`, {
           state: {

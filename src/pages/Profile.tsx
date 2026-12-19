@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
+import { fromInterviewRow, fromLegacyVideoRow } from "@/lib/interviewProgress";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -1724,14 +1725,8 @@ const Profile = () => {
                                       size="sm"
                                       variant="ghost"
                                       onClick={() => {
-                                        const type = (activity.interview_type || '').toLowerCase();
-                                        if (type === 'timed_video' || activity.type === 'Video') {
-                                          navigate(`/timed-interview/results/${activity.id}`);
-                                        } else if (type === 'peer' || activity.type === 'Peer') {
-                                          navigate(`/peer-interviews/rate/${activity.id}`);
-                                        } else {
-                                          navigate(`/interview/results/${activity.id}`);
-                                        }
+                                        const p = activity.type === 'Video' ? fromLegacyVideoRow(activity) : fromInterviewRow(activity);
+                                        navigate(p.resultPath || "/progress-analytics");
                                       }}
                                       className="h-8 text-xs text-[#0F6B38] dark:text-emerald-400 hover:text-[#0B572D] dark:hover:text-emerald-300 hover:bg-emerald-500/10 rounded-lg font-semibold cursor-pointer"
                                     >

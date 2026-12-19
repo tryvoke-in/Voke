@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { ProgressPanel } from "@/components/dashboard/ProgressPanel";
+import { RecentMocks } from "@/components/dashboard/RecentMocks";
+import { fromInterviewRow } from "@/lib/interviewProgress";
 import { DSAPreparationBanner } from "@/components/dashboard/DSAPreparationBanner";
 import { RoadToOffer } from "@/components/dashboard/RoadToOffer";
 import { CareerJourneyMap } from "@/components/dashboard/CareerJourneyMap";
@@ -307,7 +309,19 @@ const Dashboard = () => {
 
       // Combine for "Recent Activity" list (Top 5) & ProgressPanel allSessions
       const allActivity = [
-        ...(textSessions || []).map(s => ({ ...s, type: 'Text', date: s.created_at, score: s.overall_score })),
+        ...(textSessions || []).map(s => {
+          const p = fromInterviewRow(s);
+          return {
+            ...s,
+            type: 'Text',
+            kind: p.kind,
+            date: p.date,
+            score: p.score,
+            confidence_score: p.skills.technical,
+            delivery_score: p.skills.communication,
+            body_language_score: p.skills.bodyLanguage
+          };
+        }),
         ...(videoSessions || []).map(s => ({ ...s, type: 'Video', date: s.created_at, score: s.overall_score })),
         ...(peerSessions || []).map(s => {
           const myRating = s.peer_interview_ratings?.find((r: any) => r.rated_user_id === user.id);
@@ -320,7 +334,7 @@ const Dashboard = () => {
             overall_score: ratingScore,
             confidence_score: myRating?.technical_score ? myRating.technical_score * 20 : null,
             delivery_score: myRating?.communication_score ? myRating.communication_score * 20 : null,
-            body_language_score: myRating?.problem_solving_score ? myRating.problem_solving_score * 20 : null
+            body_language_score: null
           };
         }),
         ...(solvedQuestions || []).map((sq: any) => ({
@@ -328,11 +342,9 @@ const Dashboard = () => {
           id: sq.id || `sq-${sq.question_id}`,
           type: 'Coding Practice',
           date: sq.created_at || sq.solved_at || new Date().toISOString(),
-          score: typeof sq.score === 'number' && sq.score > 0 ? sq.score : 85,
-          overall_score: typeof sq.score === 'number' && sq.score > 0 ? sq.score : 85,
-          confidence_score: 85,
-          delivery_score: 80,
-          total_duration_seconds: 600
+          // Solving a question isn't scored, so it counts as activity only.
+          score: null,
+          overall_score: null
         }))
       ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
@@ -579,7 +591,7 @@ const Dashboard = () => {
 
   const currentOverallScore = scoredSessions.length > 0
     ? scoredSessions[scoredSessions.length - 1].score
-    : 10;
+    : 0;
 
   const startingScore = scoredSessions.length > 0 ? scoredSessions[0].score : 0;
   const scoreDifference = scoredSessions.length >= 2
@@ -1007,6 +1019,8 @@ const Dashboard = () => {
               <div className="lg:col-span-4 space-y-8">
                 {/* Progress Panel Widget */}
                 <ProgressPanel allSessions={allSessions} />
+
+                <RecentMocks sessions={allSessions.filter((s: any) => s.type !== 'Coding Practice' && s.status === 'completed')} />
 
                 {/* Daily Practice Card (Lives directly beneath ProgressPanel, moves down smoothly when View Details expands without creating empty gaps below feature cards!) */}
                 <motion.div
