@@ -3133,7 +3133,7 @@ const AdminDashboard = () => {
                                     Copy SQL Policy
                                   </button>
                                   <a
-                                    href="https://supabase.com/dashboard/project/ubktoscausselrtpuxux/sql/new"
+                                    href="https://supabase.com/dashboard/project/qjytxvnszdfzvrlzcbzy/sql/new"
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="inline-flex items-center gap-1 text-xs text-sky-400 hover:underline"

@@ -1,6 +1,6 @@
 const { createClient } = require('@supabase/supabase-js');
 
-const supabaseUrl = 'https://ubktoscausselrtpuxux.supabase.co';
+const supabaseUrl = 'https://qjytxvnszdfzvrlzcbzy.supabase.co';
 // I need the service role key to bypass RLS and get a user
 // I'll read it from the .env file or just use the one I saw in the logs earlier if I can find it.
 // Wait, I saw the service role key in the logs earlier!
