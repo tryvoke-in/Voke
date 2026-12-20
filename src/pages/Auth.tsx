@@ -28,9 +28,20 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 
+import { MaintenanceDialog, checkServiceRestricted, isServiceRestricted } from "@/components/MaintenanceDialog";
+
 const Auth = () => {
   const navigate = useNavigate();
-  const { toast } = useToast();
+  const { toast: showToast } = useToast();
+  const [maintenanceOpen, setMaintenanceOpen] = useState(false);
+  // A blocked backend gets a friendly popup instead of the raw error.
+  const toast: typeof showToast = (props) => {
+    if (isServiceRestricted(props.description)) {
+      setMaintenanceOpen(true);
+      return { id: "", dismiss: () => {}, update: () => {} };
+    }
+    return showToast(props);
+  };
   const [loading, setLoading] = useState(false);
   const [authMode, setAuthMode] = useState<"signin" | "signup" | "forgot" | "reset">("signin");
   const [email, setEmail] = useState("");
@@ -389,6 +400,7 @@ const Auth = () => {
   const handleGoogleSignIn = async () => {
     try {
       trackEvent("google_signin_click", "/auth");
+      if (await checkServiceRestricted()) return setMaintenanceOpen(true);
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
@@ -409,6 +421,7 @@ const Auth = () => {
   const handleGithubSignIn = async () => {
     try {
       trackEvent("github_signin_click", "/auth");
+      if (await checkServiceRestricted()) return setMaintenanceOpen(true);
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "github",
         options: {
@@ -1079,6 +1092,7 @@ const Auth = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <MaintenanceDialog open={maintenanceOpen} onClose={() => setMaintenanceOpen(false)} />
     </div>
   );
 };
