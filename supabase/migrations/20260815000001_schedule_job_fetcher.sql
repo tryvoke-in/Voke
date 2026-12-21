@@ -12,11 +12,9 @@ SELECT cron.schedule(
   $$
     SELECT net.http_post(
       url:='https://qjytxvnszdfzvrlzcbzy.supabase.co/functions/v1/fetch-real-jobs',
-      headers:=jsonb_build_object(
-        'Content-Type', 'application/json',
-        'Authorization', 'Bearer ' || current_setting('app.settings.service_role_key', true)
-      ),
-      body:=jsonb_build_object('source', 'cron')
+      headers:=jsonb_build_object('Content-Type', 'application/json'),
+      body:=jsonb_build_object('source', 'cron'),
+      timeout_milliseconds:=150000
     );
   $$
 );

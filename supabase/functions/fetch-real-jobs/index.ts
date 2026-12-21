@@ -27,6 +27,19 @@ serve(async (req) => {
         return new Response('ok', { headers: corsHeaders })
     }
 
+    // This function deletes old postings, so only two callers are allowed: the daily
+    // cron job (x-cron-secret) and other edge functions (service role key).
+    const cronSecret = Deno.env.get('CRON_SECRET')
+    const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+    const isCron = !!cronSecret && req.headers.get('x-cron-secret') === cronSecret
+    const isInternal = !!serviceKey && req.headers.get('authorization') === `Bearer ${serviceKey}`
+    if (!isCron && !isInternal) {
+        return new Response(
+            JSON.stringify({ error: 'Unauthorized' }),
+            { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        )
+    }
+
     const canonicalizeUrl = (url: string | null): string | null => {
         if (!url) return null;
         try {
