@@ -11,7 +11,7 @@ import {
     questionStem,
     makeInterviewSignature,
     nextUnaskedIndex,
-    shortenForSpeech,
+    splitForSpeech,
 } from '@/utils/interviewLedger';
 
 // Unified auto-submit end-of-turn rules (auto speech submit stays the default; these
@@ -333,9 +333,8 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         }
 
         try {
-            // Long uploaded questions are spoken in a short form; full text stays in the chat.
-            const spokenText = shortenForSpeech(speechText);
-            console.log('DEBUG: Speaking AI response via Web Speech API:', spokenText);
+            const chunks = splitForSpeech(speechText);
+            console.log('DEBUG: Speaking AI response via Web Speech API:', speechText);
 
             if (resumeTimerRef.current) {
                 clearInterval(resumeTimerRef.current);
@@ -350,9 +349,11 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                 setIsAiSpeaking(true);
                 setVolume(0.8);
 
-                const utterance = new SpeechSynthesisUtterance(spokenText);
-                activeUtteranceRef.current = utterance;
-                (window as any).__vokeUtterance = utterance;
+                const utterances = chunks.map((chunk) => new SpeechSynthesisUtterance(chunk));
+                const lastUtterance = utterances[utterances.length - 1];
+                activeUtteranceRef.current = lastUtterance;
+                // Keep every queued utterance referenced so none is garbage-collected mid-speech.
+                (window as any).__vokeUtterance = utterances;
 
                 let voices = window.speechSynthesis.getVoices();
                 if (voices.length === 0) {
@@ -372,15 +373,16 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                     (v.name.includes('Google') || v.name.includes('Natural') || v.name.includes('Neural') || v.name.includes('Samantha') || v.name.includes('Daniel') || v.name.includes('Alex'))
                 ) || voices.find(v => v.lang.startsWith('en')) || (voices.length > 0 ? voices[0] : undefined);
 
-                if (preferredVoice) {
-                    utterance.voice = preferredVoice;
-                    utterance.lang = preferredVoice.lang || 'en-US';
-                } else {
-                    utterance.lang = 'en-US';
-                }
-
-                utterance.rate = speechRateRef.current || 1.0;
-                utterance.pitch = 1.0;
+                utterances.forEach((utterance) => {
+                    if (preferredVoice) {
+                        utterance.voice = preferredVoice;
+                        utterance.lang = preferredVoice.lang || 'en-US';
+                    } else {
+                        utterance.lang = 'en-US';
+                    }
+                    utterance.rate = speechRateRef.current || 1.0;
+                    utterance.pitch = 1.0;
+                });
 
                 resumeTimerRef.current = setInterval(() => {
                     if (window.speechSynthesis.speaking && window.speechSynthesis.paused) {
@@ -388,13 +390,13 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                     }
                 }, 2000);
 
-                utterance.onstart = () => {
+                utterances[0].onstart = () => {
                     console.log('DEBUG: AI speech playback started successfully.');
                     setIsAiSpeaking(true);
                     setVolume(0.8);
                 };
 
-                utterance.onend = () => {
+                lastUtterance.onend = () => {
                     console.log('DEBUG: AI speech finished.');
                     if (resumeTimerRef.current) {
                         clearInterval(resumeTimerRef.current);
@@ -415,7 +417,11 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                     }
                 };
 
-                utterance.onerror = (e) => {
+                let failed = false;
+                const handleError = (e: SpeechSynthesisErrorEvent) => {
+                    // Cancelling a queue raises one error per utterance; handle it once.
+                    if (failed) return;
+                    failed = true;
                     console.warn('DEBUG: Speech synthesis event note:', e);
                     if (resumeTimerRef.current) {
                         clearInterval(resumeTimerRef.current);
@@ -435,7 +441,10 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                     }
                 };
 
-                window.speechSynthesis.speak(utterance);
+                utterances.forEach((utterance) => {
+                    utterance.onerror = handleError;
+                    window.speechSynthesis.speak(utterance);
+                });
             }
         } catch (error) {
             console.error('DEBUG: Speech synthesis error:', error);

@@ -2,7 +2,7 @@
 import {
     isSameQuestion,
     questionStem,
-    shortenForSpeech,
+    splitForSpeech,
     makeInterviewSignature,
     nextUnaskedIndex,
     isDriveExpired,
@@ -59,13 +59,13 @@ check('skips duplicate question rows', idx === 3, `got index ${idx}`);
 // 6. Past the end -> completion index
 check('returns end index when all asked', nextUnaskedIndex(qs, 3, asked) === 4);
 
-// 7. Long question shortening
+// 7. Long questions are split for speech without losing any words
 const longQ =
     'Walk us through how you would organize a 100+ student offline placement orientation or workshop in your college, including getting HOD permissions and handling last minute venue changes?';
-const short = shortenForSpeech(longQ);
-check('long question shortened', short.split(/\s+/).length <= 35, `got ${short.split(/\s+/).length} words`);
-check('shortened form still a question', short.trim().endsWith('?'), short);
-check('short questions untouched', shortenForSpeech('What is a closure?') === 'What is a closure?');
+const chunks = splitForSpeech(longQ);
+check('long question keeps every word', chunks.join(' ') === longQ, chunks.join(' | '));
+check('chunks stay short', chunks.every((c) => c.length <= 160));
+check('short questions untouched', splitForSpeech('What is a closure?').join() === 'What is a closure?');
 
 // 8. Drive signatures isolate saved progress per drive
 const sigA = makeInterviewSignature(['Q1?', 'Q2?'], 'You are an interviewer for drive A.');

@@ -153,9 +153,9 @@ const VoiceInterviewResults = () => {
   };
 
   const getScoreColor = (score: number) => {
-    if (score >= 80) return "text-green-500";
-    if (score >= 60) return "text-yellow-500";
-    return "text-red-500";
+    if (score >= 80) return "text-green-700 dark:text-green-500";
+    if (score >= 60) return "text-amber-700 dark:text-yellow-500";
+    return "text-red-700 dark:text-red-500";
   };
 
   const getScoreGradient = (score: number) => {
@@ -236,7 +236,7 @@ const VoiceInterviewResults = () => {
               }}>
                 Show Load Logs & Diagnostics
               </Button>
-              <Button size="sm" variant="ghost" className="text-xs font-semibold rounded-xl text-emerald-600 hover:bg-emerald-500/10" onClick={() => {
+              <Button size="sm" variant="ghost" className="text-xs font-semibold rounded-xl text-emerald-800 dark:text-emerald-600 hover:bg-emerald-500/10" onClick={() => {
                 logMessage("Bypassing load screen manually.");
                 setLoading(false);
               }}>
@@ -309,7 +309,7 @@ const VoiceInterviewResults = () => {
           {/* Left Column: Score */}
           <div className="lg:col-span-1 space-y-6">
             {/* Score Card */}
-            <Card className="bg-card/30 backdrop-blur-xl border-border/50 overflow-hidden relative">
+            <Card className="bg-card dark:bg-card/30 backdrop-blur-xl border-border dark:border-border/50 shadow-sm overflow-hidden relative">
               <div className="absolute inset-0 bg-gradient-to-br from-sky-500/5 to-blue-500/5"></div>
               <CardContent className="pt-8 pb-8 text-center relative z-10">
                 <h3 className="text-lg font-medium text-muted-foreground mb-6">Conversation Score</h3>
@@ -337,52 +337,26 @@ const VoiceInterviewResults = () => {
                     </div>
                   </div>
                 </div>
-                <div className="flex justify-center gap-2 mb-4">
-                  <span className="px-3 py-1 rounded-full bg-sky-500/10 text-sky-500 text-xs font-medium border border-sky-500/20">
+                <div className="flex justify-center gap-2">
+                  <span className="px-3 py-1 rounded-full bg-sky-500/10 text-sky-700 dark:text-sky-500 text-xs font-medium border border-sky-500/20">
                     AI Analyzed
                   </span>
-                  <span className="px-3 py-1 rounded-full bg-blue-500/10 text-blue-500 text-xs font-medium border border-blue-500/20">
+                  <span className="px-3 py-1 rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-500 text-xs font-medium border border-blue-500/20">
                     {session.created_at ? new Date(session.created_at).toLocaleDateString() : "Today"}
                   </span>
                 </div>
 
-                {/* Score / Status Badge (Never expose Selected/Rejected or Pass/Fail for college/ambassador drives) */}
-                {(() => {
-                  const score = session.overall_score || 0;
-                  const isCollegeOrAmbassador =
-                    session.interview_type === 'college_assessment' ||
-                    (session.role || '').toLowerCase().includes('ambassador');
-
-                  if (isCollegeOrAmbassador) {
-                    return (
-                      <div className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-sky-500/15 text-sky-400 font-bold text-sm border border-sky-500/30 shadow-lg shadow-sky-500/10 tracking-wide uppercase">
-                        <CheckCircle2 className="w-4 h-4 text-sky-400" />
-                        ASSESSMENT SUBMITTED • SCORE: {score}/100
-                      </div>
-                    );
-                  }
-
-                  return (
-                    <div className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-sky-500/15 text-sky-400 font-bold text-sm border border-sky-500/30 shadow-lg shadow-sky-500/10 tracking-wide uppercase">
-                      <CheckCircle2 className="w-4 h-4 text-sky-400" />
-                      EVALUATION SCORE: {score}/100
-                    </div>
-                  );
-                })()}
               </CardContent>
             </Card>
 
             {/* Recorded Video Player Card */}
             {(session?.video_url || session?.analysis_result?.video_url) && (
-              <Card className="bg-card/30 backdrop-blur-xl border-border/50 overflow-hidden">
+              <Card className="bg-card dark:bg-card/30 backdrop-blur-xl border-border dark:border-border/50 shadow-sm overflow-hidden">
                 <CardHeader className="pb-2">
                   <CardTitle className="text-base flex items-center justify-between">
                     <span className="flex items-center gap-2">
-                      <Video className="w-5 h-5 text-emerald-400" />
+                      <Video className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
                       Recorded Interview Video
-                    </span>
-                    <span className="text-[10px] font-mono bg-emerald-500/10 text-emerald-300 px-2 py-0.5 rounded border border-emerald-500/20">
-                      Supabase Storage
                     </span>
                   </CardTitle>
                 </CardHeader>
@@ -398,10 +372,10 @@ const VoiceInterviewResults = () => {
             )}
 
             {/* Transcript Card */}
-             <Card className="bg-card/30 backdrop-blur-xl border-border/50 overflow-hidden flex flex-col h-[500px]">
+             <Card className="bg-card dark:bg-card/30 backdrop-blur-xl border-border dark:border-border/50 shadow-sm overflow-hidden flex flex-col h-[500px]">
               <CardHeader className="pb-2">
                 <CardTitle className="text-base flex items-center gap-2">
-                    <MessageSquare className="w-5 h-5 text-sky-500" />
+                    <MessageSquare className="w-5 h-5 text-sky-700 dark:text-sky-500" />
                     Transcript
                 </CardTitle>
               </CardHeader>
@@ -413,8 +387,8 @@ const VoiceInterviewResults = () => {
                       <div key={idx} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                         <div className={`max-w-[85%] rounded-2xl px-4 py-2 text-sm ${
                           msg.role === 'user'
-                          ? 'bg-primary/20 text-primary-foreground rounded-tr-sm'
-                          : 'bg-muted/50 text-muted-foreground rounded-tl-sm'
+                          ? 'bg-primary/10 text-foreground dark:bg-primary/20 dark:text-primary-foreground rounded-tr-sm'
+                          : 'bg-muted text-foreground dark:bg-muted/50 dark:text-muted-foreground rounded-tl-sm'
                         }`}>
                           {msg.text}
                         </div>
@@ -466,10 +440,10 @@ const VoiceInterviewResults = () => {
               return (
                 <>
                   <div className={`grid ${bodyLanguageScore !== null ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-4`}>
-                    <Card className="bg-card/30 backdrop-blur-xl border-border/50">
+                    <Card className="bg-card dark:bg-card/30 backdrop-blur-xl border-border dark:border-border/50 shadow-sm">
                       <CardContent className="p-5">
                         <div className="flex items-center gap-2 mb-3 text-muted-foreground">
-                          <Mic className="w-4 h-4 text-sky-400" />
+                          <Mic className="w-4 h-4 text-sky-700 dark:text-sky-400" />
                           <span className="text-xs font-semibold uppercase tracking-wider">Communication</span>
                         </div>
                         <div className="flex items-end gap-2 mb-2">
@@ -478,14 +452,14 @@ const VoiceInterviewResults = () => {
                           </span>
                           <span className="text-xs text-muted-foreground mb-1">/100</span>
                         </div>
-                        <Progress value={session.delivery_score || 0} className="h-1.5" />
+                        <Progress value={session.delivery_score || 0} className="h-2 bg-muted" />
                       </CardContent>
                     </Card>
 
-                    <Card className="bg-card/30 backdrop-blur-xl border-border/50">
+                    <Card className="bg-card dark:bg-card/30 backdrop-blur-xl border-border dark:border-border/50 shadow-sm">
                       <CardContent className="p-5">
                         <div className="flex items-center gap-2 mb-3 text-muted-foreground">
-                          <TrendingUp className="w-4 h-4 text-blue-400" />
+                          <TrendingUp className="w-4 h-4 text-blue-700 dark:text-blue-400" />
                           <span className="text-xs font-semibold uppercase tracking-wider">Content Quality</span>
                         </div>
                         <div className="flex items-end gap-2 mb-2">
@@ -494,15 +468,15 @@ const VoiceInterviewResults = () => {
                           </span>
                           <span className="text-xs text-muted-foreground mb-1">/100</span>
                         </div>
-                        <Progress value={session.confidence_score || 0} className="h-1.5" />
+                        <Progress value={session.confidence_score || 0} className="h-2 bg-muted" />
                       </CardContent>
                     </Card>
 
                     {bodyLanguageScore !== null && (
-                      <Card className="bg-card/30 backdrop-blur-xl border-border/50">
+                      <Card className="bg-card dark:bg-card/30 backdrop-blur-xl border-border dark:border-border/50 shadow-sm">
                         <CardContent className="p-5">
                           <div className="flex items-center gap-2 mb-3 text-muted-foreground">
-                            <Video className="w-4 h-4 text-emerald-400" />
+                            <Video className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                             <span className="text-xs font-semibold uppercase tracking-wider">Body Language</span>
                           </div>
                           <div className="flex items-end gap-2 mb-2">
@@ -511,7 +485,7 @@ const VoiceInterviewResults = () => {
                             </span>
                             <span className="text-xs text-muted-foreground mb-1">/100</span>
                           </div>
-                          <Progress value={bodyLanguageScore} className="h-1.5" />
+                          <Progress value={bodyLanguageScore} className="h-2 bg-muted" />
                         </CardContent>
                       </Card>
                     )}
@@ -524,8 +498,8 @@ const VoiceInterviewResults = () => {
                       {typeof session?.analysis_result?.antiCheatViolations === 'number' && (
                         <div className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${
                           session.analysis_result.antiCheatViolations === 0
-                            ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-400'
-                            : 'bg-rose-500/10 border-rose-500/25 text-rose-400'
+                            ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-400'
+                            : 'bg-rose-500/10 border-rose-500/25 text-rose-700 dark:text-rose-400'
                         }`}>
                           <span className="font-semibold flex items-center gap-2">
                             <Shield className="w-4 h-4" />
@@ -543,10 +517,10 @@ const VoiceInterviewResults = () => {
 
                   {/* Fallback Legacy Body Language & Video Presence Analysis */}
                   {!hasVisionData && videoDetails && (
-                    <Card className="bg-emerald-500/5 border-emerald-500/20">
+                    <Card className="bg-card dark:bg-emerald-500/5 border-emerald-600/40 dark:border-emerald-500/20">
                       <CardHeader className="pb-3">
-                        <CardTitle className="text-base flex items-center gap-2 text-emerald-400">
-                          <Video className="w-5 h-5 text-emerald-400" />
+                        <CardTitle className="text-base flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+                          <Video className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
                           Body Language & Video Presence Analysis
                         </CardTitle>
                       </CardHeader>
@@ -555,7 +529,7 @@ const VoiceInterviewResults = () => {
                           {videoDetails.eye_contact && (
                             <div className="p-3 bg-background/50 rounded-xl border border-border/40 space-y-1">
                               <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-                                <Eye className="w-3.5 h-3.5 text-emerald-400" /> Eye Contact
+                                <Eye className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" /> Eye Contact
                               </div>
                               <p className="text-xs text-foreground leading-relaxed">{videoDetails.eye_contact}</p>
                             </div>
@@ -563,7 +537,7 @@ const VoiceInterviewResults = () => {
                           {videoDetails.posture && (
                             <div className="p-3 bg-background/50 rounded-xl border border-border/40 space-y-1">
                               <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-                                <User className="w-3.5 h-3.5 text-sky-400" /> Posture & Presence
+                                <User className="w-3.5 h-3.5 text-sky-700 dark:text-sky-400" /> Posture & Presence
                               </div>
                               <p className="text-xs text-foreground leading-relaxed">{videoDetails.posture}</p>
                             </div>
@@ -571,7 +545,7 @@ const VoiceInterviewResults = () => {
                           {videoDetails.facial_expressions && (
                             <div className="p-3 bg-background/50 rounded-xl border border-border/40 space-y-1">
                               <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-                                <Smile className="w-3.5 h-3.5 text-amber-400" /> Facial Expressions
+                                <Smile className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" /> Facial Expressions
                               </div>
                               <p className="text-xs text-foreground leading-relaxed">{videoDetails.facial_expressions}</p>
                             </div>
@@ -579,7 +553,7 @@ const VoiceInterviewResults = () => {
                           {videoDetails.voice_volume && (
                             <div className="p-3 bg-background/50 rounded-xl border border-border/40 space-y-1">
                               <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-                                <Volume2 className="w-3.5 h-3.5 text-sky-400" /> Voice Volume & Pacing
+                                <Volume2 className="w-3.5 h-3.5 text-sky-700 dark:text-sky-400" /> Voice Volume & Pacing
                               </div>
                               <p className="text-xs text-foreground leading-relaxed">{videoDetails.voice_volume}</p>
                             </div>
@@ -587,7 +561,7 @@ const VoiceInterviewResults = () => {
                           {videoDetails.attire && (
                             <div className="p-3 bg-background/50 rounded-xl border border-border/40 space-y-1">
                               <div className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-                                <Shirt className="w-3.5 h-3.5 text-rose-400" /> Attire & Dressing
+                                <Shirt className="w-3.5 h-3.5 text-rose-700 dark:text-rose-400" /> Attire & Dressing
                               </div>
                               <p className="text-xs text-foreground leading-relaxed">{videoDetails.attire}</p>
                             </div>
@@ -597,8 +571,8 @@ const VoiceInterviewResults = () => {
                         {/* Detailed Body Language Strengths & Improvements Breakdown */}
                         <div className="grid sm:grid-cols-2 gap-4 pt-1 border-t border-emerald-500/10">
                           <div className="p-3.5 bg-green-500/5 rounded-xl border border-green-500/20 space-y-2">
-                            <div className="text-xs font-bold text-green-400 uppercase tracking-wider flex items-center gap-1.5">
-                              <CheckCircle2 className="w-4 h-4 text-green-400" />
+                            <div className="text-xs font-bold text-green-700 dark:text-green-400 uppercase tracking-wider flex items-center gap-1.5">
+                              <CheckCircle2 className="w-4 h-4 text-green-700 dark:text-green-400" />
                               Body Language Strengths (What Went Well)
                             </div>
                             {videoDetails?.body_language_strengths && Array.isArray(videoDetails.body_language_strengths) && videoDetails.body_language_strengths.length > 0 ? (
@@ -625,8 +599,8 @@ const VoiceInterviewResults = () => {
                           </div>
 
                           <div className="p-3.5 bg-red-500/5 rounded-xl border border-red-500/20 space-y-2">
-                            <div className="text-xs font-bold text-red-400 uppercase tracking-wider flex items-center gap-1.5">
-                              <AlertCircle className="w-4 h-4 text-red-400" />
+                            <div className="text-xs font-bold text-red-700 dark:text-red-400 uppercase tracking-wider flex items-center gap-1.5">
+                              <AlertCircle className="w-4 h-4 text-red-700 dark:text-red-400" />
                               Body Language Improvements (What to Improve)
                             </div>
                             {videoDetails?.body_language_improvements && Array.isArray(videoDetails.body_language_improvements) && videoDetails.body_language_improvements.length > 0 ? (
@@ -661,15 +635,15 @@ const VoiceInterviewResults = () => {
 
             {/* Model Answer / Suggestions Section */}
             {session.feedback_summary && (
-              <Card className="bg-blue-500/5 border-blue-500/20">
+              <Card className="bg-card dark:bg-blue-500/5 border-blue-600/40 dark:border-blue-500/20">
                 <CardHeader>
                   <CardTitle className="text-lg flex items-center gap-2">
-                    <Award className="w-5 h-5 text-blue-500" />
+                    <Award className="w-5 h-5 text-blue-700 dark:text-blue-500" />
                     Key Feedback
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                   <div className="prose prose-sm max-w-none dark:prose-invert text-muted-foreground leading-relaxed">
+                   <div className="prose prose-sm max-w-none dark:prose-invert text-foreground/80 dark:text-muted-foreground leading-relaxed">
                     <div className="whitespace-pre-line">
                       {typeof session.feedback_summary === 'string'
                         ? session.feedback_summary
@@ -683,9 +657,9 @@ const VoiceInterviewResults = () => {
             {/* What's Good / What's Wrong Grid */}
             <div className="grid md:grid-cols-2 gap-6">
               {/* What's Good */}
-              <Card className="bg-green-500/5 border-green-500/20">
+              <Card className="bg-card dark:bg-green-500/5 border-green-600/40 dark:border-green-500/20">
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-base flex items-center gap-2 text-green-600 dark:text-green-400">
+                  <CardTitle className="text-base flex items-center gap-2 text-green-800 dark:text-green-600 dark:text-green-400">
                     <CheckCircle2 className="w-5 h-5" />
                     Strengths
                   </CardTitle>
@@ -716,9 +690,9 @@ const VoiceInterviewResults = () => {
               </Card>
 
               {/* What's Wrong */}
-              <Card className="bg-red-500/5 border-red-500/20">
+              <Card className="bg-card dark:bg-red-500/5 border-red-600/40 dark:border-red-500/20">
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-base flex items-center gap-2 text-red-600 dark:text-red-400">
+                  <CardTitle className="text-base flex items-center gap-2 text-red-800 dark:text-red-600 dark:text-red-400">
                     <AlertCircle className="w-5 h-5" />
                     Areas for Improvement
                   </CardTitle>

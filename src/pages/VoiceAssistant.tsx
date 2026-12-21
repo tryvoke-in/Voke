@@ -1125,12 +1125,17 @@ CRITICAL INTERVIEW GUIDELINES:
       setIsSaving(false);
       stopCamera();
       setCompletedSessionId(sessionId);
+      // The compulsory feedback form is only for college drive interviews.
       if (isOpenSequentialProDrive) {
         toast.success("Interview completed! Please fill out the compulsory feedback form to finalize your submission.");
-      } else {
+        setShowMandatoryFeedback(true);
+      } else if (collegeDrive || driveId) {
         toast.success("Interview completed! Please submit feedback to view your official evaluation scorecard.");
+        setShowMandatoryFeedback(true);
+      } else {
+        toast.success("Interview completed!");
+        navigate(sessionId ? `/voice-interview/results/${sessionId}` : '/dashboard');
       }
-      setShowMandatoryFeedback(true);
     }
   };
 
@@ -1239,7 +1244,7 @@ CRITICAL INTERVIEW GUIDELINES:
                   variant="ghost"
                   size="sm"
                   onClick={() => window.location.reload()}
-                  className="rounded-xl text-xs font-semibold text-muted-foreground hover:text-foreground transition-all flex items-center gap-1.5 h-8.5 px-3"
+                  className="rounded-xl text-xs font-semibold text-muted-foreground hover:text-foreground transition-all flex items-center gap-1.5 h-10 px-3"
                   title="Cancel Session & Start Over"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -1247,18 +1252,17 @@ CRITICAL INTERVIEW GUIDELINES:
                 </Button>
               )}
               <Button
-                variant="outline"
+                data-testid="end-interview-btn"
                 size="sm"
                 onClick={handleEndInterview}
                 disabled={isSaving}
-                className={`rounded-xl text-xs font-semibold shadow-xs transition-all flex items-center gap-1.5 h-8.5 px-3.5 ${
-                  isAllQuestionsDone
-                    ? "bg-red-600 hover:bg-red-700 text-white border-red-500 ring-2 ring-red-400 animate-pulse"
-                    : "bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border-red-500/30"
+                title="Finish and submit your interview"
+                className={`h-10 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs gap-1.5 shadow-lg shadow-red-600/25 transition-all cursor-pointer ${
+                  isAllQuestionsDone ? "ring-2 ring-red-400 animate-pulse" : ""
                 }`}
               >
                 <LogOut className="w-3.5 h-3.5" />
-                <span>End Interview</span>
+                <span>{isSaving ? "Submitting..." : "End Interview"}</span>
               </Button>
             </>
           )}
@@ -1521,7 +1525,7 @@ CRITICAL INTERVIEW GUIDELINES:
 
                 </div>
 
-                {/* Floating Interactive Bottom Dock (sticky so controls + End Interview stay visible without scrolling) */}
+                {/* Floating Interactive Bottom Dock (sticky so controls stay visible without scrolling) */}
                 <div className={isConnected ? "sticky bottom-3 z-30 flex flex-col items-center gap-2 my-1" : "flex items-center justify-center my-1 z-20"}>
                   {!isConnected ? (
                     <Button
@@ -1537,7 +1541,7 @@ CRITICAL INTERVIEW GUIDELINES:
                     <>
                       {isAllQuestionsDone && (
                         <div className="px-4 py-1.5 rounded-full bg-emerald-500/15 dark:bg-emerald-500/20 border border-emerald-500/40 backdrop-blur-xl text-emerald-700 dark:text-emerald-300 text-xs font-bold shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2">
-                          <span>All questions completed! Click the red End Interview button below to submit.</span>
+                          <span>All questions completed! Click the red End Interview button at the top to submit.</span>
                         </div>
                       )}
                       <div className="p-2 px-3 sm:px-4 rounded-2xl bg-card/95 dark:bg-card/85 backdrop-blur-2xl border border-border/80 shadow-2xl flex items-center gap-2 sm:gap-3 flex-wrap justify-center">
@@ -1600,23 +1604,6 @@ CRITICAL INTERVIEW GUIDELINES:
                             <span>Code Editor</span>
                           </Button>
                         )}
-
-                        <div className="h-5 w-[1px] bg-border/80 hidden sm:block" />
-
-                        {/* 4. Always-Visible Red End Interview Button (No scrolling needed) */}
-                        <Button
-                          data-testid="dock-end-interview-btn"
-                          onClick={handleEndInterview}
-                          disabled={isSaving}
-                          size="sm"
-                          className={`h-10 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs gap-1.5 shadow-lg shadow-red-600/25 transition-all cursor-pointer ${
-                            isAllQuestionsDone ? "ring-2 ring-red-400 animate-pulse scale-105" : ""
-                          }`}
-                          title="Finish and submit your interview"
-                        >
-                          <LogOut className="w-3.5 h-3.5" />
-                          <span>{isSaving ? "Submitting..." : "End Interview"}</span>
-                        </Button>
 
                       </div>
                     </>

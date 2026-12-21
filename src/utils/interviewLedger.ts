@@ -29,15 +29,24 @@ export function isSameQuestion(a: string, b: string): boolean {
     return shorter.length >= 20 && longer.includes(shorter);
 }
 
-// Speak long college-uploaded questions in a short spoken form; the full text stays on screen.
-export function shortenForSpeech(text: string): string {
-    const words = (text || '').split(/\s+/).filter(Boolean);
-    if (words.length <= 35) return text;
-    const firstQuestion = (text || '').match(/^[^.?!]*\?/);
-    if (firstQuestion && firstQuestion[0].split(/\s+/).length >= 6) {
-        return firstQuestion[0].trim();
+// Split speech into sentence-sized pieces without dropping any words. Some browsers
+// (notably Chrome's network voices) stop partway through a single long utterance.
+export function splitForSpeech(text: string, maxLength = 160): string[] {
+  const sentences = (text || '').replace(/\s+/g, ' ').trim().match(/.+?(?:[.?!]+(?=\s|$)|$)/g) || [];
+  const chunks: string[] = [];
+  for (const sentence of sentences) {
+    let part = '';
+    for (const word of sentence.trim().split(' ')) {
+      if (part && part.length + word.length + 1 > maxLength) {
+        chunks.push(part);
+        part = word;
+      } else {
+        part = part ? `${part} ${word}` : word;
+      }
     }
-    return words.slice(0, 32).join(' ') + '?';
+    if (part) chunks.push(part);
+  }
+  return chunks;
 }
 
 export function makeInterviewSignature(fixedQuestions: string[] | null, systemPrompt: string): string {

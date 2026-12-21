@@ -14,7 +14,6 @@ import {
 } from "lucide-react";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { ProgressPanel } from "@/components/dashboard/ProgressPanel";
-import { RecentMocks } from "@/components/dashboard/RecentMocks";
 import { fromInterviewRow } from "@/lib/interviewProgress";
 import { DSAPreparationBanner } from "@/components/dashboard/DSAPreparationBanner";
 import { RoadToOffer } from "@/components/dashboard/RoadToOffer";
@@ -1019,8 +1018,6 @@ const Dashboard = () => {
               <div className="lg:col-span-4 space-y-8">
                 {/* Progress Panel Widget */}
                 <ProgressPanel allSessions={allSessions} />
-
-                <RecentMocks sessions={allSessions.filter((s: any) => s.type !== 'Coding Practice' && s.status === 'completed')} />
 
                 {/* Daily Practice Card (Lives directly beneath ProgressPanel, moves down smoothly when View Details expands without creating empty gaps below feature cards!) */}
                 <motion.div

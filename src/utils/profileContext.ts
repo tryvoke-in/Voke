@@ -213,73 +213,91 @@ export async function loadUserProfileContext(): Promise<ProfileContext> {
             console.log('[ProfileContext] No GitHub repos or profile projects available.');
         }
 
-        // Fetch LeetCode data
-        if (userProfile.leetcode_id) {
-            try {
-                console.log('[ProfileContext] Fetching LeetCode data...');
-                const { data, error } = await supabase.functions.invoke('fetch-leetcode-data', {
-                    body: { username: userProfile.leetcode_id }
-                });
+        // These three lookups are independent, so run them together. Each returns its own
+        // section so the order in the final context stays the same.
+        const loadLeetcode = async () => {
+            let section = '';
+            // Fetch LeetCode data
+            if (userProfile.leetcode_id) {
+                try {
+                    console.log('[ProfileContext] Fetching LeetCode data...');
+                    const { data, error } = await supabase.functions.invoke('fetch-leetcode-data', {
+                        body: { username: userProfile.leetcode_id }
+                    });
 
-                if (!error && data && !data.error) {
-                    const solved = data.submitStats?.find((s: any) => s.difficulty === "All")?.count || 0;
-                    const rating = Math.round(data.contestRanking?.rating || 0);
-                    context += `\nLEETCODE PROFILE:\n- Username: ${userProfile.leetcode_id}\n- Problems Solved: ${solved}\n- Contest Rating: ${rating}\n`;
-                    console.log('[ProfileContext] ✓ LeetCode data loaded');
+                    if (!error && data && !data.error) {
+                        const solved = data.submitStats?.find((s: any) => s.difficulty === "All")?.count || 0;
+                        const rating = Math.round(data.contestRanking?.rating || 0);
+                        section += `\nLEETCODE PROFILE:\n- Username: ${userProfile.leetcode_id}\n- Problems Solved: ${solved}\n- Contest Rating: ${rating}\n`;
+                        console.log('[ProfileContext] ✓ LeetCode data loaded');
+                    }
+                } catch (e) {
+                    console.error('[ProfileContext] LeetCode fetch error:', e);
                 }
-            } catch (e) {
-                console.error('[ProfileContext] LeetCode fetch error:', e);
             }
-        }
+            return section;
+        };
 
-        // Fetch Codeforces data
-        if (userProfile.codeforces_id) {
-            try {
-                console.log('[ProfileContext] Fetching Codeforces data...');
-                const { data, error } = await supabase.functions.invoke('fetch-codeforces-data', {
-                    body: { handle: userProfile.codeforces_id }
-                });
+        const loadCodeforces = async () => {
+            let section = '';
+            // Fetch Codeforces data
+            if (userProfile.codeforces_id) {
+                try {
+                    console.log('[ProfileContext] Fetching Codeforces data...');
+                    const { data, error } = await supabase.functions.invoke('fetch-codeforces-data', {
+                        body: { handle: userProfile.codeforces_id }
+                    });
 
-                if (!error && data && !data.error) {
-                    context += `\nCODEFORCES PROFILE:\n- Handle: ${userProfile.codeforces_id}\n- Rating: ${data.rating}\n- Rank: ${data.rank}\n- Max Rating: ${data.maxRating}\n`;
-                    console.log('[ProfileContext] ✓ Codeforces data loaded');
+                    if (!error && data && !data.error) {
+                        section += `\nCODEFORCES PROFILE:\n- Handle: ${userProfile.codeforces_id}\n- Rating: ${data.rating}\n- Rank: ${data.rank}\n- Max Rating: ${data.maxRating}\n`;
+                        console.log('[ProfileContext] ✓ Codeforces data loaded');
+                    }
+                } catch (e) {
+                    console.error('[ProfileContext] Codeforces fetch error:', e);
                 }
-            } catch (e) {
-                console.error('[ProfileContext] Codeforces fetch error:', e);
             }
-        }
+            return section;
+        };
 
-        // Parse resume PDF
-        if (userProfile.resume_url) {
-            try {
-                console.log('[ProfileContext] Fetching resume...');
-                const resumeResponse = await fetch(userProfile.resume_url);
-                const resumeBlob = await resumeResponse.blob();
-                const pdfjsLib = await import('pdfjs-dist');
-                pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-                    'pdfjs-dist/build/pdf.worker.min.mjs',
-                    import.meta.url
-                ).toString();
+        const loadResume = async () => {
+            let section = '';
+            // Parse resume PDF
+            if (userProfile.resume_url) {
+                try {
+                    console.log('[ProfileContext] Fetching resume...');
+                    const resumeResponse = await fetch(userProfile.resume_url, { signal: AbortSignal.timeout(6000) });
+                    if (!resumeResponse.ok) throw new Error(`Resume download failed: ${resumeResponse.status}`);
+                    const resumeBlob = await resumeResponse.blob();
+                    const pdfjsLib = await import('pdfjs-dist');
+                    pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+                        'pdfjs-dist/build/pdf.worker.min.mjs',
+                        import.meta.url
+                    ).toString();
 
-                const arrayBuffer = await resumeBlob.arrayBuffer();
-                const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-                let resumeText = '';
-                for (let i = 1; i <= Math.min(pdf.numPages, 3); i++) {
-                    const page = await pdf.getPage(i);
-                    const textContent = await page.getTextContent();
-                    const pageText = textContent.items.map((item: any) => item.str).join(' ');
-                    resumeText += pageText + '\n';
+                    const arrayBuffer = await resumeBlob.arrayBuffer();
+                    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                    let resumeText = '';
+                    for (let i = 1; i <= Math.min(pdf.numPages, 3); i++) {
+                        const page = await pdf.getPage(i);
+                        const textContent = await page.getTextContent();
+                        const pageText = textContent.items.map((item: any) => item.str).join(' ');
+                        resumeText += pageText + '\n';
+                    }
+
+                    resumeText = resumeText.replace(/\s+/g, ' ').trim().substring(0, 2000);
+                    section += `\nRESUME CONTENT:\n${resumeText}\n`;
+                    hasResume = true;
+                    console.log('[ProfileContext] ✓ Resume parsed, length:', resumeText.length);
+                } catch (e) {
+                    console.error('[ProfileContext] Resume parse error:', e);
+                    section += `Resume URL: ${userProfile.resume_url}\n`;
                 }
-
-                resumeText = resumeText.replace(/\s+/g, ' ').trim().substring(0, 2000);
-                context += `\nRESUME CONTENT:\n${resumeText}\n`;
-                hasResume = true;
-                console.log('[ProfileContext] ✓ Resume parsed, length:', resumeText.length);
-            } catch (e) {
-                console.error('[ProfileContext] Resume parse error:', e);
-                context += `Resume URL: ${userProfile.resume_url}\n`;
             }
-        }
+            return section;
+        };
+
+        const sections = await Promise.all([loadLeetcode(), loadCodeforces(), loadResume()]);
+        context += sections.join('');
 
         if (userProfile.linkedin_url) {
             context += `LinkedIn Profile: ${userProfile.linkedin_url}\n`;
