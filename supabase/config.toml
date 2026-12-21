@@ -1,4 +1,4 @@
-project_id = "qjzcyvoavqzcifjqeont"
+project_id = "qjytxvnszdfzvrlzcbzy"
 [functions.track-analytics]
 enabled = true
 verify_jwt = false
