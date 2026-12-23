@@ -13,11 +13,9 @@ import {
     nextUnaskedIndex,
     splitForSpeech,
 } from '@/utils/interviewLedger';
+import { endOfTurnDelay, hasContinued, NUDGE_AFTER_MS, pickVoice, sameWords, TURN_END_BY_VOLUME_MS } from '@/utils/turnTaking';
 
-// Unified auto-submit end-of-turn rules (auto speech submit stays the default; these
-// values are shared by BOTH listening paths so they can never diverge again).
-// Whatever the student says is always submitted — no filler/fragment filtering.
-const AUTO_SILENCE_MS = 6000; // 6s of silence after speech -> auto-submit the answer
+const NUDGE_TEXT = "Take your time. You can start with whatever comes to mind first.";
 
 function ivStateKey(): string {
     try {
@@ -40,6 +38,8 @@ interface UseGroqVoiceReturn {
     disconnect: () => void;
     isUserSpeaking: boolean;
     isAiSpeaking: boolean;
+    /** The answer was sent and the interviewer is preparing a reply. */
+    isThinking: boolean;
     volume: number;
     logs: MessageLog[];
     errorDetails: string | null;
@@ -69,6 +69,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
     const [errorDetails, setErrorDetails] = useState<string | null>(null);
     const [isUserSpeaking, setIsUserSpeaking] = useState(false);
     const [isAiSpeaking, setIsAiSpeaking] = useState(false);
+    const [isThinking, setIsThinking] = useState(false);
     const [volume, setVolume] = useState(0);
     const [logs, setLogs] = useState<MessageLog[]>([]);
     const [apiLabel, setApiLabel] = useState<string>('(primary 3.1)');
@@ -100,6 +101,16 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
     // auto-silence expiry — a browser cycle ending early must never submit.
     const answerBufferRef = useRef<string>('');
     const forceSubmitRef = useRef<boolean>(false);
+    // Turn-taking: the running transcript of the current answer, the answer that was sent but
+    // not yet replied to, and a counter that makes replies to outdated answers get dropped.
+    const currentAnswerRef = useRef<string>('');
+    const pendingAnswerRef = useRef<{ text: string; logId: string } | null>(null);
+    const turnIdRef = useRef<number>(0);
+    const endOfTurnTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const nudgeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const nudgedRef = useRef<boolean>(false);
+    const discardRecordingRef = useRef<boolean>(false);
+    const abortCountRef = useRef<number>(0);
     // Root fix for "same question repeated again and again":
     // ledger of asked questions + persisted interview progress across reconnects.
     const askedQuestionsRef = useRef<string[]>([]);
@@ -224,6 +235,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
             console.log('[useGroqVoice] isSilentMode is TRUE. Candidate is coding — AI will not generate or speak responses.');
             return;
         }
+        const turn = ++turnIdRef.current;
 
         let aiText = "";
 
@@ -265,6 +277,8 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                 console.error('[useGroqVoice] Brain error:', err);
                 aiText = "I'm having trouble thinking right now. Let's move on.";
             }
+            // The candidate carried on talking, so this reply answers only half of what they said.
+            if (turn !== turnIdRef.current || statusRef.current !== LiveStatus.CONNECTED) return;
         }
 
         // ================= LOOP GUARD: never speak a question already asked =================
@@ -286,6 +300,8 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
             return;
         }
 
+        pendingAnswerRef.current = null;
+        currentAnswerRef.current = '';
         const aiMsg: MessageLog = {
             id: Date.now().toString() + '-ai',
             role: 'assistant',
@@ -325,6 +341,10 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         }
 
         speechText = speechText.trim();
+        // Repeating a question must not lose an answer the candidate has already begun.
+        const unsentAnswer = currentAnswerRef.current;
+        stopListening();
+        answerBufferRef.current = unsentAnswer;
         if (!speechText || statusRef.current === LiveStatus.DISCONNECTED) {
             try {
                 window.speechSynthesis.cancel();
@@ -346,6 +366,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                 window.speechSynthesis.cancel();
                 await new Promise(r => setTimeout(r, 60));
 
+                isAiSpeakingRef.current = true;
                 setIsAiSpeaking(true);
                 setVolume(0.8);
 
@@ -368,10 +389,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                     voices = window.speechSynthesis.getVoices();
                 }
 
-                const preferredVoice = voices.find(v =>
-                    (v.lang.includes('en') || v.lang.includes('EN')) &&
-                    (v.name.includes('Google') || v.name.includes('Natural') || v.name.includes('Neural') || v.name.includes('Samantha') || v.name.includes('Daniel') || v.name.includes('Alex'))
-                ) || voices.find(v => v.lang.startsWith('en')) || (voices.length > 0 ? voices[0] : undefined);
+                const preferredVoice = pickVoice(voices);
 
                 utterances.forEach((utterance) => {
                     if (preferredVoice) {
@@ -397,6 +415,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                 };
 
                 lastUtterance.onend = () => {
+                    if (activeUtteranceRef.current !== lastUtterance) return;
                     console.log('DEBUG: AI speech finished.');
                     if (resumeTimerRef.current) {
                         clearInterval(resumeTimerRef.current);
@@ -404,6 +423,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                     }
                     activeUtteranceRef.current = null;
                     (window as any).__vokeUtterance = null;
+                    isAiSpeakingRef.current = false;
                     setIsAiSpeaking(false);
                     setVolume(0);
 
@@ -413,7 +433,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                             if (!isSilentModeRef.current && statusRef.current === LiveStatus.CONNECTED && !isAiSpeakingRef.current) {
                                 startListeningRef.current?.();
                             }
-                        }, 400);
+                        }, 120);
                     }
                 };
 
@@ -422,6 +442,8 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                     // Cancelling a queue raises one error per utterance; handle it once.
                     if (failed) return;
                     failed = true;
+                    // Replaced by newer speech, which manages the microphone itself.
+                    if (activeUtteranceRef.current !== lastUtterance) return;
                     console.warn('DEBUG: Speech synthesis event note:', e);
                     if (resumeTimerRef.current) {
                         clearInterval(resumeTimerRef.current);
@@ -429,6 +451,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                     }
                     activeUtteranceRef.current = null;
                     (window as any).__vokeUtterance = null;
+                    isAiSpeakingRef.current = false;
                     setIsAiSpeaking(false);
                     setVolume(0);
 
@@ -437,7 +460,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                             if (!isSilentModeRef.current && statusRef.current === LiveStatus.CONNECTED && !isAiSpeakingRef.current) {
                                 startListeningRef.current?.();
                             }
-                        }, 400);
+                        }, 120);
                     }
                 };
 
@@ -448,6 +471,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
             }
         } catch (error) {
             console.error('DEBUG: Speech synthesis error:', error);
+            isAiSpeakingRef.current = false;
             setIsAiSpeaking(false);
             setVolume(0);
         }
@@ -652,12 +676,13 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         }
         lastSubmittedUserTurnRef.current = { text: trimmedMsg.toLowerCase(), ts: now };
 
+        nudgedRef.current = false;
         // A full answer was accepted: reset the cross-cycle transcript buffer.
         answerBufferRef.current = '';
         forceSubmitRef.current = false;
+        clearTurnTimers();
 
         const text = trimmedMsg;
-        console.log('DEBUG: User said:', text);
 
         // If candidate is actively coding (isSilentMode is true), do NOT call AI or log
         if (isSilentModeRef.current) {
@@ -675,10 +700,11 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         conversationHistoryRef.current.push({ role: 'user', content: text });
         saveInterviewState();
 
+        pendingAnswerRef.current = { text, logId: userMsg.id };
+        const turn = turnIdRef.current + 1; // the number sendToGroq gives this reply
         isGeneratingResponseRef.current = true;
+        setIsThinking(true);
         try {
-            console.log('DEBUG: Sending to Groq...');
-
             const systemPromptContent = contextRef.current || "";
             
             const messages = [
@@ -686,7 +712,6 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                 ...conversationHistoryRef.current
             ];
 
-            console.log('DEBUG: Full messages being sent:', JSON.stringify(messages, null, 2));
             await sendToGroq(messages);
 
         } catch (error: any) {
@@ -694,12 +719,87 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
             const errorMessage = "I'm having trouble connecting to my brain right now.";
             speakResponse(errorMessage);
         } finally {
-            isGeneratingResponseRef.current = false;
+            // A newer answer may already be waiting for its own reply.
+            if (turnIdRef.current === turn) {
+                isGeneratingResponseRef.current = false;
+                setIsThinking(false);
+            }
         }
     };
 
+    const clearTurnTimers = () => {
+        if (endOfTurnTimerRef.current) clearTimeout(endOfTurnTimerRef.current);
+        if (nudgeTimerRef.current) clearTimeout(nudgeTimerRef.current);
+        endOfTurnTimerRef.current = null;
+        nudgeTimerRef.current = null;
+    };
+
+    /** Sends the current answer once the candidate has been quiet for long enough. */
+    const sendWhenFinished = () => {
+        if (endOfTurnTimerRef.current) clearTimeout(endOfTurnTimerRef.current);
+        if (manualSubmitModeRef.current) return;
+        endOfTurnTimerRef.current = setTimeout(() => {
+            if (manualSubmitModeRef.current || pendingAnswerRef.current || isAiSpeakingRef.current) return;
+            // Recognition stays on, so words spoken before the reply still count.
+            void handleUserMessage(currentAnswerRef.current);
+        }, endOfTurnDelay(currentAnswerRef.current));
+    };
+
+    /** Closes the microphone without sending anything that was heard. */
+    const stopListening = () => {
+        clearTurnTimers();
+        const recognition = recognitionRef.current;
+        recognitionRef.current = null;
+        if (recognition) {
+            recognition.onresult = recognition.onend = recognition.onerror = recognition.onspeechstart = recognition.onspeechend = null;
+            try { recognition.abort(); } catch { /* already stopped */ }
+        }
+        if (mediaRecorderRef.current?.state === 'recording') {
+            discardRecordingRef.current = true;
+            try { mediaRecorderRef.current.stop(); } catch { /* already stopped */ }
+        }
+        answerBufferRef.current = '';
+        currentAnswerRef.current = '';
+        isListeningRef.current = false;
+        setIsUserSpeaking(false);
+    };
+
+    /**
+     * The candidate resumed before the interviewer replied: take the unfinished answer back,
+     * so it is sent again as one complete answer and the outdated reply is dropped.
+     */
+    const reopenAnswer = () => {
+        const pending = pendingAnswerRef.current;
+        if (!pending) return;
+        pendingAnswerRef.current = null;
+        turnIdRef.current++;
+        isGeneratingResponseRef.current = false;
+        setIsThinking(false);
+        const history = conversationHistoryRef.current;
+        if (history[history.length - 1]?.role === 'user') history.pop();
+        setLogs(prev => prev.filter((log) => log.id !== pending.logId));
+        saveInterviewState();
+    };
+
+    /** Reassures a silent candidate once per question. */
+    const armNudge = () => {
+        // The browser restarts listening every few seconds; keep the timer already running.
+        if (nudgeTimerRef.current || currentAnswerRef.current || pendingAnswerRef.current) return;
+        if (nudgedRef.current || manualSubmitModeRef.current || isSilentModeRef.current) return;
+        nudgeTimerRef.current = setTimeout(() => {
+            nudgeTimerRef.current = null;
+            if (currentAnswerRef.current || isGeneratingResponseRef.current || manualSubmitModeRef.current || isSilentModeRef.current) return;
+            if (statusRef.current !== LiveStatus.CONNECTED || isAiSpeakingRef.current) return;
+            nudgedRef.current = true;
+            speakResponse(NUDGE_TEXT);
+        }, NUDGE_AFTER_MS);
+    };
+
     const sendHiddenContext = async (text: string) => {
-        console.log('DEBUG: Sending hidden context to Groq:', text);
+        // This reply replaces any that is still being prepared; the answer stays in the history.
+        pendingAnswerRef.current = null;
+        isGeneratingResponseRef.current = false;
+        setIsThinking(false);
         const contextMsg = { role: 'system' as const, content: `[HIDDEN CONTEXT]: ${text}` };
         conversationHistoryRef.current.push(contextMsg);
 
@@ -717,6 +817,10 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
     const recognitionRef = useRef<any>(null);
 
     const submitCurrentSpeech = useCallback(() => {
+        if (recognitionRef.current && currentAnswerRef.current && !pendingAnswerRef.current) {
+            void handleUserMessage(currentAnswerRef.current);
+            return;
+        }
         forceSubmitRef.current = true;
         if (recognitionRef.current) {
             try {
@@ -772,6 +876,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
             audioChunksRef.current = [];
             isListeningRef.current = true;
             manualSubmitRef.current = false;
+            discardRecordingRef.current = false;
 
             let speechStarted = false;
             let lastSpeechTime = Date.now();
@@ -808,12 +913,12 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                     if (!speechStarted) {
                         speechStarted = true;
                         setIsUserSpeaking(true);
+                        clearTurnTimers();
                     }
                     lastSpeechTime = Date.now();
                 } else if (speechStarted) {
                     const elapsedSilence = Date.now() - lastSpeechTime;
-                    // Unified auto-submit silence (12s): thinking pauses inside an answer must not cut it off.
-                    if (!manualSubmitModeRef.current && elapsedSilence > AUTO_SILENCE_MS) {
+                    if (!manualSubmitModeRef.current && elapsedSilence > TURN_END_BY_VOLUME_MS) {
                         if (mediaRecorder.state === 'recording') {
                             mediaRecorder.stop();
                         }
@@ -857,6 +962,10 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                     streamRef.current = null;
                 }
 
+                if (discardRecordingRef.current) {
+                    discardRecordingRef.current = false;
+                    return;
+                }
                 if (isSilentModeRef.current || statusRef.current !== LiveStatus.CONNECTED) return;
 
                 const totalSize = audioChunksRef.current.reduce((acc, chunk) => acc + chunk.size, 0);
@@ -866,7 +975,9 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
 
                 if ((hadAudibleVoice || (wasManual && totalSize > 1000)) && audioChunksRef.current.length > 0 && totalSize > 1200) {
                     const audioBlob = new Blob(audioChunksRef.current, { type: preferredMime || 'audio/webm' });
-                    const transcription = await transcribeAudio(audioBlob);
+                    setIsThinking(true);
+                    const transcription = await transcribeAudio(audioBlob).finally(() => setIsThinking(false));
+                    if (isAiSpeakingRef.current || isGeneratingResponseRef.current) return;
 
                     if (transcription && transcription.trim().length > 0) {
                         // Keep any partial transcript captured before the STT fallback switched.
@@ -926,29 +1037,17 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
             try {
                 const recognition = new SpeechRecognition();
                 recognitionRef.current = recognition;
-                recognition.lang = 'en-US';
+                // Voke's candidates are mostly in India; this recognises their accents and place names better.
+                recognition.lang = 'en-IN';
                 recognition.continuous = true;
                 recognition.interimResults = true;
                 recognition.maxAlternatives = 1;
 
-                let speechDetected = false;
                 let capturedTranscript = '';
                 let errorHandled = false;
-                let silenceTimer: NodeJS.Timeout | null = null;
                 const bufferBeforeSession = answerBufferRef.current;
-                let speechStartedAt: number | null = null;
-
-                const resetSilenceTimer = () => {
-                    if (silenceTimer) clearTimeout(silenceTimer);
-                    if (manualSubmitModeRef.current) return;
-                    silenceTimer = setTimeout(() => {
-                        if (recognitionRef.current && isListeningRef.current && !manualSubmitModeRef.current) {
-                            console.log(`[useGroqVoice] Silence detected (${AUTO_SILENCE_MS}ms). Auto-submitting answer.`);
-                            forceSubmitRef.current = true;
-                            try { recognitionRef.current.stop(); } catch (e) { }
-                        }
-                    }, AUTO_SILENCE_MS);
-                };
+                currentAnswerRef.current = bufferBeforeSession;
+                if (bufferBeforeSession && !pendingAnswerRef.current) sendWhenFinished();
 
                 recognition.onstart = () => {
                     console.log('[useGroqVoice] Native SpeechRecognition active (listening)...');
@@ -958,11 +1057,10 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
 
                 recognition.onspeechstart = () => {
                     console.log('[useGroqVoice] Candidate speech started!');
-                    speechDetected = true;
-                    if (speechStartedAt === null) speechStartedAt = Date.now();
                     setIsUserSpeaking(true);
                     setVolume(0.7);
-                    resetSilenceTimer();
+                    if (nudgeTimerRef.current) clearTimeout(nudgeTimerRef.current);
+                    nudgeTimerRef.current = null;
                 };
 
                 recognition.onresult = (event: any) => {
@@ -971,11 +1069,20 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                         fullTranscript += event.results[i][0].transcript;
                     }
                     if (fullTranscript && fullTranscript.trim().length > 0) {
-                        if (speechStartedAt === null) speechStartedAt = Date.now();
-                        capturedTranscript = [bufferBeforeSession, fullTranscript.trim()].filter(Boolean).join(' ').trim();
+                        const heard = [bufferBeforeSession, fullTranscript.trim()].filter(Boolean).join(' ').trim();
+                        const newWords = !sameWords(heard, capturedTranscript);
+                        capturedTranscript = heard;
+                        currentAnswerRef.current = heard;
+                        abortCountRef.current = 0;
+                        // The browser repeats finished text; only new words mean they are still talking.
+                        if (!newWords) return;
+                        if (pendingAnswerRef.current) {
+                            if (!hasContinued(pendingAnswerRef.current.text, heard)) return;
+                            reopenAnswer();
+                        }
                         setIsUserSpeaking(true);
                         setVolume(0.8);
-                        resetSilenceTimer();
+                        sendWhenFinished();
                     }
                 };
 
@@ -986,7 +1093,6 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                 };
 
                 recognition.onend = async () => {
-                    if (silenceTimer) clearTimeout(silenceTimer);
                     console.log('[useGroqVoice] Native SpeechRecognition cycle complete. Captured:', capturedTranscript);
                     isListeningRef.current = false;
                     setIsUserSpeaking(false);
@@ -1012,12 +1118,19 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                         }
                     };
 
+                    if (pendingAnswerRef.current) {
+                        // Waiting for the reply: keep the words in case the candidate adds to them.
+                        answerBufferRef.current = bufferedText;
+                        resumeListening(100);
+                        return;
+                    }
+
                     if (!submitIntent) {
                         // Browser ended its own recognition cycle mid-answer: keep what was said,
                         // keep listening. Only a real silence/manual stop submits.
                         console.log('[useGroqVoice] Browser cycle ended, listening continues. Buffered:', bufferedText);
                         if (bufferedText) answerBufferRef.current = bufferedText;
-                        resumeListening(200);
+                        resumeListening(100);
                         return;
                     }
 
@@ -1033,7 +1146,6 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
 
                 recognition.onerror = (event: any) => {
                     console.warn('[useGroqVoice] SpeechRecognition note:', event.error);
-                    if (silenceTimer) clearTimeout(silenceTimer);
                     isListeningRef.current = false;
                     setIsUserSpeaking(false);
                     setVolume(0);
@@ -1047,7 +1159,8 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                         event.error === 'not-allowed' ||
                         event.error === 'service-not-allowed' ||
                         event.error === 'audio-capture' ||
-                        event.error === 'aborted'
+                        // Something else keeps taking the microphone away from the browser.
+                        (event.error === 'aborted' && ++abortCountRef.current >= 3)
                     ) {
                         errorHandled = true;
                         preferMediaRecorderRef.current = true;
@@ -1073,7 +1186,10 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
     };
 
     useEffect(() => {
-        startListeningRef.current = startListening;
+        startListeningRef.current = () => {
+            armNudge();
+            return startListening();
+        };
     });
 
     // Cleanup on unmount to prevent orphaned Vite HMR listeners
@@ -1081,7 +1197,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         return () => {
             console.log('[useGroqVoice] Unmount cleanup triggered.');
             statusRef.current = LiveStatus.DISCONNECTED;
-            isListeningRef.current = false;
+            stopListening();
             if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
                 try { mediaRecorderRef.current.stop(); } catch (e) { }
             }
@@ -1135,6 +1251,9 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
 
         contextRef.current = systemPromptText;
         conversationHistoryRef.current = [];
+        pendingAnswerRef.current = null;
+        isGeneratingResponseRef.current = false;
+        nudgedRef.current = false;
 
         // Root fix: resume a broken/reconnected interview instead of restarting from question 1.
         interviewSigRef.current = makeInterviewSignature(fixedQuestionsRef.current, systemPromptText);
@@ -1156,6 +1275,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
             const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
             stream.getTracks().forEach(track => track.stop());
 
+            statusRef.current = LiveStatus.CONNECTED;
             setStatus(LiveStatus.CONNECTED);
 
             // Custom initial greeting
@@ -1189,18 +1309,11 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
             window.speechSynthesis.cancel();
         } catch (e) { }
         
-        if (recognitionRef.current) {
-            try {
-                recognitionRef.current.stop();
-            } catch (e) { }
-            recognitionRef.current = null;
-        }
-
-        if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
-            try {
-                mediaRecorderRef.current.stop();
-            } catch (e) { }
-        }
+        turnIdRef.current++;
+        pendingAnswerRef.current = null;
+        isGeneratingResponseRef.current = false;
+        setIsThinking(false);
+        stopListening();
         mediaRecorderRef.current = null;
 
         if (streamRef.current) {
@@ -1232,6 +1345,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         disconnect,
         isUserSpeaking,
         isAiSpeaking,
+        isThinking,
         volume,
         logs,
         errorDetails,
@@ -1239,15 +1353,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         sendMessage: async (message: string) => {
             const trimmed = (message || '').trim();
             if (!trimmed || statusRef.current !== LiveStatus.CONNECTED) return;
-            if (recognitionRef.current) {
-                try { recognitionRef.current.abort(); } catch { }
-                recognitionRef.current = null;
-            }
-            if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
-                try { mediaRecorderRef.current.stop(); } catch { }
-            }
-            isListeningRef.current = false;
-            setIsUserSpeaking(false);
+            stopListening();
             setVolume(0);
             await handleUserMessage(trimmed);
         },

@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { streamGeminiPipeline, callGeminiPipeline } from "../_shared/gemini-pipeline.ts";
-import { callGroqWithRotation } from "../_shared/groq-key-pool.ts";
+import { callGeminiPipeline, getGeminiApiKeys } from "../_shared/gemini-pipeline.ts";
+import { callGroqWithRotation, loadKeyPool } from "../_shared/groq-key-pool.ts";
 import { requireUser, rateLimit, tooManyRequests } from "../_shared/auth.ts";
 
 const corsHeaders = {
@@ -31,7 +31,10 @@ CRITICAL MANDATES:
 5. NEVER REPEAT A PREVIOUS QUESTION.`;
   }
 
-  const rawFiltered = (messages || []).filter((msg: any) => msg.role !== 'system');
+  // Hidden context (submitted code, test results) is sent as a system message but belongs to the conversation.
+  const rawFiltered = (messages || [])
+    .map((msg: any) => msg.role === 'system' && String(msg.content || '').startsWith('[HIDDEN CONTEXT]') ? { ...msg, role: 'user' } : msg)
+    .filter((msg: any) => msg.role !== 'system');
   const geminiContents: any[] = [];
 
   for (const msg of rawFiltered) {
@@ -108,6 +111,8 @@ You are a Principal Software Engineer conducting a FAANG-tier Live Technical Ass
 3. CODING PHASE: When the candidate is coding, be COMPLETELY SILENT. Do NOT speak, comment, or ask questions.
 4. POST-RUN PHASE (AFTER TESTS PASS): Ask: (a) Time Complexity Big-O, (b) Auxiliary Space Complexity, (c) Edge cases, (d) Optimizations.
 5. ABSOLUTE PROHIBITION: NEVER ask resume, background, or introductory questions. EVER. Keep responses concise.`;
+  } else if (typeof systemPrompt === 'string' && systemPrompt.includes('[SYSTEM NOTE: CODING PHASE.')) {
+    turnDirective = `You are an experienced engineer in the coding part of a live interview. Follow the CODING PHASE system note exactly. Keep spoken replies to 1-3 short sentences, except when you state the coding problem.`;
   } else {
     turnDirective = `CRITICAL THEORETICAL & CONCEPTUAL INTERVIEW MANDATE:
 You are conducting a thorough Technical Interview focused on THEORETICAL FOUNDATIONS, ARCHITECTURAL DESIGN, AND ENGINEERING CONCEPTS.
@@ -126,7 +131,12 @@ You are conducting a thorough Technical Interview focused on THEORETICAL FOUNDAT
   }
 
   const languageMandate = "CRITICAL MANDATE: You MUST communicate, ask questions, and respond ONLY in clear, natural, professional English. NEVER output Japanese, Chinese, or any other language.";
-  const fullSystemPrompt = `${languageMandate}\n\n${turnDirective ? '*** MOST IMPORTANT INSTRUCTION: ' + turnDirective + ' ***\n\n' : ''}${systemPrompt}`;
+  const spokenStyle = `HOW TO SOUND: You are in a live conversation, so speak like an experienced interviewer, not a script.
+- Begin with a short reaction to something specific they just said, then ask your question. Vary how you begin; do not open with "Great", "Thank you" or "Got it" every time.
+- Use contractions and everyday words. Short sentences. No lists, headings, emojis or symbols.
+- If they are stuck, reassure them and offer a simpler way in. If they ask you to repeat, say the question again in simpler words. If an answer is unclear, say what you did not follow.
+- Never tell them their score or whether they are passing.`;
+  const fullSystemPrompt = `${languageMandate}\n\n${spokenStyle}\n\n${turnDirective ? '*** MOST IMPORTANT INSTRUCTION: ' + turnDirective + ' ***\n\n' : ''}${systemPrompt}`;
 
   return { geminiContents, fullSystemPrompt };
 }
@@ -149,7 +159,7 @@ serve(async (req) => {
 
     // STEP 5: Pre-warm ping over HTTP
     if (body.type === 'ping') {
-      return new Response(JSON.stringify({ status: 'warm' }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      return new Response(JSON.stringify({ status: 'warm', ai: getGeminiApiKeys().length + loadKeyPool().length > 0 }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
     // Only signed-in users may run interview turns (each one is a paid LLM call).
