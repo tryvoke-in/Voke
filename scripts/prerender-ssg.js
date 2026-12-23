@@ -210,6 +210,14 @@ const PUBLIC_ROUTES = [
     }
   },
   {
+    path: '/hire',
+    title: 'Voke for Companies – AI First-Round Interviews for Hiring Teams',
+    description: 'Voke interviews every applicant by voice, video and code, checks integrity, and gives your hiring team a scored report. Book a demo.',
+    keywords: ['AI interview software', 'AI first round interview', 'candidate screening', 'technical hiring platform'],
+    changefreq: 'weekly',
+    priority: 0.9
+  },
+  {
     path: '/companies',
     title: 'Top Tech Companies Interview Questions & AI Practice – Voke',
     description: 'Practice real interview questions asked by Google, Meta, Amazon, Microsoft, Apple, Uber, and top tech companies. Filter by question frequency, difficulty, and practice live.',

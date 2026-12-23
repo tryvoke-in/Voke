@@ -212,6 +212,25 @@ export const PUBLIC_ROUTES_REGISTRY: Record<string, RouteSEOInput> = {
         ]
       })
   },
+  "/hire": {
+    path: "/hire",
+    title: "Voke for Companies – AI First-Round Interviews for Hiring Teams",
+    description:
+      "Voke interviews every applicant by voice, video and code, checks integrity, and gives your hiring team a scored report. Book a demo.",
+    keywords: ["AI interview software", "AI first round interview", "candidate screening", "technical hiring platform", "AI interviewer for companies", "campus hiring"],
+    changefreq: "weekly",
+    priority: 0.9,
+    structuredData: (canonicalUrl) =>
+      createPageSchemaGraph({
+        canonicalUrl,
+        pageName: "Voke for Companies",
+        pageDescription: "Voke interviews every applicant by voice, video and code, checks integrity, and gives your hiring team a scored report. Book a demo.",
+        breadcrumbs: [
+          { name: "Home", url: SITE_URL },
+          { name: "For Companies", url: "/hire" }
+        ]
+      })
+  },
   "/companies": {
     path: "/companies",
     title: "Company Mock Interviews & Real Coding Questions – Voke",

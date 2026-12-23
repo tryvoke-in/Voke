@@ -54,6 +54,7 @@ const Companies = lazy(() => import("./pages/Companies"));
 const CompanyDetail = lazy(() => import("./pages/CompanyDetail"));
 const Playground = lazy(() => import("./pages/Playground"));
 const Pricing = lazy(() => import("./pages/Pricing"));
+const Hire = lazy(() => import("./pages/Hire"));
 const ElitePrep = lazy(() => import("./pages/ElitePrep"));
 const CareerPlanView = lazy(() => import("./pages/CareerPlanView"));
 const ResumeBuilder = lazy(() => import("./pages/ResumeBuilder"));
@@ -88,6 +89,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="/companies" element={<Companies />} />
         <Route path="/companies/:slug" element={<CompanyDetail />} />
         <Route path="/pricing" element={<Pricing />} />
+        <Route path="/hire" element={<Hire />} />
         <Route path="/dsa-sheet" element={<DSASheet />} />
         <Route path="/question-practice" element={<QuestionPractice />} />
         <Route path="/daily-challenge" element={<DailyChallengeLanding />} />

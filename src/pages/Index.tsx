@@ -390,7 +390,7 @@ const Index = () => {
 
             {/* Desktop Navigation Links */}
             <div
-              className={`hidden md:flex items-center gap-7 lg:gap-8 text-[13.5px] font-medium transition-colors duration-300 ${barTheme === "white" ? "text-zinc-600" : "text-zinc-300"
+              className={`hidden lg:flex items-center gap-7 xl:gap-8 whitespace-nowrap text-[13.5px] font-medium transition-colors duration-300 ${barTheme === "white" ? "text-zinc-600" : "text-zinc-300"
                 }`}
             >
               <a
@@ -425,6 +425,17 @@ const Index = () => {
 
             {/* Action Buttons */}
             <div className="hidden md:flex items-center gap-2 sm:gap-2.5 shrink-0">
+              <Button
+                onClick={() => navigate("/hire")}
+                className={`text-xs font-medium px-3.5 sm:px-4 h-8.5 rounded-full flex items-center gap-1.5 transition-all duration-300 shadow-xs hover:scale-105 shrink-0 ${barTheme === "white"
+                  ? "bg-white hover:bg-zinc-50 border border-zinc-300/90 text-zinc-800 hover:text-black"
+                  : "bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 hover:border-emerald-500/40 text-zinc-200 hover:text-white"
+                  }`}
+              >
+                <Building className={`w-3.5 h-3.5 shrink-0 transition-colors duration-300 ${barTheme === "white" ? "text-emerald-700" : "text-emerald-400"
+                  }`} />
+                <span className="whitespace-nowrap">For Companies</span>
+              </Button>
               <Button
                 onClick={() => navigate("/college/auth")}
                 className={`text-xs font-medium px-3.5 sm:px-4 h-8.5 rounded-full flex items-center gap-1.5 transition-all duration-300 shadow-xs hover:scale-105 shrink-0 ${barTheme === "white"
@@ -489,6 +500,20 @@ const Index = () => {
                   </a>
                 ))}
                 <div className="flex flex-col gap-3 mt-8">
+                  <Button
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      navigate("/hire");
+                    }}
+                    variant="ghost"
+                    className={`w-full border rounded-full h-12 flex items-center justify-center gap-2 font-medium transition-colors ${barTheme === "white"
+                      ? "border-zinc-300 text-zinc-800 hover:text-black hover:bg-zinc-100"
+                      : "border-white/10 text-zinc-300 hover:text-white hover:bg-white/5"
+                      }`}
+                  >
+                    <Building className={`w-5 h-5 ${barTheme === "white" ? "text-emerald-700" : "text-zinc-400"}`} />
+                    For Companies
+                  </Button>
                   <Button
                     onClick={() => {
                       setMobileMenuOpen(false);

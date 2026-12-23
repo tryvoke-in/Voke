@@ -2,6 +2,7 @@ import React from "react";
 import { Routes, Route } from "react-router-dom";
 import Index from "./pages/Index";
 import Pricing from "./pages/Pricing";
+import Hire from "./pages/Hire";
 import Companies from "./pages/Companies";
 import CompanyDetail from "./pages/CompanyDetail";
 import DSASheet from "./pages/DSASheet";
@@ -23,6 +24,7 @@ export const AppRoutesServer: React.FC = () => {
     <Routes>
       <Route path="/" element={<Index />} />
       <Route path="/pricing" element={<Pricing />} />
+      <Route path="/hire" element={<Hire />} />
       <Route path="/companies" element={<Companies />} />
       <Route path="/companies/:slug" element={<CompanyDetail />} />
       <Route path="/dsa-sheet" element={<DSASheet />} />
