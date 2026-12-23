@@ -117,6 +117,51 @@ All colors MUST be HSL.
   }
 }
 
+/* College admin portal: the campus ambassador portal's palette (warm cream, warm ink,
+   deep green only for primary actions). Applied to the portal shell and to its dialogs,
+   which render outside the shell. */
+@layer components {
+  .college-portal {
+    --background: 39 39% 93%;
+    --foreground: 30 21% 13%;
+    --card: 38 44% 96%;
+    --card-foreground: 30 21% 13%;
+    --muted: 39 35% 90%;
+    --muted-foreground: 30 11% 39%;
+    --accent: 39 35% 90%;
+    --accent-foreground: 30 21% 13%;
+    --border: 38 30% 84%;
+    --input: 37 28% 82%;
+    --field: 0 0% 100%;
+    --primary: 166 100% 12%;
+    --primary-foreground: 0 0% 100%;
+    --ring: 166 100% 12%;
+  }
+
+  .dark .college-portal {
+    --background: 224 22% 6%;
+    --foreground: 220 14% 94%;
+    --card: 224 16% 13.8%;
+    --card-foreground: 220 14% 94%;
+    --muted: 224 14% 17.5%;
+    --muted-foreground: 220 11% 68%;
+    --accent: 224 14% 19%;
+    --accent-foreground: 220 12% 92%;
+    --border: 224 13% 22%;
+    --input: 224 13% 22%;
+    --field: 224 22% 8%;
+    --primary: 160 60% 26%;
+    --ring: 160 40% 45%;
+  }
+
+  /* White fields on cream panels, as in the ambassador portal */
+  .college-portal input:not([type="checkbox"]):not([type="file"]),
+  .college-portal textarea,
+  .college-portal [role="combobox"] {
+    background-color: hsl(var(--field));
+  }
+}
+
 @layer base {
   * {
     @apply border-border;

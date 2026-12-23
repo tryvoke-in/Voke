@@ -915,15 +915,15 @@ export const ScheduleInterviewModal = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={open => !open && onClose()}>
-      <DialogContent className="max-w-4xl w-[95vw] max-h-[92vh] overflow-y-auto bg-card border-border text-foreground shadow-2xl p-0 rounded-2xl">
-        <div className="p-6 border-b border-border bg-gradient-to-r from-blue-500/10 via-indigo-500/5 to-transparent">
+      <DialogContent className="college-portal max-w-4xl w-[95vw] max-h-[92vh] overflow-y-auto bg-card border-border text-foreground shadow-2xl p-0 rounded-2xl">
+        <div className="min-w-0 p-6 border-b border-border">
           <div className="flex items-center gap-2 mb-1.5">
-            <Badge className="bg-blue-100 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-500/30 text-xs px-2.5 py-0.5 font-semibold">
+            <Badge className="bg-muted text-voke-700 dark:text-voke-300 border-border text-xs px-2.5 py-0.5 font-semibold">
               <Sparkles className="w-3 h-3 mr-1" />
               {college.shortName || "College"} Placement Assessment Builder
             </Badge>
           </div>
-          <DialogTitle className="text-2xl font-extrabold tracking-tight text-foreground flex items-center gap-2">
+          <DialogTitle className="text-lg font-bold tracking-tight text-foreground flex items-center gap-2">
             {existingDrive ? "Update Institutional Placement Drive" : "Schedule Institutional Placement Drive"}
           </DialogTitle>
           <DialogDescription className="text-muted-foreground text-xs mt-1">
@@ -931,7 +931,7 @@ export const ScheduleInterviewModal = ({
           </DialogDescription>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-6">
+        <form onSubmit={handleSubmit} className="min-w-0 p-6 space-y-6">
           {/* Section 0: Drive Track Selection */}
           <div className="space-y-3 bg-muted/40 dark:bg-muted/20 p-4 rounded-xl border border-border/70">
             <div className="flex items-center justify-between">
@@ -942,8 +942,8 @@ export const ScheduleInterviewModal = ({
                 driveTrack === 'ambassador'
                   ? 'border-purple-500/40 text-purple-700 dark:text-purple-300 bg-purple-500/10'
                   : driveTrack === 'role_hiring'
-                    ? 'border-emerald-500/40 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10'
-                    : 'border-blue-500/40 text-blue-700 dark:text-blue-300 bg-blue-500/10'
+                    ? 'border-amber-500/40 text-amber-700 dark:text-amber-300 bg-amber-500/10'
+                    : 'border-voke-500/40 text-voke-700 dark:text-voke-300 bg-voke-500/10'
               }`}>
                 {isSequentialProTrack ? "College Conversational Voice Studio (Open Link • No DSA Coding)" : "College Conversational + Coding Studio"}
               </Badge>
@@ -954,12 +954,12 @@ export const ScheduleInterviewModal = ({
                 onClick={() => handleTrackChange("technical")}
                 className={`p-3 rounded-xl border text-left transition-all ${
                   driveTrack === "technical"
-                    ? "border-blue-500 bg-blue-500/10 dark:bg-blue-500/20 text-foreground"
+                    ? "border-voke-500 bg-voke-500/10 dark:bg-voke-500/20 text-foreground"
                     : "border-border bg-card/50 hover:bg-card text-muted-foreground"
                 }`}
               >
                 <div className="font-semibold text-xs text-foreground flex items-center gap-1.5">
-                  <Code2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                  <Code2 className="w-3.5 h-3.5 text-voke-600 dark:text-voke-400" />
                   Technical Placement Drive
                 </div>
                 <div className="text-[11px] text-muted-foreground mt-1">
@@ -972,12 +972,12 @@ export const ScheduleInterviewModal = ({
                 onClick={() => handleTrackChange("role_hiring")}
                 className={`p-3 rounded-xl border text-left transition-all ${
                   driveTrack === "role_hiring"
-                    ? "border-emerald-500 bg-emerald-500/10 dark:bg-emerald-500/20 text-foreground"
+                    ? "border-amber-500 bg-amber-500/10 dark:bg-amber-500/20 text-foreground"
                     : "border-border bg-card/50 hover:bg-card text-muted-foreground"
                 }`}
               >
                 <div className="font-semibold text-xs text-foreground flex items-center gap-1.5">
-                  <Briefcase className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <Briefcase className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                   Open Role Hiring (Link-Based)
                 </div>
                 <div className="text-[11px] text-muted-foreground mt-1">
@@ -1016,7 +1016,7 @@ export const ScheduleInterviewModal = ({
                 value={title}
                 onChange={e => setTitle(e.target.value)}
                 placeholder="e.g. Campus Placement Mock Drive 2025"
-                className="bg-card border-border text-foreground placeholder:text-muted-foreground focus:border-blue-500 text-sm h-10"
+                className="bg-card border-border text-foreground placeholder:text-muted-foreground focus:border-voke-500 text-sm h-10"
                 required
               />
             </div>
@@ -1029,7 +1029,7 @@ export const ScheduleInterviewModal = ({
                 value={targetRole}
                 onChange={e => setTargetRole(e.target.value)}
                 placeholder={driveTrack === "role_hiring" ? "e.g. UI/UX Intern, React Developer, Content Lead, Marketing Intern" : "e.g. Software Development Engineer (SDE-1) or Campus Ambassador"}
-                className="bg-card border-border text-foreground placeholder:text-muted-foreground focus:border-blue-500 text-sm h-10"
+                className="bg-card border-border text-foreground placeholder:text-muted-foreground focus:border-voke-500 text-sm h-10"
                 required
               />
             </div>
@@ -1039,7 +1039,7 @@ export const ScheduleInterviewModal = ({
           <div className="p-4 rounded-xl bg-card border border-border space-y-3.5 shadow-sm">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-border/70 pb-3">
               <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-blue-100 dark:bg-blue-500/20 flex items-center justify-center text-blue-600 dark:text-blue-300">
+                <div className="w-7 h-7 rounded-lg bg-muted flex items-center justify-center text-voke-600 dark:text-voke-300">
                   <BookOpen className="w-4 h-4" />
                 </div>
                 <button 
@@ -1050,7 +1050,7 @@ export const ScheduleInterviewModal = ({
                   <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
                     Question Bank & Excel Upload
                   </h4>
-                  <Badge className="bg-blue-100 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-500/30 text-[10px] font-mono font-medium">
+                  <Badge className="bg-muted text-voke-700 dark:text-voke-300 border-border text-[10px] tabular-nums font-medium">
                     {selectedQuestionsCount} Selected ({selectedTheoreticalCount} Theory, {selectedCodingCount} Coding)
                   </Badge>
                   {isQuestionsExpanded ? (
@@ -1105,9 +1105,9 @@ export const ScheduleInterviewModal = ({
                     setIsBulkMode(!isBulkMode);
                     setIsAddingCustomQuestion(false);
                   }}
-                  className={`text-xs h-7 px-2.5 border-border bg-card text-foreground hover:bg-muted ${isBulkMode ? "border-blue-500 bg-blue-50/50 dark:bg-blue-950/30 text-blue-600 dark:text-blue-300" : ""}`}
+                  className={`text-xs h-7 px-2.5 border-border bg-card text-foreground hover:bg-muted ${isBulkMode ? "border-voke-500 bg-muted text-voke-600 dark:text-voke-300" : ""}`}
                 >
-                  <UploadCloud className="w-3 h-3 mr-1 text-blue-600 dark:text-blue-400" />
+                  <UploadCloud className="w-3 h-3 mr-1 text-voke-600 dark:text-voke-400" />
                   Bulk Text
                 </Button>
 
@@ -1128,9 +1128,9 @@ export const ScheduleInterviewModal = ({
                     }
                     setIsBulkMode(false);
                   }}
-                  className={`text-xs h-7 px-2.5 border-border bg-card text-foreground hover:bg-muted ${isAddingCustomQuestion ? "border-blue-500 bg-blue-50/50 dark:bg-blue-950/30 text-blue-600 dark:text-blue-300" : ""}`}
+                  className={`text-xs h-7 px-2.5 border-border bg-card text-foreground hover:bg-muted ${isAddingCustomQuestion ? "border-voke-500 bg-muted text-voke-600 dark:text-voke-300" : ""}`}
                 >
-                  <Plus className="w-3 h-3 mr-1 text-blue-600 dark:text-blue-400" />
+                  <Plus className="w-3 h-3 mr-1 text-voke-600 dark:text-voke-400" />
                   Add Question
                 </Button>
               </div>
@@ -1184,7 +1184,7 @@ export const ScheduleInterviewModal = ({
                   <button
                     type="button"
                     onClick={handleSelectAllQuestions}
-                    className="text-xs text-blue-600 dark:text-blue-400 hover:underline font-medium px-1 text-right"
+                    className="text-xs text-voke-600 dark:text-voke-400 hover:underline font-medium px-1 text-right"
                   >
                     {filteredQuestions.every(q => selectedQuestionIds.includes(q.id)) ? "Deselect Filtered" : "Select All Filtered"}
                   </button>
@@ -1203,7 +1203,7 @@ export const ScheduleInterviewModal = ({
                       value={bulkQuestionsInput}
                       onChange={e => setBulkQuestionsInput(e.target.value)}
                       placeholder={`1. Explain the difference between process and thread in OS.\n2. Write a function to check if a binary tree is symmetric.\n3. How would you design a distributed database with master-replica architecture?`}
-                      className="bg-card border-border text-foreground text-xs min-h-[110px] font-mono focus:border-blue-500"
+                      className="bg-card border-border text-foreground text-xs min-h-[110px] tabular-nums focus:border-voke-500"
                     />
                     <div className="flex justify-end gap-2 pt-0.5">
                       <Button
@@ -1219,7 +1219,7 @@ export const ScheduleInterviewModal = ({
                         type="button"
                         size="sm"
                         onClick={handleParseBulkQuestions}
-                        className="bg-blue-600 hover:bg-blue-500 text-white text-xs h-7 px-3 shadow-xs"
+                        className="bg-primary hover:bg-primary/90 text-white text-xs h-7 px-3 shadow-xs"
                       >
                         <Check className="w-3 h-3 mr-1" /> Import Questions
                       </Button>
@@ -1229,13 +1229,13 @@ export const ScheduleInterviewModal = ({
 
                 {/* Inline Add Single Question Form with Coding / Theoretical Selector */}
                 {isAddingCustomQuestion && !isBulkMode && (
-                  <div className="p-4 bg-muted/40 dark:bg-muted/20 rounded-xl border border-blue-500/40 space-y-3 animate-in fade-in duration-200">
+                  <div className="p-4 bg-muted/40 dark:bg-muted/20 rounded-xl border border-voke-500/40 space-y-3 animate-in fade-in duration-200">
                     <div className="flex items-center justify-between">
                       <Label className="text-xs font-bold text-foreground flex items-center gap-1.5">
                         {editingQuestionId ? (
-                          <Pencil className="w-3.5 h-3.5 text-blue-500" />
+                          <Pencil className="w-3.5 h-3.5 text-voke-500" />
                         ) : (
-                          <Plus className="w-3.5 h-3.5 text-blue-500" />
+                          <Plus className="w-3.5 h-3.5 text-voke-500" />
                         )}
                         {editingQuestionId ? "Edit Question" : "Add Custom Question"}
                       </Label>
@@ -1249,13 +1249,13 @@ export const ScheduleInterviewModal = ({
                         placeholder="Type question prompt (e.g. Write an algorithm to solve 2-Sum / Explain CAP theorem)..."
                         value={newQuestionText}
                         onChange={e => setNewQuestionText(e.target.value)}
-                        className="bg-card border-border text-foreground text-xs h-9 focus:border-blue-500"
+                        className="bg-card border-border text-foreground text-xs h-9 focus:border-voke-500"
                       />
                       <Input
                         placeholder="Optional: Expected Key Points / Answer Rubric for AI Evaluation..."
                         value={newQuestionExpected}
                         onChange={e => setNewQuestionExpected(e.target.value)}
-                        className="bg-card border-border text-foreground text-xs h-8 focus:border-blue-500 placeholder:text-muted-foreground/60"
+                        className="bg-card border-border text-foreground text-xs h-8 focus:border-voke-500 placeholder:text-muted-foreground/60"
                       />
                     </div>
 
@@ -1323,7 +1323,7 @@ export const ScheduleInterviewModal = ({
                           type="button"
                           size="sm"
                           onClick={handleAddCustomQuestion}
-                          className="bg-blue-600 hover:bg-blue-500 text-white text-xs h-8 px-4 shrink-0 shadow-xs font-semibold"
+                          className="bg-primary hover:bg-primary/90 text-white text-xs h-8 px-4 shrink-0 shadow-xs font-semibold"
                         >
                           {editingQuestionId ? "Update Question" : "Save & Select Question"}
                         </Button>
@@ -1352,7 +1352,7 @@ export const ScheduleInterviewModal = ({
                           onClick={() => toggleQuestionSelection(q.id)}
                           className={`p-3 rounded-xl border text-xs flex items-start gap-3 cursor-pointer transition-all ${
                             isSelected
-                              ? "bg-card border-blue-500/50 shadow-xs ring-1 ring-blue-500/20"
+                              ? "bg-card border-voke-500/50 shadow-xs ring-1 ring-voke-500/20"
                               : "bg-muted/20 border-border/70 hover:bg-muted/40 text-muted-foreground"
                           }`}
                         >
@@ -1360,10 +1360,10 @@ export const ScheduleInterviewModal = ({
                             <Checkbox
                               checked={isSelected}
                               onCheckedChange={() => toggleQuestionSelection(q.id)}
-                              className="data-[state=checked]:bg-blue-600 data-[state=checked]:border-blue-600"
+                              className="data-[state=checked]:bg-voke-600 data-[state=checked]:border-voke-600"
                             />
                             {activeSequenceNumber !== null && (
-                              <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30">
+                              <span className="text-[10px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-voke-500/15 text-voke-600 dark:text-voke-400 border border-voke-500/30">
                                 #{activeSequenceNumber}
                               </span>
                             )}
@@ -1432,7 +1432,7 @@ export const ScheduleInterviewModal = ({
                               variant="ghost"
                               size="icon"
                               onClick={(e) => handleStartEditQuestion(q, e)}
-                              className="h-7 w-7 text-muted-foreground hover:text-blue-500 hover:bg-blue-500/10"
+                              className="h-7 w-7 text-muted-foreground hover:text-voke-500 hover:bg-voke-500/10"
                               title="Edit Question"
                             >
                               <Pencil className="w-3.5 h-3.5" />
@@ -1459,7 +1459,7 @@ export const ScheduleInterviewModal = ({
 
           {/* Section 2.5: Question Delivery Mode (Sequential for Open Link / Ambassador, Randomized Quota for Technical) */}
           {isSequentialProTrack ? (
-            <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-500/10 via-blue-500/5 to-transparent border border-emerald-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+            <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-500/10 via-voke-500/5 to-transparent border border-emerald-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
               <div className="flex items-start sm:items-center gap-2.5">
                 <div className="w-8 h-8 rounded-lg bg-emerald-500/15 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
                   <Sparkles className="w-4 h-4" />
@@ -1474,15 +1474,15 @@ export const ScheduleInterviewModal = ({
                 </div>
               </div>
 
-              <Badge className="bg-emerald-600 text-white text-xs px-2.5 py-1 font-mono font-semibold self-start sm:self-auto shrink-0">
+              <Badge className="bg-emerald-600 text-white text-xs px-2.5 py-1 tabular-nums font-semibold self-start sm:self-auto shrink-0">
                 {selectedQuestionsCount} Sequential Question{selectedQuestionsCount !== 1 ? "s" : ""}
               </Badge>
             </div>
           ) : (
-            <div className="p-4 rounded-xl bg-gradient-to-r from-blue-500/5 via-indigo-500/5 to-transparent border border-border space-y-3.5 shadow-xs">
+            <div className="p-4 rounded-xl bg-gradient-to-r from-voke-500/5 via-indigo-500/5 to-transparent border border-border space-y-3.5 shadow-xs">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/70 pb-2.5">
                 <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-lg bg-blue-500/15 flex items-center justify-center text-blue-600 dark:text-blue-400">
+                  <div className="w-8 h-8 rounded-lg bg-voke-500/15 flex items-center justify-center text-voke-600 dark:text-voke-400">
                     <Sparkles className="w-4 h-4" />
                   </div>
                   <div>
@@ -1495,7 +1495,7 @@ export const ScheduleInterviewModal = ({
                   </div>
                 </div>
 
-                <Badge className="bg-blue-600 text-white text-xs px-2.5 py-1 font-mono font-semibold self-start sm:self-auto">
+                <Badge className="bg-voke-600 text-white text-xs px-2.5 py-1 tabular-nums font-semibold self-start sm:self-auto">
                   {Number(theoreticalQuota) + Number(codingQuota)} Questions / Candidate
                 </Badge>
               </div>
@@ -1507,7 +1507,7 @@ export const ScheduleInterviewModal = ({
                       <BookOpen className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                       Theoretical Questions per Student
                     </Label>
-                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono font-medium">
+                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 tabular-nums font-medium">
                       ({selectedTheoreticalCount} available in pool)
                     </span>
                   </div>
@@ -1534,7 +1534,7 @@ export const ScheduleInterviewModal = ({
                       <Code2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
                       Coding Questions per Student
                     </Label>
-                    <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-mono font-medium">
+                    <span className="text-[10px] text-indigo-600 dark:text-indigo-400 tabular-nums font-medium">
                       ({selectedCodingCount} available in pool)
                     </span>
                   </div>
@@ -1608,7 +1608,7 @@ export const ScheduleInterviewModal = ({
             <div className="space-y-2">
               <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
                 <span>Target Candidates</span>
-                <span className="text-blue-600 dark:text-blue-400 font-normal lowercase">({targetEmailsCount} candidate{targetEmailsCount !== 1 ? "s" : ""} targeted)</span>
+                <span className="text-voke-600 dark:text-voke-400 font-normal lowercase">({targetEmailsCount} candidate{targetEmailsCount !== 1 ? "s" : ""} targeted)</span>
               </Label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {[
@@ -1632,14 +1632,14 @@ export const ScheduleInterviewModal = ({
                     }}
                     className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                       audienceType === opt.id
-                        ? "bg-blue-500/15 border-blue-500 text-foreground shadow-xs ring-1 ring-blue-500/20"
+                        ? "bg-voke-500/15 border-voke-500 text-foreground shadow-xs ring-1 ring-voke-500/20"
                         : "bg-card border-border text-muted-foreground hover:text-foreground hover:bg-muted"
                     }`}
                   >
                     <div className="font-semibold text-xs text-foreground flex items-center justify-between">
                       <span>{opt.label}</span>
                       {opt.id === "selected_emails" && selectedEmails.length > 0 && audienceType === "selected_emails" && (
-                        <span className="text-[10px] bg-blue-600 text-white rounded-full px-1.5 py-0.2 font-mono">
+                        <span className="text-[10px] bg-voke-600 text-white rounded-full px-1.5 py-0.2 tabular-nums">
                           {selectedEmails.length}
                         </span>
                       )}
@@ -1654,10 +1654,10 @@ export const ScheduleInterviewModal = ({
                 <div className="mt-3 p-3.5 rounded-xl border border-border bg-card space-y-2 shadow-xs animate-in fade-in duration-200">
                   <div className="flex items-center justify-between">
                     <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                      <Filter className="w-3.5 h-3.5 text-blue-500" />
+                      <Filter className="w-3.5 h-3.5 text-voke-500" />
                       Filter Candidates by Department / Branch
                     </Label>
-                    <Badge className="bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20 text-[10px] font-mono">
+                    <Badge className="bg-voke-500/10 text-voke-600 dark:text-voke-400 border-voke-500/20 text-[10px] tabular-nums">
                       {targetEmailsCount} candidate{targetEmailsCount !== 1 ? "s" : ""} targeted
                     </Badge>
                   </div>
@@ -1682,10 +1682,10 @@ export const ScheduleInterviewModal = ({
                 <div className="mt-3 p-3.5 rounded-xl border border-border bg-card space-y-2 shadow-xs animate-in fade-in duration-200">
                   <div className="flex items-center justify-between">
                     <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                      <Mail className="w-3.5 h-3.5 text-blue-500" />
+                      <Mail className="w-3.5 h-3.5 text-voke-500" />
                       Paste Candidate Emails (Google Form responses / Excel column)
                     </Label>
-                    <Badge className="bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20 text-[10px] font-mono">
+                    <Badge className="bg-voke-500/10 text-voke-600 dark:text-voke-400 border-voke-500/20 text-[10px] tabular-nums">
                       {getPastedEmailList().length} valid emails detected
                     </Badge>
                   </div>
@@ -1693,7 +1693,7 @@ export const ScheduleInterviewModal = ({
                     value={customPastedEmails}
                     onChange={e => setCustomPastedEmails(e.target.value)}
                     placeholder="Paste emails separated by commas, spaces, or one per line:&#10;john.doe@college.edu&#10;sarah.smith@college.edu&#10;alex.kumar@gmail.com"
-                    className="bg-background border-border text-foreground text-xs min-h-[90px] font-mono focus:border-blue-500"
+                    className="bg-background border-border text-foreground text-xs min-h-[90px] tabular-nums focus:border-voke-500"
                   />
                   <p className="text-[11px] text-muted-foreground">
                     Students don't need an existing Voke account yet. When they sign up or log in using this email, their scheduled interview will automatically appear on their dashboard.
@@ -1709,7 +1709,7 @@ export const ScheduleInterviewModal = ({
                       <span className="text-xs font-semibold text-foreground">
                         {audienceType === "all" ? "All Registered Candidates" : "Select Individual Candidates"}
                       </span>
-                      <Badge variant="outline" className="text-[11px] font-mono border-blue-500/30 bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                      <Badge variant="outline" className="text-[11px] tabular-nums border-voke-500/30 bg-voke-500/10 text-voke-600 dark:text-voke-400">
                         {selectedEmails.length} of {students.length} selected
                       </Badge>
                     </div>
@@ -1744,7 +1744,7 @@ export const ScheduleInterviewModal = ({
                         placeholder="Search students by name, email, branch..."
                         value={studentSearchQuery}
                         onChange={e => setStudentSearchQuery(e.target.value)}
-                        className="pl-8 pr-7 h-8 text-xs bg-background border-border text-foreground focus:border-blue-500"
+                        className="pl-8 pr-7 h-8 text-xs bg-background border-border text-foreground focus:border-voke-500"
                       />
                       {studentSearchQuery && (
                         <button
@@ -1774,7 +1774,7 @@ export const ScheduleInterviewModal = ({
                           variant="link"
                           size="sm"
                           onClick={() => setStudentSearchQuery("")}
-                          className="text-xs text-blue-600 dark:text-blue-400 p-0 h-auto mt-1"
+                          className="text-xs text-voke-600 dark:text-voke-400 p-0 h-auto mt-1"
                         >
                           Clear filter
                         </Button>
@@ -1795,7 +1795,7 @@ export const ScheduleInterviewModal = ({
                             onClick={() => toggleEmail(s.email)}
                             className={`flex items-center justify-between p-2.5 rounded-lg cursor-pointer text-xs transition-all border ${
                               isChecked
-                                ? "bg-blue-500/10 border-blue-500/30 text-foreground shadow-2xs"
+                                ? "bg-voke-500/10 border-voke-500/30 text-foreground shadow-2xs"
                                 : "bg-background/60 hover:bg-muted/70 border-transparent text-muted-foreground"
                             }`}
                           >
@@ -1803,11 +1803,11 @@ export const ScheduleInterviewModal = ({
                               <Checkbox
                                 checked={isChecked}
                                 onCheckedChange={() => toggleEmail(s.email)}
-                                className="data-[state=checked]:bg-blue-600 data-[state=checked]:border-blue-600"
+                                className="data-[state=checked]:bg-voke-600 data-[state=checked]:border-voke-600"
                               />
                               <div className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 ${
                                 isChecked
-                                  ? "bg-blue-600 text-white"
+                                  ? "bg-voke-600 text-white"
                                   : "bg-muted text-muted-foreground border border-border"
                               }`}>
                                 {initials}
@@ -1828,7 +1828,7 @@ export const ScheduleInterviewModal = ({
                                     </Badge>
                                   )}
                                 </div>
-                                <div className="text-muted-foreground text-[11px] truncate font-mono mt-0.5">
+                                <div className="text-muted-foreground text-[11px] truncate tabular-nums mt-0.5">
                                   {s.email}
                                 </div>
                               </div>
@@ -1921,7 +1921,7 @@ export const ScheduleInterviewModal = ({
                   !(isBulkMode && bulkQuestionsInput.trim().length > 5) &&
                   !(isAddingCustomQuestion && newQuestionText.trim().length > 0))
               }
-              className="bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-semibold shadow-lg shadow-blue-600/20 px-6 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              className="bg-primary hover:bg-primary/90 text-white font-semibold px-6 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isSubmitting ? (
                 existingDrive ? "Updating Drive..." : "Scheduling Drive..."

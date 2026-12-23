@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Building2, GraduationCap, Sparkles, ShieldCheck, ArrowRight,
@@ -164,53 +163,46 @@ const CollegeAuth = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground selection:bg-blue-500/30 flex flex-col justify-center relative overflow-hidden px-4 py-12">
-      {/* Lightweight Background Accent */}
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(37,99,235,0.09),transparent_50%),radial-gradient(ellipse_at_bottom_right,rgba(79,70,229,0.08),transparent_50%)] pointer-events-none" />
-      <div className="absolute inset-0 bg-[radial-gradient(rgba(0,0,0,0.04)_1px,transparent_1px)] dark:bg-[radial-gradient(rgba(255,255,255,0.02)_1px,transparent_1px)] [background-size:48px_48px] pointer-events-none -z-10" />
-
-      {/* Top Brand Header */}
-      <div className="max-w-4xl mx-auto w-full mb-8 text-center relative">
-        <div className="absolute top-0 right-0">
+    <div className="college-portal flex min-h-screen flex-col bg-background font-sans text-foreground antialiased selection:bg-voke-700/15">
+      <header className="border-b border-border bg-card">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-6">
+          <button
+            type="button"
+            onClick={() => navigate("/")}
+            className="flex items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <img src="/images/voke_logo.png" alt="" className="h-8 w-8 object-contain" />
+            <span className="text-lg font-bold tracking-tight">Voke</span>
+            <span className="mx-1 h-4 w-px bg-border" />
+            <span className="text-xs font-medium text-muted-foreground">for Universities</span>
+          </button>
           <ThemeToggle />
         </div>
-        <div
-          onClick={() => navigate("/")}
-          className="inline-flex items-center gap-3 cursor-pointer group mb-4"
-        >
-          <img
-            src="/images/voke_logo.png"
-            alt="Voke AI Logo"
-            className="w-10 h-10 object-contain group-hover:rotate-12 transition-transform duration-300"
-          />
-          <span className="text-3xl font-bold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-zinc-900 via-zinc-900 to-zinc-500 dark:from-white dark:via-white dark:to-gray-400">
-            Voke <span className="text-blue-600 dark:text-blue-400 font-semibold text-lg">for Universities</span>
-          </span>
+      </header>
+
+      <main className="mx-auto grid w-full max-w-6xl flex-1 items-center gap-10 px-4 py-12 sm:px-6 lg:grid-cols-[5fr_6fr] lg:gap-14">
+        <div>
+          <h1 className="text-3xl font-bold leading-[1.15] tracking-tight sm:text-4xl">
+            Institutional Placement & AI Mock Assessment Portal
+          </h1>
+          <p className="mt-5 max-w-md text-sm leading-relaxed text-muted-foreground">
+            Empower your students with enterprise AI technical interviews, automated placement drives, and real-time candidate readiness analytics.
+          </p>
         </div>
-        <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight text-foreground max-w-2xl mx-auto">
-          Institutional Placement & AI Mock Assessment Portal
-        </h1>
-        <p className="text-muted-foreground text-sm md:text-base mt-2 max-w-xl mx-auto">
-          Empower your students with enterprise AI technical interviews, automated placement drives, and real-time candidate readiness analytics.
-        </p>
-      </div>
 
-      {/* Auth Container */}
-      <div className="max-w-xl mx-auto w-full">
-        <Card className="bg-card border-border shadow-xl overflow-hidden relative">
-          <div className="h-1 bg-blue-500" />
-
-          <CardHeader className="pb-4">
+        {/* Auth Container */}
+        <div className="min-w-0">
+          <div className="rounded-2xl border border-border bg-card p-5 shadow-[0_2px_12px_rgba(40,33,26,0.06)] sm:p-8">
             <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
               <TabsList className="grid grid-cols-2 bg-muted/50 dark:bg-muted/30 border border-border p-1 rounded-full h-auto">
                 <TabsTrigger
                   value="signin"
-                  className="relative rounded-full data-[state=active]:text-white font-medium text-xs md:text-sm py-2 cursor-pointer"
+                  className="relative rounded-full data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none font-medium text-xs md:text-sm py-2 cursor-pointer"
                 >
                   {activeTab === "signin" && (
                     <motion.div
                       layoutId="active-auth-tab"
-                      className="absolute inset-0 bg-blue-600 rounded-full"
+                      className="absolute inset-0 rounded-full border border-input bg-white shadow-sm dark:bg-background"
                       transition={{ type: "spring", bounce: 0.2, duration: 0.6 }}
                     />
                   )}
@@ -221,12 +213,12 @@ const CollegeAuth = () => {
                 </TabsTrigger>
                 <TabsTrigger
                   value="register"
-                  className="relative rounded-full data-[state=active]:text-white font-medium text-xs md:text-sm py-2 cursor-pointer"
+                  className="relative rounded-full data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none font-medium text-xs md:text-sm py-2 cursor-pointer"
                 >
                   {activeTab === "register" && (
                     <motion.div
                       layoutId="active-auth-tab"
-                      className="absolute inset-0 bg-blue-600 rounded-full"
+                      className="absolute inset-0 rounded-full border border-input bg-white shadow-sm dark:bg-background"
                       transition={{ type: "spring", bounce: 0.2, duration: 0.6 }}
                     />
                   )}
@@ -240,22 +232,22 @@ const CollegeAuth = () => {
               {/* Sign In Tab */}
               <TabsContent value="signin" className="mt-6 space-y-6">
                 <div>
-                  <h3 className="text-lg font-semibold text-foreground">Sign In to College Admin Dashboard</h3>
+                  <h3 className="text-xl font-bold tracking-tight text-foreground">Sign In to College Admin Dashboard</h3>
                 </div>
 
                 <form onSubmit={handleSignIn} className="space-y-6">
                   <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    <Label className="text-xs font-semibold">
                       Official Institutional Email
                     </Label>
                     <div className="relative">
-                      <Mail className="absolute left-3 top-3 h-4 w-4 text-muted-foreground/50" />
+                      <Mail className="absolute left-3 top-3.5 h-4 w-4 text-muted-foreground" />
                       <Input
                         type="email"
                         placeholder="Enter your email"
                         value={email}
                         onChange={e => setEmail(e.target.value)}
-                        className="pl-9 text-sm focus:border-blue-500"
+                        className="h-11 rounded-xl pl-9 text-sm"
                         required
                       />
                     </div>
@@ -263,24 +255,24 @@ const CollegeAuth = () => {
 
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <Label className="text-xs font-semibold">
                         Administrator Password
                       </Label>
                     </div>
                     <div className="relative">
-                      <Lock className="absolute left-3 top-3 h-4 w-4 text-muted-foreground/50" />
+                      <Lock className="absolute left-3 top-3.5 h-4 w-4 text-muted-foreground" />
                       <Input
                         type={showPassword ? "text" : "password"}
                         placeholder="Enter your password"
                         value={password}
                         onChange={e => setPassword(e.target.value)}
-                        className="pl-9 pr-10 text-sm focus:border-blue-500"
+                        className="h-11 rounded-xl pl-9 pr-10 text-sm"
                         required
                       />
                       <button
                         type="button"
                         onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground transition-colors cursor-pointer p-0.5"
+                        className="absolute right-3 top-3 text-muted-foreground hover:text-foreground transition-colors cursor-pointer p-0.5"
                         tabIndex={-1}
                       >
                         {showPassword ? (
@@ -295,7 +287,7 @@ const CollegeAuth = () => {
                   <Button
                     type="submit"
                     disabled={isLoading}
-                    className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-semibold py-5 shadow-lg shadow-blue-600/20 dark:shadow-blue-600/30 transition-all text-sm cursor-pointer"
+                    className="w-full h-12 rounded-xl font-semibold transition-all text-sm cursor-pointer"
                   >
                     {isLoading ? "Authenticating College Admin..." : "Access College Admin Dashboard"}
                     <ArrowRight className="w-4 h-4 ml-2" />
@@ -307,7 +299,7 @@ const CollegeAuth = () => {
                   <button
                     type="button"
                     onClick={() => setActiveTab("register")}
-                    className="text-blue-600 dark:text-blue-400 hover:underline font-semibold flex items-center gap-1 cursor-pointer"
+                    className="text-voke-700 dark:text-voke-300 hover:underline font-semibold flex items-center gap-1 cursor-pointer"
                   >
                     Register <ArrowRight className="w-3.5 h-3.5" />
                   </button>
@@ -317,68 +309,68 @@ const CollegeAuth = () => {
               {/* Register Tab */}
               <TabsContent value="register" className="mt-6 space-y-8">
                 <div>
-                  <h3 className="text-lg font-semibold text-foreground">Onboard Your University / Institution</h3>
+                  <h3 className="text-xl font-bold tracking-tight text-foreground">Onboard Your University / Institution</h3>
                 </div>
 
                 <form onSubmit={handleRegister} className="space-y-6">
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                     <div className="md:col-span-2 space-y-1.5">
-                      <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <Label className="text-xs font-semibold">
                         College / University Name <span className="text-red-500">*</span>
                       </Label>
                       <Input
                         placeholder="e.g. Newton School of Technology"
                         value={regCollegeName}
                         onChange={e => setRegCollegeName(e.target.value)}
-                        className="text-sm"
+                        className="h-11 rounded-xl text-sm"
                         required
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <Label className="text-xs font-semibold">
                         Short Code
                       </Label>
                       <Input
                         placeholder="e.g. NST"
                         value={regShortName}
                         onChange={e => setRegShortName(e.target.value)}
-                        className="text-sm"
+                        className="h-11 rounded-xl text-sm"
                       />
                     </div>
                   </div>
 
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <Label className="text-xs font-semibold">
                         Official Student Email Domain(s) <span className="text-xs font-normal text-muted-foreground lowercase">(optional)</span>
                       </Label>
-                      <span className="text-[11px] text-muted-foreground/70">Not required for manual student management</span>
+                      <span className="text-xs text-muted-foreground">Not required for manual student management</span>
                     </div>
                     <Input
                       placeholder="e.g. nst.edu.in (optional – leave blank to add students manually)"
                       value={regDomain}
                       onChange={e => setRegDomain(e.target.value)}
-                      className="text-sm"
+                      className="h-11 rounded-xl text-sm"
                     />
-                    <p className="text-[11px] text-muted-foreground/70">
+                    <p className="text-xs text-muted-foreground">
                       Optional: Students with this domain can automatically map to your portal. If not set, you can manually add students directly from your dashboard.
                     </p>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
-                      <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <Label className="text-xs font-semibold">
                         Placement Head / Admin Name
                       </Label>
                       <Input
                         placeholder="Enter your name"
                         value={regAdminName}
                         onChange={e => setRegAdminName(e.target.value)}
-                        className="text-sm"
+                        className="h-11 rounded-xl text-sm"
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <Label className="text-xs font-semibold">
                         Admin Login Email <span className="text-red-500">*</span>
                       </Label>
                       <Input
@@ -386,7 +378,7 @@ const CollegeAuth = () => {
                         placeholder="admin@nst.edu.in"
                         value={regAdminEmail}
                         onChange={e => setRegAdminEmail(e.target.value)}
-                        className="text-sm"
+                        className="h-11 rounded-xl text-sm"
                         required
                       />
                     </div>
@@ -395,24 +387,24 @@ const CollegeAuth = () => {
                   {/* Password & Confirm Password */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
-                      <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <Label className="text-xs font-semibold">
                         Admin Password <span className="text-red-500">*</span>
                       </Label>
                       <div className="relative">
-                        <Lock className="absolute left-3 top-3 h-4 w-4 text-muted-foreground/50" />
+                        <Lock className="absolute left-3 top-3.5 h-4 w-4 text-muted-foreground" />
                         <Input
                           type={showRegPassword ? "text" : "password"}
                           placeholder="Min. 6 characters"
                           value={regPassword}
                           onChange={e => setRegPassword(e.target.value)}
-                          className="pl-9 pr-10 text-sm"
+                          className="h-11 rounded-xl pl-9 pr-10 text-sm"
                           required
                           minLength={6}
                         />
                         <button
                           type="button"
                           onClick={() => setShowRegPassword(!showRegPassword)}
-                          className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground transition-colors cursor-pointer p-0.5"
+                          className="absolute right-3 top-3 text-muted-foreground hover:text-foreground transition-colors cursor-pointer p-0.5"
                           tabIndex={-1}
                         >
                           {showRegPassword ? (
@@ -425,24 +417,24 @@ const CollegeAuth = () => {
                     </div>
 
                     <div className="space-y-1.5">
-                      <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <Label className="text-xs font-semibold">
                         Confirm Password <span className="text-red-500">*</span>
                       </Label>
                       <div className="relative">
-                        <Lock className="absolute left-3 top-3 h-4 w-4 text-muted-foreground/50" />
+                        <Lock className="absolute left-3 top-3.5 h-4 w-4 text-muted-foreground" />
                         <Input
                           type={showRegConfirmPassword ? "text" : "password"}
                           placeholder="Confirm password"
                           value={regConfirmPassword}
                           onChange={e => setRegConfirmPassword(e.target.value)}
-                          className="pl-9 pr-10 text-sm"
+                          className="h-11 rounded-xl pl-9 pr-10 text-sm"
                           required
                           minLength={6}
                         />
                         <button
                           type="button"
                           onClick={() => setShowRegConfirmPassword(!showRegConfirmPassword)}
-                          className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground transition-colors cursor-pointer p-0.5"
+                          className="absolute right-3 top-3 text-muted-foreground hover:text-foreground transition-colors cursor-pointer p-0.5"
                           tabIndex={-1}
                         >
                           {showRegConfirmPassword ? (
@@ -457,18 +449,18 @@ const CollegeAuth = () => {
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
-                      <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <Label className="text-xs font-semibold">
                         Campus Location
                       </Label>
                       <Input
                         placeholder="City, State"
                         value={regLocation}
                         onChange={e => setRegLocation(e.target.value)}
-                        className="text-sm"
+                        className="h-11 rounded-xl text-sm"
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <Label className="text-xs font-semibold">
                         Student Scale
                       </Label>
                       <Input
@@ -476,7 +468,7 @@ const CollegeAuth = () => {
                         min="50"
                         value={regSlots}
                         onChange={e => setRegSlots(Number(e.target.value))}
-                        className="text-sm"
+                        className="h-11 rounded-xl text-sm"
                       />
                     </div>
                   </div>
@@ -484,7 +476,7 @@ const CollegeAuth = () => {
                   <Button
                     type="submit"
                     disabled={isLoading}
-                    className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-semibold py-5 shadow-lg shadow-blue-600/20 dark:shadow-blue-600/30 text-sm mt-2 cursor-pointer"
+                    className="w-full h-12 rounded-xl font-semibold text-sm mt-2 cursor-pointer"
                   >
                     {isLoading ? "Registering Institution..." : "Register & Launch College Portal"}
                     <ArrowRight className="w-4 h-4 ml-2" />
@@ -492,8 +484,7 @@ const CollegeAuth = () => {
                 </form>
               </TabsContent>
             </Tabs>
-          </CardHeader>
-        </Card>
+          </div>
 
         {/* Footer Navigation */}
         <div className="text-center mt-6 space-y-2">
@@ -502,19 +493,20 @@ const CollegeAuth = () => {
             <button
               type="button"
               onClick={() => navigate("/auth")}
-              className="text-blue-600 dark:text-blue-400 hover:text-blue-500 dark:hover:text-blue-300 font-semibold underline underline-offset-4 cursor-pointer"
+              className="text-voke-700 dark:text-voke-300 font-semibold underline underline-offset-4 cursor-pointer"
             >
               Sign In to Student Account →
             </button>
           </p>
-          <p className="text-xs text-muted-foreground/70">
+          <p className="text-xs text-muted-foreground">
             Need institutional API access or customized campus licensing? Contact us at{" "}
             <a href="mailto:partnerships@tryvoke.in" className="text-muted-foreground underline">
               partnerships@tryvoke.in
             </a>
           </p>
         </div>
-      </div>
+        </div>
+      </main>
     </div>
   );
 };

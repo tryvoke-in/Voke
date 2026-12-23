@@ -53,6 +53,20 @@ export default {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        // Accent greens of the partner portals (campus ambassador, college admin)
+        voke: {
+          50: "#F1F8F5",
+          100: "#E6F4EE",
+          200: "#BBE5D3",
+          300: "#93CDB5",
+          400: "#4E9C80",
+          500: "#0D6B4A",
+          600: "#0D6B4A",
+          700: "#003B2D",
+          800: "#003B2D",
+          900: "#002B21",
+          950: "#001F18",
+        },
         sidebar: {
           DEFAULT: "hsl(var(--sidebar-background))",
           foreground: "hsl(var(--sidebar-foreground))",

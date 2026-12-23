@@ -157,20 +157,20 @@ export const InterviewConversationTranscript: React.FC<InterviewConversationTran
     <div className="p-4 rounded-xl bg-muted/40 dark:bg-muted/20 border border-border space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <MessageSquare className="w-4 h-4 text-blue-500 shrink-0" />
+          <MessageSquare className="w-4 h-4 text-voke-500 shrink-0" />
           <span className="text-xs font-bold uppercase tracking-wider text-foreground">
             {title}
           </span>
           {entries.length > 0 && (
             <Badge
               variant="outline"
-              className="text-[10px] font-mono bg-background/80 border-border text-muted-foreground"
+              className="text-[10px] tabular-nums bg-background/80 border-border text-muted-foreground"
             >
               {entries.length} {entries.length === 1 ? "turn" : "turns"}
             </Badge>
           )}
           {sourceBadgeLabel && (
-            <Badge className="text-[10px] bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20">
+            <Badge className="text-[10px] bg-voke-500/10 text-voke-600 dark:text-voke-400 border-voke-500/20">
               {sourceBadgeLabel}
             </Badge>
           )}
@@ -207,14 +207,14 @@ export const InterviewConversationTranscript: React.FC<InterviewConversationTran
             value={filterText}
             onChange={(e) => setFilterText(e.target.value)}
             placeholder="Search conversation messages..."
-            className="w-full h-7.5 pl-8 pr-3 rounded-lg bg-background border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-blue-500"
+            className="w-full h-7.5 pl-8 pr-3 rounded-lg bg-background border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-voke-500"
           />
         </div>
       )}
 
       {loading ? (
         <div className="py-6 flex items-center justify-center gap-2 text-xs text-muted-foreground">
-          <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
+          <Loader2 className="w-4 h-4 animate-spin text-voke-500" />
           <span>Loading AI &amp; candidate conversation record...</span>
         </div>
       ) : visibleEntries.length > 0 ? (
@@ -232,7 +232,7 @@ export const InterviewConversationTranscript: React.FC<InterviewConversationTran
                   className={`w-7 h-7 rounded-full shrink-0 flex items-center justify-center border mt-0.5 ${
                     isCandidate
                       ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
-                      : "bg-blue-500/15 border-blue-500/30 text-blue-600 dark:text-blue-400"
+                      : "bg-voke-500/15 border-voke-500/30 text-voke-600 dark:text-voke-400"
                   }`}
                 >
                   {isCandidate ? <User className="w-3.5 h-3.5" /> : <Bot className="w-3.5 h-3.5" />}
@@ -250,13 +250,13 @@ export const InterviewConversationTranscript: React.FC<InterviewConversationTran
                       className={`text-[10px] font-bold uppercase tracking-wider ${
                         isCandidate
                           ? "text-emerald-700 dark:text-emerald-400"
-                          : "text-blue-700 dark:text-blue-400"
+                          : "text-voke-700 dark:text-voke-400"
                       }`}
                     >
                       {isCandidate ? cleanCandidateLabel : "AI Interviewer"}
                     </span>
                     {timeLabel && (
-                      <span className="text-[10px] font-mono text-muted-foreground">
+                      <span className="text-[10px] tabular-nums text-muted-foreground">
                         {timeLabel}
                       </span>
                     )}

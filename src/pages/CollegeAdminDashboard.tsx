@@ -4,33 +4,26 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
-  Building2, GraduationCap, Users, Calendar, Plus, Download,
-  Search, Award, Sparkles, LogOut, CheckCircle2, Clock, AlertCircle,
-  ChevronRight, ExternalLink, Bot, Video, Code, Layers, Mail, Phone,
-  TrendingUp, BarChart3, ShieldCheck, Filter, ArrowUpRight, Trophy, RefreshCw, UserPlus,
-  Copy, Link, Play, BookOpen, Check, X, FileText, User, Trash2, Edit3
+  Plus, Download, Search, Award, Sparkles, CheckCircle2, Clock, AlertCircle, Video, ShieldCheck, ArrowUpRight, RefreshCw, UserPlus, Copy, FileText, Trash2, Edit3
 } from "lucide-react";
 import {
   College, CollegeStudent, CollegeScheduledDrive, CollegeAnalytics,
   collegeService, ScheduledDriveCandidate, StudentDetailedAssessmentReport,
   sanitizeAndRenameCollege, DEFAULT_CLEAN_COLLEGE
 } from "@/services/collegeService";
+import { CollegePortalShell, CollegePortalSection } from "@/components/college/CollegePortalShell";
 import { ScheduleInterviewModal } from "@/components/college/ScheduleInterviewModal";
 import { InterviewConversationTranscript } from "@/components/college/InterviewConversationTranscript";
 import { RecordedVideoPlayer } from "@/components/college/RecordedVideoPlayer";
 import { NonVerbalScorecard } from "@/components/vision/NonVerbalScorecard";
 import { toast } from "sonner";
-import { motion, AnimatePresence } from "framer-motion";
-import { ThemeToggle } from "@/components/ThemeToggle";
 const formatCleanDate = (dateStr?: string) => {
   if (!dateStr) return "N/A";
   if (!dateStr.includes("-") && !dateStr.includes("/") && isNaN(Date.parse(dateStr))) {
@@ -55,9 +48,34 @@ const formatDisplayName = (name?: string) => {
     .join(" ");
 };
 
+type DashboardTab = Exclude<CollegePortalSection, "profile">;
+
+const SECTION_TITLES: Record<DashboardTab, string> = {
+  students: "Registered Students",
+  drives: "Scheduled Interviews",
+  analytics: "Placement Analytics"
+};
+
+const STATUS_FILTERS = [
+  { id: "all", label: "All" },
+  { id: "ready", label: "Ready (80%+)" },
+  { id: "intermediate", label: "Intermediate" },
+  { id: "needs_practice", label: "Needs Prep" }
+];
+
+const TONE = {
+  good: "bg-voke-100 text-voke-600 dark:bg-voke-400/15 dark:text-voke-300",
+  warn: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
+  bad: "bg-rose-500/15 text-rose-800 dark:text-rose-300",
+  info: "bg-sky-500/15 text-sky-800 dark:text-sky-300",
+  neutral: "bg-muted text-muted-foreground"
+};
+
 const CollegeAdminDashboard = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const activeTab: DashboardTab = requestedTab === "drives" || requestedTab === "analytics" ? requestedTab : "students";
   const [college, setCollege] = useState<College | null>(() => {
     const s = collegeService.getCollegeSession();
     return s ? sanitizeAndRenameCollege(s) : null;
@@ -68,7 +86,6 @@ const CollegeAdminDashboard = () => {
   const [analytics, setAnalytics] = useState<CollegeAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [activeTab, setActiveTab] = useState("students");
 
   // Search & Filter
   const [searchQuery, setSearchQuery] = useState("");
@@ -243,12 +260,6 @@ const CollegeAdminDashboard = () => {
     collegeService.invalidateDrivesCache();
     loadCollegeData(false);
     toast.success("Roster synced & refreshed.");
-  };
-
-  const handleSignOut = () => {
-    collegeService.clearCollegeSession();
-    toast.info("Logged out from College Admin Portal.");
-    navigate("/college/auth", { replace: true });
   };
 
   const handleExportCSV = async () => {
@@ -494,780 +505,549 @@ const CollegeAdminDashboard = () => {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin" />
+          <div className="w-10 h-10 border-4 border-voke-600 border-t-transparent rounded-full animate-spin" />
           <p className="text-sm text-muted-foreground">Loading College Admin Portal...</p>
         </div>
       </div>
     );
   }
 
+  const openAddStudent = () => {
+    setAddStudentTab("single");
+    setAddStudentOpen(true);
+  };
+
+  const authorizedDomains =
+    currentCollege.domains && currentCollege.domains.length > 0
+      ? currentCollege.domains.map(d => `@${d}`).join(", ")
+      : "Manual Roster (Domain Mapping Optional)";
+
+  const stats = [
+    { label: "Students Roster", value: students.length, note: "Manually enrolled & domain mapped" },
+    { label: "Ready Rate", value: `${analytics?.placementReadyPercentage || 0}%`, note: "Placement-ready students" },
+    { label: "Mocks Conducted", value: analytics?.totalInterviewsTaken || 0, note: "AI technical & coding sessions" },
+    { label: "Avg AI Score", value: `${analytics?.averageScore || 0}%`, note: "DSA, System Design & Articulation" },
+    { label: "Mock Drives", value: drives.length, note: "All drives created" },
+    { label: "Active Drives", value: drives.filter(d => d.status === "active").length, note: "Scheduled placement rounds" }
+  ];
+
+  const scoreDistribution = analytics?.scoreDistribution || [];
+  const distributionTotal = scoreDistribution.reduce((sum, d) => sum + d.count, 0);
+
   return (
-    <div className="min-h-screen bg-background text-foreground selection:bg-blue-500/30">
-      {/* Background Glow */}
-      <div className="fixed top-0 left-1/4 w-[600px] h-[600px] bg-blue-600/5 dark:bg-blue-600/10 rounded-full blur-[140px] pointer-events-none -z-10 transform-gpu" />
-      <div className="fixed bottom-0 right-1/4 w-[500px] h-[500px] bg-indigo-600/5 dark:bg-indigo-600/10 rounded-full blur-[140px] pointer-events-none -z-10 transform-gpu" />
-
-      {/* Top Navigation Bar */}
-      <header className="sticky top-0 z-40 bg-white/40 dark:bg-gray-950/40 backdrop-blur-xl border-b border-gray-200/50 dark:border-gray-800/50 px-4 md:px-8 py-3.5 transition-colors duration-300">
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div
-              onClick={() => navigate("/")}
-              className="flex items-center gap-0 cursor-pointer group rounded-lg"
-            >
-              <img
-                src="/images/voke_logo.png"
-                alt="Voke Logo"
-                width={48}
-                height={48}
-                decoding="async"
-                className="w-11 h-11 object-contain group-hover:scale-105 transition-transform duration-200"
-              />
-              <span className="text-2xl font-bold tracking-tight text-foreground">
-                Voke
-              </span>
+    <CollegePortalShell
+      college={currentCollege}
+      active={activeTab}
+      title={SECTION_TITLES[activeTab]}
+      counts={{ students: students.length, drives: drives.length }}
+      actions={
+        <>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={handleManualRefresh}
+            title="Sync latest student registrations"
+            aria-label="Sync"
+          >
+            <RefreshCw className={refreshing ? "animate-spin" : ""} />
+            <span className="hidden sm:inline">Sync</span>
+          </Button>
+          <Button size="sm" variant="ghost" onClick={handleExportCSV} title="Export roster as CSV" aria-label="Export">
+            <Download />
+            <span className="hidden sm:inline">Export</span>
+          </Button>
+        </>
+      }
+    >
+      {/* College overview */}
+      <section className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold tracking-tight">
+            {currentCollege.name}
+          </h1>
+          <dl className="mt-4 flex flex-wrap gap-x-10 gap-y-3 text-sm">
+            <div>
+              <dt className="text-xs text-muted-foreground">Academic Year</dt>
+              <dd className="mt-0.5 font-medium">
+                {(currentCollege.contractPeriod || "").replace(/\s*academic year\s*$/i, "")}
+              </dd>
             </div>
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={handleManualRefresh}
-              className="text-xs h-9 px-3"
-              title="Sync latest student registrations"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${refreshing ? 'animate-spin text-blue-600 dark:text-blue-300' : ''}`} />
-              <span className="hidden sm:inline">Sync</span>
-            </Button>
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleExportCSV}
-              className="text-xs hidden lg:flex items-center gap-1.5 h-9"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Export
-            </Button>
-
-            <ThemeToggle />
-
-            <div className="relative flex items-center justify-center w-9 h-9 cursor-pointer group ml-1" onClick={() => navigate('/college/profile')} title="College Profile">
-              <Avatar className="w-8 h-8 transition-transform group-hover:scale-105 border border-border">
-                <AvatarImage src={currentCollege?.logoUrl} alt={currentCollege?.name || "Profile"} className="object-cover" />
-                <AvatarFallback className="bg-zinc-100 dark:bg-zinc-800 text-xs font-bold text-zinc-600 dark:text-zinc-300">
-                  {(currentCollege?.name || "U")[0].toUpperCase()}
-                </AvatarFallback>
-              </Avatar>
+            <div className="min-w-0">
+              <dt className="text-xs text-muted-foreground">Placement Admin</dt>
+              <dd className="mt-0.5 break-words font-medium">
+                {currentCollege.adminName}{" "}
+                <span className="font-normal text-muted-foreground">({currentCollege.adminEmail})</span>
+              </dd>
             </div>
-
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={handleSignOut}
-              className="text-xs h-9 px-2.5 text-muted-foreground hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors ml-1"
-              title="Sign out of College Portal"
-            >
-              <LogOut className="w-3.5 h-3.5 mr-1.5" />
-              <span className="hidden sm:inline">Sign Out</span>
-            </Button>
-          </div>
+            <div className="min-w-0">
+              <dt className="text-xs text-muted-foreground">Authorized Domains</dt>
+              <dd className="mt-0.5 break-all font-medium">{authorizedDomains}</dd>
+            </div>
+          </dl>
         </div>
-      </header>
+        <Button onClick={openAddStudent} className="shrink-0 self-start rounded-lg font-semibold md:self-auto">
+          <UserPlus />
+          Manually Add Students
+        </Button>
+      </section>
 
-      {/* Main Container */}
-      <main className="max-w-7xl mx-auto px-4 md:px-8 py-6 space-y-6">
-        {/* College Header Banner */}
-        <div className="p-6 md:p-8 rounded-2xl bg-gradient-to-r from-blue-100/60 via-card to-card dark:from-blue-950/40 dark:via-card dark:to-card border border-border relative overflow-hidden shadow-xl dark:shadow-2xl">
-          <div className="absolute top-0 right-0 p-8 opacity-10 pointer-events-none">
-            <GraduationCap className="w-48 h-48 text-blue-600 dark:text-blue-300" />
+      <section
+        aria-label="Key numbers"
+        className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6"
+      >
+        {stats.map(stat => (
+          <div key={stat.label} className="rounded-xl border border-border bg-card p-4 shadow-[0_1px_2px_rgba(40,33,26,0.03)]">
+            <div className="text-xs font-medium text-muted-foreground">{stat.label}</div>
+            <div className="mt-1.5 text-2xl font-bold tabular-nums">{stat.value}</div>
+            <div className="mt-1.5 text-[11px] leading-snug text-muted-foreground">{stat.note}</div>
           </div>
+        ))}
+      </section>
 
-          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-            <div className="space-y-2 max-w-2xl">
-              <div className="flex items-center gap-2 flex-wrap">
-                <Badge className="bg-blue-100 dark:bg-blue-500/20 text-blue-600 dark:text-blue-300 border-blue-200 dark:border-blue-500/30 text-xs">
-                  {currentCollege.shortName} Placement & Training Cell
-                </Badge>
-                <span className="text-xs text-muted-foreground flex items-center gap-1">
-                  <Clock className="w-3 h-3" /> Academic Year {currentCollege.contractPeriod}
-                </span>
-              </div>
-              <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-foreground">
-                {currentCollege.name}
-              </h1>
-              <p className="text-sm text-muted-foreground">
-                Placement Admin: <strong className="text-foreground">{currentCollege.adminName}</strong> ({currentCollege.adminEmail}) • Authorized Domains: <span className="font-mono text-blue-600 dark:text-blue-300 text-xs">{(currentCollege.domains && currentCollege.domains.length > 0) ? currentCollege.domains.map(d => `@${d}`).join(", ") : "Manual Roster (Domain Mapping Optional)"}</span>
-              </p>
-            </div>
-
-            <div className="flex items-center gap-3 flex-wrap">
-              <Button
-                onClick={() => {
-                  setAddStudentTab("single");
-                  setAddStudentOpen(true);
-                }}
-                className="bg-blue-600 hover:bg-blue-500 text-white text-xs h-10 rounded-xl px-4 shadow-md shadow-blue-500/20 font-semibold cursor-pointer"
-              >
-                <UserPlus className="w-4 h-4 mr-2" />
-                Manually Add Students
-              </Button>
-              <div className="p-3 bg-muted/50 dark:bg-muted/30 rounded-xl border border-border text-center min-w-[90px]">
-                <div className="text-2xl font-bold text-foreground">{students.length}</div>
-                <div className="text-[11px] text-muted-foreground uppercase tracking-wider">Registered</div>
-              </div>
-              <div className="p-3 bg-muted/50 dark:bg-muted/30 rounded-xl border border-border text-center min-w-[90px]">
-                <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-                  {analytics?.placementReadyPercentage || 0}%
-                </div>
-                <div className="text-[11px] text-muted-foreground uppercase tracking-wider">Ready Rate</div>
-              </div>
-              <div className="p-3 bg-muted/50 dark:bg-muted/30 rounded-xl border border-border text-center min-w-[90px]">
-                <div className="text-2xl font-bold text-blue-600 dark:text-blue-300">{drives.length}</div>
-                <div className="text-[11px] text-muted-foreground uppercase tracking-wider">Mock Drives</div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Top KPI Metrics Cards */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <Card className="bg-card border-border backdrop-blur">
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between text-muted-foreground mb-2">
-                <span className="text-xs font-semibold uppercase tracking-wider">Students Roster</span>
-                <Users className="w-4 h-4 text-blue-600 dark:text-blue-300" />
-              </div>
-              <div className="text-2xl font-bold text-foreground">{students.length}</div>
-              <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-1">
-                <CheckCircle2 className="w-3 h-3" /> Manually enrolled & domain mapped
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card className="bg-card border-border backdrop-blur">
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between text-muted-foreground mb-2">
-                <span className="text-xs font-semibold uppercase tracking-wider">Mocks Conducted</span>
-                <Bot className="w-4 h-4 text-cyan-500" />
-              </div>
-              <div className="text-2xl font-bold text-foreground">{analytics?.totalInterviewsTaken || 0}</div>
-              <p className="text-[11px] text-muted-foreground mt-1">
-                AI technical & coding sessions
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card className="bg-card border-border backdrop-blur">
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between text-muted-foreground mb-2">
-                <span className="text-xs font-semibold uppercase tracking-wider">Avg AI Score</span>
-                <Award className="w-4 h-4 text-amber-500" />
-              </div>
-              <div className="text-2xl font-bold text-amber-500">{analytics?.averageScore || 0}%</div>
-              <p className="text-[11px] text-muted-foreground mt-1">
-                DSA, System Design & Articulation
-              </p>
-            </CardContent>
-          </Card>
-
-          <Card className="bg-card border-border backdrop-blur">
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between text-muted-foreground mb-2">
-                <span className="text-xs font-semibold uppercase tracking-wider">Active Drives</span>
-                <Calendar className="w-4 h-4 text-pink-500" />
-              </div>
-              <div className="text-2xl font-bold text-pink-500">{drives.filter(d => d.status === "active").length}</div>
-              <p className="text-[11px] text-muted-foreground mt-1">
-                Scheduled placement rounds
-              </p>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Tab Navigation */}
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-          <div className="flex items-center justify-between flex-wrap gap-3 pb-2 border-b border-border">
-            <TabsList className="bg-card border border-border p-1 gap-2 rounded-full shadow-sm">
-              <TabsTrigger
-                value="students"
-                className="relative rounded-full data-[state=active]:text-white text-xs md:text-sm py-1.5 px-4 font-medium transition-all"
-              >
-                {activeTab === "students" && (
-                  <motion.div
-                    layoutId="active-dashboard-tab"
-                    className="absolute inset-0 bg-blue-600 rounded-full"
-                    transition={{ type: "spring", bounce: 0.2, duration: 0.6 }}
-                  />
-                )}
-                <span className="relative z-10 flex items-center">
-                  <Users className="w-4 h-4 mr-1.5" />
-                  Registered Students ({students.length})
-                </span>
-              </TabsTrigger>
-              <TabsTrigger
-                value="drives"
-                className="relative rounded-full data-[state=active]:text-white text-xs md:text-sm py-1.5 px-4 font-medium transition-all"
-              >
-                {activeTab === "drives" && (
-                  <motion.div
-                    layoutId="active-dashboard-tab"
-                    className="absolute inset-0 bg-blue-600 rounded-full"
-                    transition={{ type: "spring", bounce: 0.2, duration: 0.6 }}
-                  />
-                )}
-                <span className="relative z-10 flex items-center">
-                  <Calendar className="w-4 h-4 mr-1.5" />
-                  Scheduled Interviews ({drives.length})
-                </span>
-              </TabsTrigger>
-              <TabsTrigger
-                value="analytics"
-                className="relative rounded-full data-[state=active]:text-white text-xs md:text-sm py-1.5 px-4 font-medium transition-all"
-              >
-                {activeTab === "analytics" && (
-                  <motion.div
-                    layoutId="active-dashboard-tab"
-                    className="absolute inset-0 bg-blue-600 rounded-full"
-                    transition={{ type: "spring", bounce: 0.2, duration: 0.6 }}
-                  />
-                )}
-                <span className="relative z-10 flex items-center">
-                  <BarChart3 className="w-4 h-4 mr-1.5" />
-                  Placement Analytics
-                </span>
-              </TabsTrigger>
-
-            </TabsList>
-
-            <div className="flex items-center gap-2">
-              {activeTab === "students" && selectedStudentEmails.length > 0 && (
-                <div className="flex items-center gap-2 mr-1">
-                  <span className="text-xs text-blue-600 dark:text-blue-300 font-medium">
-                    {selectedStudentEmails.length} selected
-                  </span>
-                  <Button
-                    size="sm"
-                    onClick={handleScheduleForSelectedStudents}
-                    className="bg-blue-600 hover:bg-blue-500 text-white text-xs h-8 cursor-pointer"
+      {/* Registered students */}
+      {activeTab === "students" && (
+        <section className="mt-6 overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(40,33,26,0.03)]">
+          <div className="flex flex-col gap-4 p-4 md:p-5 xl:flex-row xl:items-center xl:justify-between">
+            <h2 className="text-base font-semibold">
+              Registered Students <span className="text-muted-foreground">({students.length})</span>
+            </h2>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar" role="group" aria-label="Filter by readiness">
+                {STATUS_FILTERS.map(filter => (
+                  <button
+                    key={filter.id}
+                    type="button"
+                    aria-pressed={statusFilter === filter.id}
+                    onClick={() => setStatusFilter(filter.id)}
+                    className={`h-9 whitespace-nowrap rounded-full px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      statusFilter === filter.id
+                        ? "bg-muted font-semibold text-foreground"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
                   >
-                    <Plus className="w-3.5 h-3.5 mr-1" />
-                    Schedule Interview
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={handleRemoveSelectedStudents}
-                    className="border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 text-xs h-8 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5 mr-1" />
-                    Remove Selected
-                  </Button>
-                </div>
-              )}
-
-              <Button
-                size="sm"
-                onClick={() => {
-                  setAddStudentTab("single");
-                  setAddStudentOpen(true);
-                }}
-                className="bg-blue-600 hover:bg-blue-500 text-white text-xs h-8 rounded-full px-4 shadow-sm cursor-pointer"
-              >
-                <UserPlus className="w-3.5 h-3.5 mr-1.5" />
-                Manually Add Student
-              </Button>
-            </div>
-          </div>
-
-          {/* TAB 1: Registered Students Directory */}
-          <TabsContent value="students" className="space-y-4 mt-0">
-            {/* Search & Filter Bar */}
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-card p-3 rounded-xl border border-border">
-              <div className="relative w-full sm:w-80">
-                <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground/70" />
+                    {filter.label}
+                  </button>
+                ))}
+              </div>
+              <div className="relative sm:w-64">
+                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   placeholder="Search students"
+                  aria-label="Search students"
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
-                  className="bg-muted/40 dark:bg-muted/30 border-border pl-9 text-xs text-white placeholder:text-gray-500 h-9"
+                  className="h-10 rounded-xl bg-background pl-9 text-sm"
                 />
               </div>
-
-              <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-                <span className="text-xs text-gray-400 flex items-center gap-1">
-                  <Filter className="w-3.5 h-3.5" /> Filter:
-                </span>
-                <div className="flex items-center gap-1 bg-muted/40 dark:bg-muted/30 p-1 rounded-full border border-border">
-                  {[
-                    { id: "all", label: "All" },
-                    { id: "ready", label: "Ready (80%+)" },
-                    { id: "intermediate", label: "Intermediate" },
-                    { id: "needs_practice", label: "Needs Prep" }
-                  ].map(filter => (
-                    <button
-                      key={filter.id}
-                      onClick={() => setStatusFilter(filter.id)}
-                      className={`relative text-xs px-2.5 py-1 rounded-full transition-colors ${statusFilter === filter.id
-                          ? "text-white font-medium"
-                          : "text-muted-foreground hover:text-foreground"
-                        }`}
-                    >
-                      {statusFilter === filter.id && (
-                        <motion.div
-                          layoutId="active-filter-tab"
-                          className="absolute inset-0 bg-blue-600 rounded-full"
-                          transition={{ type: "spring", bounce: 0.2, duration: 0.6 }}
-                        />
-                      )}
-                      <span className="relative z-10">{filter.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
             </div>
+          </div>
 
-            {/* Students Table */}
-            <div className="rounded-xl border border-border bg-card overflow-hidden">
-              <Table>
-                <TableHeader className="bg-muted/40 dark:bg-muted/30">
-                  <TableRow className="border-border hover:bg-transparent">
-                    <TableHead className="w-10">
-                      <Checkbox
-                        checked={
-                          filteredStudents.length > 0 &&
-                          selectedStudentEmails.length === filteredStudents.length
-                        }
-                        onCheckedChange={handleSelectAllFilteredStudents}
-                      />
-                    </TableHead>
-                    <TableHead className="text-xs font-semibold text-foreground/80">Student & Email</TableHead>
-                    <TableHead className="text-xs font-semibold text-foreground/80">Branch & Batch</TableHead>
-                    <TableHead className="text-xs font-semibold text-foreground/80">Target Role</TableHead>
-                    <TableHead className="text-xs font-semibold text-foreground/80 text-center">Enrollment</TableHead>
-                    <TableHead className="text-xs font-semibold text-foreground/80 text-center">Mocks</TableHead>
-                    <TableHead className="text-xs font-semibold text-foreground/80 text-center">Avg AI Score</TableHead>
-                    <TableHead className="text-xs font-semibold text-foreground/80">Placement Readiness</TableHead>
-                    <TableHead className="text-xs font-semibold text-foreground/80 text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredStudents.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={9} className="text-center py-16 text-muted-foreground">
-                        <div className="w-14 h-14 mx-auto mb-4 rounded-full bg-blue-100 dark:bg-blue-950/50 flex items-center justify-center text-blue-600 dark:text-blue-400">
-                          <Users className="w-7 h-7" />
-                        </div>
-                        <h4 className="font-bold text-foreground text-base mb-1.5">No Registered Students in {currentCollege.name}</h4>
-                        <p className="text-xs text-muted-foreground max-w-md mx-auto mb-5 leading-relaxed">
-                          You can manually enroll individual students or import a batch list of emails right now. Domain mapping is optional and not required.
-                        </p>
-                        <Button
-                          size="sm"
-                          onClick={() => {
-                            setAddStudentTab("single");
-                            setAddStudentOpen(true);
-                          }}
-                          className="bg-blue-600 hover:bg-blue-500 text-white text-xs h-9 rounded-full px-5 shadow-md shadow-blue-500/20 cursor-pointer"
-                        >
-                          <UserPlus className="w-4 h-4 mr-2" />
-                          Manually Add Students Now
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    filteredStudents.map(student => {
-                      const isSelected = selectedStudentEmails.includes(student.email);
-                      return (
-                        <TableRow
-                          key={student.id}
-                          className={`border-border/50 transition-colors ${isSelected ? "bg-blue-600/10" : "hover:bg-muted/40 dark:bg-muted/30"
-                            }`}
-                        >
-                          <TableCell>
-                            <Checkbox
-                              checked={isSelected}
-                              onCheckedChange={() => toggleSelectStudent(student.email)}
-                            />
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex items-center gap-3">
-                              <div className="w-8 h-8 bg-blue-600/30 border border-blue-500/30 flex items-center justify-center font-bold text-xs text-blue-600 dark:text-blue-300">
-                                {student.fullName.slice(0, 2).toUpperCase()}
-                              </div>
-                              <div>
-                                <div className="font-semibold text-sm text-foreground flex items-center gap-1.5">
-                                  {formatDisplayName(student.fullName)}
-                                </div>
-                                <div className="text-xs text-muted-foreground font-mono flex items-center gap-1">
-                                  <Mail className="w-3 h-3 text-muted-foreground/70" />
-                                  {student.email}
-                                </div>
-                              </div>
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <div className="text-xs text-foreground/80">{student.branch}</div>
-                            <div className="text-[11px] text-muted-foreground/80 font-mono">{student.batch}</div>
-                          </TableCell>
-                          <TableCell>
-                            <span className="text-xs text-foreground/80">{student.targetRole}</span>
-                          </TableCell>
-                          <TableCell className="text-center">
-                            {student.enrollmentType === "manual" ? (
-                              <Badge variant="outline" className="bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border-purple-200 dark:border-purple-800 text-[10px] font-normal">
-                                Manual
-                              </Badge>
-                            ) : (
-                              <Badge variant="outline" className="bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800 text-[10px] font-normal">
-                                Domain
-                              </Badge>
-                            )}
-                          </TableCell>
-                          <TableCell className="text-center">
-                            <Badge variant="outline" className="border-border text-foreground/80 font-mono text-xs">
-                              {student.interviewsCompleted}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="text-center">
-                            {student.averageScorePending && student.averageScore === 0 ? (
-                              <Badge variant="outline" className="bg-amber-500/10 text-amber-600 dark:text-amber-300 border-amber-500/30 text-[10px]">
-                                Pending
-                              </Badge>
-                            ) : (
-                              <span className={`font-bold text-sm font-mono ${student.averageScore >= 85 ? "text-emerald-600 dark:text-emerald-400" :
-                                  student.averageScore >= 70 ? "text-amber-600 dark:text-amber-400" : "text-rose-600 dark:text-rose-400"
-                                }`}>
-                                {student.averageScore}%
-                              </span>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            <Badge className={`text-[11px] px-2.5 py-1 whitespace-nowrap border ${student.averageScorePending && student.averageScore === 0
-                                ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30"
-                                : student.readinessStatus === "Placement Ready"
-                                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
-                                : student.readinessStatus === "Intermediate"
-                                  ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30"
-                                  : "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30"
-                              }`}>
-                              {student.averageScorePending && student.averageScore === 0 ? "Score Pending" : student.readinessStatus}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <div className="flex items-center justify-end gap-1.5">
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => setSelectedStudentForReport(student)}
-                                className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/50"
-                                title="View Assessment Report"
-                              >
-                                Report
-                              </Button>
-                              <Button
-                                size="sm"
-                                onClick={() => handleScheduleForSingleStudent(student.email)}
-                                className="h-8 px-2.5 text-xs bg-blue-600/30 hover:bg-blue-600 text-blue-600 dark:text-blue-300 hover:text-white border border-blue-500/30"
-                                title="Schedule Interview"
-                              >
-                                Schedule
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => handleRemoveStudent(student.email, student.fullName)}
-                                className="h-8 w-8 p-0 text-muted-foreground hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30"
-                                title="Remove Student from College"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </Button>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-          </TabsContent>
-
-          {/* TAB 2: Scheduled Placement Drives */}
-          <TabsContent value="drives" className="space-y-4 mt-0">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-semibold text-foreground">Campus Mock Placement Drives</h3>
-                <p className="text-xs text-muted-foreground">
-                  Custom mock interview assessments assigned to students by your college training & placement cell.
-                </p>
-              </div>
+          {selectedStudentEmails.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-border bg-muted px-4 py-2.5 md:px-5">
+              <span className="mr-auto text-sm font-semibold">
+                {selectedStudentEmails.length} selected
+              </span>
               <Button
-                onClick={() => {
-                  setEditingDrive(null);
-                  setPreSelectedEmailsForSchedule([]);
-                  setScheduleModalOpen(true);
-                }}
-                className="bg-blue-600 hover:bg-blue-500 text-white text-xs rounded-full"
+                size="sm"
+                variant="ghost"
+                onClick={handleRemoveSelectedStudents}
+                className="text-red-700 hover:bg-red-500/10 hover:text-red-700 dark:text-red-400 dark:hover:text-red-400"
               >
-                <Plus className="w-3.5 h-3.5 mr-1" />
+                <Trash2 />
+                Remove Selected
+              </Button>
+              <Button size="sm" onClick={handleScheduleForSelectedStudents}>
+                <Plus />
                 Schedule Interview
               </Button>
             </div>
+          )}
 
-            {drives.length === 0 ? (
-              <div className="text-center py-16 p-6 rounded-xl border border-border bg-card text-muted-foreground">
-                <Calendar className="w-10 h-10 mx-auto mb-3 text-muted-foreground/60" />
-                <h4 className="font-semibold text-foreground text-sm mb-1">No Placement Drives Scheduled Yet</h4>
-                <p className="text-xs text-muted-foreground max-w-sm mx-auto mb-4">
-                  Schedule customized mock interviews and placement drives for your college students.
-                </p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {drives.map(drive => (
-                  <Card
-                    key={drive.id}
-                    className="bg-card border-border text-foreground overflow-hidden hover:border-blue-500/40 transition-all cursor-pointer group"
-                    onClick={() => navigate(`/college/drive/${drive.id}`)}
+          <Table className="min-w-[1000px]">
+            <TableHeader>
+              <TableRow className="border-t border-border bg-muted/40 hover:bg-muted/40 [&>th]:h-11 [&>th]:whitespace-nowrap [&>th]:px-3 [&>th]:text-xs [&>th]:font-semibold">
+                <TableHead className="w-12 !pl-5">
+                  <Checkbox
+                    aria-label="Select all students"
+                    checked={filteredStudents.length > 0 && selectedStudentEmails.length === filteredStudents.length}
+                    onCheckedChange={handleSelectAllFilteredStudents}
+                  />
+                </TableHead>
+                <TableHead>Student & Email</TableHead>
+                <TableHead>Branch & Batch</TableHead>
+                <TableHead>Target Role</TableHead>
+                <TableHead>Enrollment</TableHead>
+                <TableHead className="text-right">Mocks</TableHead>
+                <TableHead className="text-right">Avg AI Score</TableHead>
+                <TableHead>Placement Readiness</TableHead>
+                <TableHead className="!pr-5 text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filteredStudents.map(student => {
+                const isSelected = selectedStudentEmails.includes(student.email);
+                const isScorePending = Boolean(student.averageScorePending) && student.averageScore === 0;
+                return (
+                  <TableRow
+                    key={student.id}
+                    className={`[&>td]:px-3 [&>td]:py-3 ${isSelected ? "bg-muted/60 hover:bg-muted/60" : "hover:bg-muted/40"}`}
                   >
-                    <div className="p-5 space-y-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2">
-                            <Badge className={`text-[10px] px-2 py-0.5 uppercase tracking-wider ${drive.status === "active" ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30" :
-                                drive.status === "scheduled" ? "bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-400/30" :
-                                  "bg-muted text-muted-foreground border-border"
-                              }`}>
-                              {drive.status}
-                            </Badge>
-                            <span className="text-xs text-muted-foreground font-mono">
-                              {drive.durationMinutes} mins • Benchmark: {drive.passingScore}%
-                            </span>
-                          </div>
-                          <h4 className="text-base font-bold text-foreground group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
-                            {drive.title}
-                          </h4>
-                          <p className="text-xs text-muted-foreground flex items-center gap-1">
-                            <BookOpen className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                            <span>{drive.customQuestions?.length || 0} Questions Selected</span>
-                          </p>
+                    <TableCell className="!pl-5">
+                      <Checkbox
+                        aria-label={`Select ${student.email}`}
+                        checked={isSelected}
+                        onCheckedChange={() => toggleSelectStudent(student.email)}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">
+                          {student.fullName.slice(0, 2).toUpperCase()}
                         </div>
-                        <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-                          {drive.interviewUrl && (
-                            <Button
-                              type="button"
-                              size="icon"
-                              variant="ghost"
-                              title="Copy Direct Interview Link"
-                              onClick={() => {
-                                const origin = typeof window !== "undefined" ? window.location.origin : "https://www.tryvoke.in";
-                                const normalizedLink = drive.interviewUrl!.replace(/^https?:\/\/[^/]+/, origin);
-                                navigator.clipboard.writeText(normalizedLink);
-                                toast.success("Interview link copied!");
-                              }}
-                              className="h-8 w-8 text-muted-foreground hover:text-blue-500 hover:bg-blue-500/10"
-                            >
-                              <Copy className="w-3.5 h-3.5" />
-                            </Button>
-                          )}
-                          <Button
-                            type="button"
-                            size="icon"
-                            variant="ghost"
-                            title="Edit Drive & Questions"
-                            onClick={() => {
-                              setEditingDrive(drive);
-                              setScheduleModalOpen(true);
-                            }}
-                            className="h-8 w-8 text-muted-foreground hover:text-foreground hover:bg-muted"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </Button>
-                          <Button
-                            type="button"
-                            size="icon"
-                            variant="ghost"
-                            title="Delete Drive"
-                            onClick={() => setDriveToDelete(drive)}
-                            className="h-8 w-8 text-rose-500 hover:text-rose-400 hover:bg-rose-500/10"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </Button>
+                        <div className="min-w-0">
+                          <div className="font-semibold">{formatDisplayName(student.fullName)}</div>
+                          <div className="text-xs text-muted-foreground">{student.email}</div>
                         </div>
                       </div>
-
-                      <div className="bg-muted/40 dark:bg-muted/30 p-3 rounded-lg border border-border/50 space-y-2">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-muted-foreground">Candidate Participation:</span>
-                          <span className="font-semibold text-foreground">
-                            {drive.completedCount} / {drive.candidatesCount} Completed
-                          </span>
-                        </div>
-                        <div className="w-full h-1.5 bg-muted/50 rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-emerald-600 rounded-full"
-                            style={{
-                              width: `${drive.candidatesCount > 0 ? (drive.completedCount / drive.candidatesCount) * 100 : 0}%`
-                            }}
-                          />
-                        </div>
-                        <div className="flex items-center justify-between text-[11px] text-gray-400 pt-1">
-                          <span>Window: {drive.scheduledDate} → {drive.deadlineDate}</span>
-                          {drive.completedCount > 0 && (
-                            <span className="text-emerald-600 dark:text-emerald-300 font-semibold">Avg Score: {drive.avgScore}%</span>
-                          )}
-                        </div>
-                      </div>
-
-                      {drive.targetCompanies && drive.targetCompanies.length > 0 && (
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[11px] text-muted-foreground/70">Benchmarked against:</span>
-                          {drive.targetCompanies.map(c => (
-                            <Badge key={c} variant="outline" className="text-[10px] border-border text-foreground/80">
-                              {c}
-                            </Badge>
-                          ))}
-                        </div>
+                    </TableCell>
+                    <TableCell>
+                      <div>{student.branch}</div>
+                      <div className="text-xs text-muted-foreground">{student.batch}</div>
+                    </TableCell>
+                    <TableCell>{student.targetRole}</TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {student.enrollmentType === "manual" ? "Manual" : "Domain"}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{student.interviewsCompleted}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {isScorePending ? (
+                        <span className="text-amber-700 dark:text-amber-300">Pending</span>
+                      ) : (
+                        <span
+                          className={`font-semibold ${
+                            student.averageScore >= 85
+                              ? "text-emerald-700 dark:text-emerald-400"
+                              : student.averageScore >= 70
+                                ? "text-amber-700 dark:text-amber-400"
+                                : "text-rose-700 dark:text-rose-400"
+                          }`}
+                        >
+                          {student.averageScore}%
+                        </span>
                       )}
-
-                      <div className="pt-2 flex items-center justify-between border-t border-border/50 text-xs text-blue-600 dark:text-blue-300 font-medium">
-                        <span>View Candidates & Results Leaderboard</span>
-                        <ArrowUpRight className="w-4 h-4 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-transform" />
-                      </div>
-                    </div>
-                  </Card>
-                ))}
-              </div>
-            )}
-          </TabsContent>
-
-          {/* TAB 3: Placement Analytics */}
-          <TabsContent value="analytics" className="space-y-6 mt-0">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* Skill Competency Breakdown */}
-              <Card className="bg-card border-border text-foreground">
-                <CardHeader>
-                  <CardTitle className="text-base flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-blue-400" />
-                    Institutional Skill Competency Averages
-                  </CardTitle>
-                  <CardDescription className="text-xs text-muted-foreground">
-                    Evaluated across all AI mock interviews taken by {college.shortName} students.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                  {[
-                    { label: "Data Structures & Algorithms", value: analytics?.skillAverages.dsa || 85, color: "bg-emerald-600 dark:bg-emerald-300" },
-                    { label: "System Design & Architecture", value: analytics?.skillAverages.systemDesign || 80, color: "bg-cyan-600 dark:bg-cyan-300" },
-                    { label: "Technical Articulation & Communication", value: analytics?.skillAverages.communication || 88, color: "bg-blue-600 dark:bg-blue-300" },
-                    { label: "Problem Solving & Complexity Analysis", value: analytics?.skillAverages.problemSolving || 86, color: "bg-amber-600 dark:bg-amber-300" }
-                  ].map(skill => (
-                    <div key={skill.label} className="space-y-1.5">
-                      <div className="flex justify-between text-xs">
-                        <span className="text-black dark:text-gray-300 font-medium">{skill.label}</span>
-                        <span className="font-bold text-black dark:text-white font-mono">{skill.value}%</span>
-                      </div>
-                      <div className="w-full h-2 bg-muted/50 rounded-full overflow-hidden">
-                        <div
-                          className={`h-full ${skill.color} rounded-full`}
-                          style={{ width: `${skill.value}%` }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
-
-              {/* Score Distribution */}
-              <Card className="bg-card border-border text-foreground">
-                <CardHeader>
-                  <CardTitle className="text-base flex items-center gap-2">
-                    <BarChart3 className="w-4 h-4 text-indigo-400" />
-                    Candidate Score Distribution
-                  </CardTitle>
-                  <CardDescription className="text-xs text-muted-foreground">
-                    Placement readiness tier distribution across active candidates.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  {(analytics?.scoreDistribution || []).map(dist => (
-                    <div key={dist.range} className="flex items-center justify-between p-3 rounded-lg bg-muted/40 dark:bg-muted/30 border border-border/50">
-                      <span className="text-xs font-semibold text-foreground/80">{dist.range}</span>
-                      <div className="flex items-center gap-2">
-                        <Badge className="bg-blue-600/30 text-blue-600 dark:text-blue-300 border-blue-500/30 font-mono text-xs">
-                          {dist.count} student{dist.count !== 1 ? "s" : ""}
-                        </Badge>
-                      </div>
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
-            </div>
-
-            {/* Top Placement Performers */}
-            <Card className="bg-card border-border text-foreground">
-              <CardHeader>
-                <CardTitle className="text-base flex items-center gap-2">
-                  <Trophy className="w-4 h-4 text-amber-400" />
-                  Top Placement-Ready Candidates for Tier-1 Referrals
-                </CardTitle>
-                <CardDescription className="text-xs text-muted-foreground">
-                  Highest ranking candidates ready for direct corporate placement drives.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-3">
-                  {(analytics?.topPerformers || []).map((student, idx) => (
-                    <div
-                      key={student.id}
-                      className="flex items-center justify-between p-3.5 rounded-xl bg-muted/40 dark:bg-muted/30 border border-border/50 hover:border-blue-500/30 transition-all"
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs ${idx === 0 ? "bg-amber-500/20 text-amber-600 dark:text-amber-300 border border-amber-500/40" :
-                            idx === 1 ? "bg-slate-300/20 text-slate-600 dark:text-slate-300 border border-slate-700/60 dark:border-slate-300/40" :
-                              "bg-amber-700/20 text-amber-600 dark:text-amber-300 border border-amber-700/40"
-                          }`}>
-                          #{idx + 1}
-                        </div>
-                        <div>
-                          <div className="font-semibold text-sm text-foreground">{formatDisplayName(student.fullName)}</div>
-                          <div className="text-xs text-muted-foreground">{student.email} • {student.targetRole}</div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-3">
-                        <div className="text-right">
-                          <div className="font-bold text-emerald-400 text-sm">{student.averageScore}%</div>
-                          <div className="text-[10px] text-muted-foreground">{student.interviewsCompleted} mocks</div>
-                        </div>
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        variant="outline"
+                        className={`whitespace-nowrap border-transparent font-medium ${
+                          isScorePending || student.readinessStatus === "Intermediate"
+                            ? TONE.warn
+                            : student.readinessStatus === "Placement Ready"
+                              ? TONE.good
+                              : TONE.bad
+                        }`}
+                      >
+                        {isScorePending ? "Score Pending" : student.readinessStatus}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="!pr-5">
+                      <div className="flex items-center justify-end gap-1">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setSelectedStudentForReport(student)}
+                          title="View Assessment Report"
+                        >
+                          Report
+                        </Button>
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => setSelectedStudentForReport(student)}
-                          className="border-border text-xs h-8 bg-transparent text-gray-600 dark:text-gray-300 hover:bg-muted/50"
+                          onClick={() => handleScheduleForSingleStudent(student.email)}
+                          className="bg-transparent"
+                          title="Schedule Interview"
                         >
-                          View Profile
+                          Schedule
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          onClick={() => handleRemoveStudent(student.email, student.fullName)}
+                          className="h-9 w-9 text-muted-foreground hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400"
+                          title="Remove Student from College"
+                          aria-label={`Remove ${student.email} from college`}
+                        >
+                          <Trash2 />
                         </Button>
                       </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+
+          {filteredStudents.length === 0 && (
+            <div className="px-6 py-16 text-center">
+              {students.length === 0 ? (
+                <>
+                  <h3 className="text-base font-semibold">No Registered Students in {currentCollege.name}</h3>
+                  <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
+                    You can manually enroll individual students or import a batch list of emails right now. Domain mapping is optional and not required.
+                  </p>
+                  <Button onClick={openAddStudent} className="mt-6 rounded-xl px-5 font-semibold">
+                    <UserPlus />
+                    Manually Add Students Now
+                  </Button>
+                </>
+              ) : (
+                <p className="text-sm text-muted-foreground">No students match this search and filter.</p>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Scheduled placement drives */}
+      {activeTab === "drives" && (
+        <section className="mt-6 overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(40,33,26,0.03)]">
+          <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between md:p-5">
+            <div>
+              <h2 className="text-base font-semibold">Campus Mock Placement Drives</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Custom mock interview assessments assigned to students by your college training & placement cell.
+              </p>
+            </div>
+            <Button
+              onClick={() => {
+                setEditingDrive(null);
+                setPreSelectedEmailsForSchedule([]);
+                setScheduleModalOpen(true);
+              }}
+              className="shrink-0 self-start rounded-xl font-semibold sm:self-auto"
+            >
+              <Plus />
+              Schedule Interview
+            </Button>
+          </div>
+
+          {drives.length === 0 ? (
+            <div className="border-t border-border px-6 py-16 text-center">
+              <h3 className="text-base font-semibold">No Placement Drives Scheduled Yet</h3>
+              <p className="mx-auto mt-2 max-w-sm text-sm text-muted-foreground">
+                Schedule customized mock interviews and placement drives for your college students.
+              </p>
+            </div>
+          ) : (
+            <ul className="divide-y divide-border border-t border-border">
+              {drives.map(drive => (
+                <li
+                  key={drive.id}
+                  onClick={() => navigate(`/college/drive/${drive.id}`)}
+                  className="group grid cursor-pointer gap-5 p-4 transition-colors hover:bg-muted/40 md:p-5 xl:grid-cols-[minmax(0,1fr)_280px_auto] xl:items-center xl:gap-8"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <button
+                        type="button"
+                        className="rounded text-left text-base font-semibold group-hover:text-voke-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:group-hover:text-voke-300"
+                      >
+                        {drive.title}
+                      </button>
+                      <Badge
+                        variant="outline"
+                        className={`border-transparent font-medium capitalize ${
+                          drive.status === "active" ? TONE.good : drive.status === "scheduled" ? TONE.info : TONE.neutral
+                        }`}
+                      >
+                        {drive.status}
+                      </Badge>
                     </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
+                    <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
+                      <span>{drive.durationMinutes} mins</span>
+                      <span>Benchmark: {drive.passingScore}%</span>
+                      <span>{drive.customQuestions?.length || 0} Questions Selected</span>
+                      <span>Window: {drive.scheduledDate} → {drive.deadlineDate}</span>
+                    </p>
+                    {drive.targetCompanies && drive.targetCompanies.length > 0 && (
+                      <p className="mt-1.5 text-sm text-muted-foreground">
+                        Benchmarked against: <span className="text-foreground">{drive.targetCompanies.join(", ")}</span>
+                      </p>
+                    )}
+                  </div>
 
+                  <div>
+                    <div className="flex items-baseline justify-between gap-3 text-sm">
+                      <span className="font-medium">
+                        {drive.completedCount} / {drive.candidatesCount} Completed
+                      </span>
+                      {drive.completedCount > 0 && (
+                        <span className="text-muted-foreground">Avg Score: {drive.avgScore}%</span>
+                      )}
+                    </div>
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
+                      <div
+                        className="h-full rounded-full bg-primary"
+                        style={{
+                          width: `${drive.candidatesCount > 0 ? (drive.completedCount / drive.candidatesCount) * 100 : 0}%`
+                        }}
+                      />
+                    </div>
+                    <div className="mt-2 flex items-center gap-1 text-sm font-medium text-voke-600 dark:text-voke-300">
+                      View Candidates & Results
+                      <ArrowUpRight className="h-4 w-4 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+                    </div>
+                  </div>
 
-        </Tabs>
-      </main>
+                  <div className="-ml-2 flex items-center gap-1 xl:ml-0" onClick={e => e.stopPropagation()}>
+                    {drive.interviewUrl && (
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        title="Copy Direct Interview Link"
+                        aria-label="Copy Direct Interview Link"
+                        onClick={() => {
+                          const origin = typeof window !== "undefined" ? window.location.origin : "https://www.tryvoke.in";
+                          const normalizedLink = drive.interviewUrl!.replace(/^https?:\/\/[^/]+/, origin);
+                          navigator.clipboard.writeText(normalizedLink);
+                          toast.success("Interview link copied!");
+                        }}
+                        className="h-9 w-9 text-muted-foreground hover:text-foreground"
+                      >
+                        <Copy />
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      title="Edit Drive & Questions"
+                      aria-label="Edit Drive & Questions"
+                      onClick={() => {
+                        setEditingDrive(drive);
+                        setScheduleModalOpen(true);
+                      }}
+                      className="h-9 w-9 text-muted-foreground hover:text-foreground"
+                    >
+                      <Edit3 />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      title="Delete Drive"
+                      aria-label="Delete Drive"
+                      onClick={() => setDriveToDelete(drive)}
+                      className="h-9 w-9 text-muted-foreground hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400"
+                    >
+                      <Trash2 />
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {/* Placement analytics */}
+      {activeTab === "analytics" && (
+        <div className="mt-6 space-y-6">
+          <div className="grid gap-6 xl:grid-cols-[3fr_2fr]">
+            <section className="rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(40,33,26,0.03)] p-5 md:p-6">
+              <h2 className="text-base font-semibold">Institutional Skill Competency Averages</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Evaluated across all AI mock interviews taken by {currentCollege.shortName} students.
+              </p>
+              <div className="mt-6 space-y-5">
+                {[
+                  { label: "Data Structures & Algorithms", value: analytics?.skillAverages.dsa || 85 },
+                  { label: "System Design & Architecture", value: analytics?.skillAverages.systemDesign || 80 },
+                  { label: "Technical Articulation & Communication", value: analytics?.skillAverages.communication || 88 },
+                  { label: "Problem Solving & Complexity Analysis", value: analytics?.skillAverages.problemSolving || 86 }
+                ].map(skill => (
+                  <div key={skill.label}>
+                    <div className="flex justify-between gap-4 text-sm">
+                      <span>{skill.label}</span>
+                      <span className="font-semibold tabular-nums">{skill.value}%</span>
+                    </div>
+                    <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted">
+                      <div className="h-full rounded-full bg-primary" style={{ width: `${skill.value}%` }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(40,33,26,0.03)] p-5 md:p-6">
+              <h2 className="text-base font-semibold">Candidate Score Distribution</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Placement readiness tier distribution across active candidates.
+              </p>
+              <div className="mt-6 space-y-5">
+                {scoreDistribution.map(dist => (
+                  <div key={dist.range}>
+                    <div className="flex justify-between gap-4 text-sm">
+                      <span>{dist.range}</span>
+                      <span className="whitespace-nowrap font-semibold tabular-nums">
+                        {dist.count} student{dist.count !== 1 ? "s" : ""}
+                      </span>
+                    </div>
+                    <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted">
+                      <div
+                        className="h-full rounded-full bg-primary"
+                        style={{ width: `${distributionTotal > 0 ? (dist.count / distributionTotal) * 100 : 0}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+
+          <section className="overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(40,33,26,0.03)]">
+            <div className="p-5 md:p-6">
+              <h2 className="text-base font-semibold">Top Placement-Ready Candidates for Tier-1 Referrals</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Highest ranking candidates ready for direct corporate placement drives.
+              </p>
+            </div>
+            <ol className="divide-y divide-border border-t border-border empty:hidden">
+              {(analytics?.topPerformers || []).map((student, idx) => (
+                <li key={student.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4 md:px-6">
+                  <span className="w-6 text-sm font-semibold tabular-nums text-muted-foreground">{idx + 1}</span>
+                  <div className="min-w-0 flex-1 basis-48">
+                    <div className="font-semibold">{formatDisplayName(student.fullName)}</div>
+                    <div className="break-words text-sm text-muted-foreground">
+                      {student.email} • {student.targetRole}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-semibold tabular-nums">{student.averageScore}%</div>
+                    <div className="text-xs text-muted-foreground">{student.interviewsCompleted} mocks</div>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setSelectedStudentForReport(student)}
+                    className="bg-transparent"
+                  >
+                    View Profile
+                  </Button>
+                </li>
+              ))}
+            </ol>
+          </section>
+        </div>
+      )}
 
       {/* Manually Add Student Modal */}
       <Dialog open={addStudentOpen} onOpenChange={setAddStudentOpen}>
-        <DialogContent className="max-w-lg bg-card border-border text-foreground p-6 shadow-2xl rounded-2xl">
+        <DialogContent className="college-portal max-w-lg bg-card border-border text-foreground p-6 shadow-2xl rounded-2xl">
           <DialogHeader className="border-b border-border pb-3">
             <DialogTitle className="text-lg font-bold text-foreground flex items-center gap-2">
-              <UserPlus className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+              <UserPlus className="w-5 h-5 text-voke-600 dark:text-voke-400" />
               Manually Add Students to College Roster
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
@@ -1392,7 +1172,7 @@ const CollegeAdminDashboard = () => {
                   </Button>
                   <Button
                     type="submit"
-                    className="bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-sm cursor-pointer"
+                    className="bg-primary hover:bg-primary/90 text-white text-xs font-semibold shadow-sm cursor-pointer"
                   >
                     <UserPlus className="w-3.5 h-3.5 mr-1.5" />
                     Manually Add Student
@@ -1406,7 +1186,7 @@ const CollegeAdminDashboard = () => {
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
                     <Label className="text-xs text-foreground/80 font-medium">Paste Student Emails</Label>
-                    <span className="text-[11px] text-blue-600 dark:text-blue-400 font-mono font-medium">
+                    <span className="text-[11px] text-voke-600 dark:text-voke-400 tabular-nums font-medium">
                       {uniqueBulkCount} valid {uniqueBulkCount === 1 ? 'student' : 'students'} detected
                     </span>
                   </div>
@@ -1415,7 +1195,7 @@ const CollegeAdminDashboard = () => {
                     placeholder="Enter emails separated by commas or new lines, e.g.:&#10;aarav.sharma@gmail.com&#10;Priya Patel <priya.patel@yahoo.com>&#10;rohit@college.edu.in"
                     value={bulkEmailsText}
                     onChange={e => setBulkEmailsText(e.target.value)}
-                    className="w-full rounded-md border border-border bg-muted/40 dark:bg-muted/30 p-2.5 text-xs text-foreground font-mono focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    className="w-full rounded-md border border-border bg-muted/40 dark:bg-muted/30 p-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-voke-500"
                     required
                   />
                   <p className="text-[11px] text-muted-foreground/70">
@@ -1484,7 +1264,7 @@ const CollegeAdminDashboard = () => {
                   <Button
                     type="submit"
                     disabled={uniqueBulkCount === 0}
-                    className="bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-sm cursor-pointer"
+                    className="bg-primary hover:bg-primary/90 text-white text-xs font-semibold shadow-sm cursor-pointer"
                   >
                     <UserPlus className="w-3.5 h-3.5 mr-1.5" />
                     Enroll {uniqueBulkCount > 0 ? `${uniqueBulkCount} Students` : 'Students'}
@@ -1512,9 +1292,9 @@ const CollegeAdminDashboard = () => {
 
       {/* Delete Drive Confirmation Dialog */}
       <Dialog open={!!driveToDelete} onOpenChange={(open) => !open && setDriveToDelete(null)}>
-        <DialogContent className="sm:max-w-[425px] bg-card border-border text-foreground">
+        <DialogContent className="college-portal sm:max-w-[425px] bg-card border-border text-foreground">
           <DialogHeader>
-            <DialogTitle className="text-rose-600 dark:text-rose-400 flex items-center gap-2">
+            <DialogTitle className="text-rose-600 dark:text-rose-400 flex items-center gap-2 text-lg font-bold">
               <Trash2 className="w-5 h-5" />
               Delete Interview Drive
             </DialogTitle>
@@ -1548,11 +1328,11 @@ const CollegeAdminDashboard = () => {
       {/* Candidate AI Evaluation Report Modal */}
       {selectedCandidateForReport && (
         <Dialog open={!!selectedCandidateForReport} onOpenChange={() => setSelectedCandidateForReport(null)}>
-          <DialogContent className="max-w-2xl max-h-[88vh] overflow-y-auto bg-card border-border text-foreground p-6 shadow-2xl rounded-2xl">
+          <DialogContent className="college-portal max-w-2xl max-h-[88vh] overflow-y-auto bg-card border-border text-foreground p-6 shadow-2xl rounded-2xl">
             <DialogHeader className="border-b border-border pb-4">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-3 pr-8">
                 <DialogTitle className="text-lg font-bold text-foreground flex items-center gap-2">
-                  <FileText className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+                  <FileText className="w-5 h-5 text-voke-600 dark:text-voke-400" />
                   Candidate Assessment Report
                 </DialogTitle>
                 <Badge className={
@@ -1577,17 +1357,17 @@ const CollegeAdminDashboard = () => {
                   <h3 className="font-bold text-base text-foreground">
                     {formatDisplayName(selectedCandidateForReport.candidate.studentName) || selectedCandidateForReport.candidate.studentEmail}
                   </h3>
-                  <p className="text-xs text-muted-foreground font-mono">
+                  <p className="text-xs text-muted-foreground tabular-nums">
                     {selectedCandidateForReport.candidate.studentEmail}
                   </p>
-                  <p className="text-xs text-blue-600 dark:text-blue-400 mt-0.5">
+                  <p className="text-xs text-voke-600 dark:text-voke-400 mt-0.5">
                     Completed: {formatCleanDate(selectedCandidateForReport.candidate.completedAt)}
                   </p>
                 </div>
 
                 <div className="text-right">
                   <div className="text-[10px] text-muted-foreground uppercase font-semibold">Overall Score</div>
-                  <div className={`text-2xl font-extrabold font-mono ${(selectedCandidateForReport.candidate.score || 0) >= (selectedCandidateForReport.drive.passingScore || 75)
+                  <div className={`text-2xl font-extrabold tabular-nums ${(selectedCandidateForReport.candidate.score || 0) >= (selectedCandidateForReport.drive.passingScore || 75)
                       ? "text-emerald-600 dark:text-emerald-400"
                       : "text-rose-600 dark:text-rose-400"
                     }`}>
@@ -1618,7 +1398,7 @@ const CollegeAdminDashboard = () => {
                     <ShieldCheck className="w-4 h-4" />
                     Proctoring &amp; Tab-Focus Integrity
                   </span>
-                  <span className="font-mono font-bold">
+                  <span className="tabular-nums font-bold">
                     {selectedCandidateForReport.candidate.antiCheatViolations === 0
                       ? "Clean (0 Tab-Switch Violations)"
                       : `${selectedCandidateForReport.candidate.antiCheatViolations} Violation${selectedCandidateForReport.candidate.antiCheatViolations > 1 ? "s" : ""} Flagged`}
@@ -1671,7 +1451,7 @@ const CollegeAdminDashboard = () => {
                         <span className="font-bold text-foreground">
                           Q{idx + 1}: {ans.question}
                         </span>
-                        <Badge className={`text-[10px] font-mono font-bold ${ans.score >= (selectedCandidateForReport.drive.passingScore || 75)
+                        <Badge className={`text-[10px] tabular-nums font-bold ${ans.score >= (selectedCandidateForReport.drive.passingScore || 75)
                             ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
                             : "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30"
                           }`}>
@@ -1684,8 +1464,8 @@ const CollegeAdminDashboard = () => {
                         <p className="italic text-foreground/90">{ans.studentAnswer}</p>
                       </div>
 
-                      <div className="p-2.5 rounded-lg bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-500/20 text-blue-800 dark:text-blue-300">
-                        <strong className="text-blue-700 dark:text-blue-300 block text-[10px] uppercase mb-0.5">AI Feedback:</strong>
+                      <div className="p-2.5 rounded-lg bg-muted border border-border text-voke-800 dark:text-voke-300">
+                        <strong className="text-voke-700 dark:text-voke-300 block text-[10px] uppercase mb-0.5">AI Feedback:</strong>
                         <p>{ans.aiFeedback}</p>
                       </div>
                     </div>
@@ -1700,12 +1480,12 @@ const CollegeAdminDashboard = () => {
       {/* Comprehensive Student Interview Assessment & Feedback Report Dialog */}
       {selectedStudentForReport && (
         <Dialog open={!!selectedStudentForReport} onOpenChange={() => setSelectedStudentForReport(null)}>
-          <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto bg-card border-border text-foreground p-0 rounded-2xl shadow-2xl">
+          <DialogContent className="college-portal max-w-4xl max-h-[90vh] overflow-y-auto bg-card border-border text-foreground p-0 rounded-2xl shadow-2xl">
             {/* Clean Modal Header */}
             <div className="p-6 border-b border-border/80 bg-muted/20">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center font-bold text-base text-white shadow-sm">
+                  <div className="w-11 h-11 rounded-xl bg-primary flex items-center justify-center font-bold text-base text-white shadow-sm">
                     {selectedStudentForReport.fullName.slice(0, 2).toUpperCase()}
                   </div>
                   <div>
@@ -1747,7 +1527,7 @@ const CollegeAdminDashboard = () => {
                       handleScheduleForSingleStudent(selectedStudentForReport.email);
                       setSelectedStudentForReport(null);
                     }}
-                    className="bg-blue-600 hover:bg-blue-500 text-white text-xs gap-1.5 h-8 shadow-xs"
+                    className="bg-primary hover:bg-primary/90 text-white text-xs gap-1.5 h-8 shadow-xs"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     Schedule Interview
@@ -1758,7 +1538,7 @@ const CollegeAdminDashboard = () => {
 
             {loadingReportData ? (
               <div className="py-20 flex flex-col items-center justify-center gap-3 text-muted-foreground">
-                <RefreshCw className="w-8 h-8 animate-spin text-blue-500" />
+                <RefreshCw className="w-8 h-8 animate-spin text-voke-500" />
                 <p className="text-sm">Loading evaluation report...</p>
               </div>
             ) : (
@@ -1768,7 +1548,7 @@ const CollegeAdminDashboard = () => {
                   {/* Overall Score */}
                   <div className="p-4 rounded-xl bg-card border border-border/70 flex flex-col justify-between shadow-2xs">
                     <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Overall Score</span>
-                    <div className={`text-3xl font-extrabold font-mono my-1 ${
+                    <div className={`text-3xl font-extrabold tabular-nums my-1 ${
                       (studentReportData?.overallScore || selectedStudentForReport.averageScore) >= 80
                         ? "text-emerald-600 dark:text-emerald-400"
                         : (studentReportData?.overallScore || selectedStudentForReport.averageScore) >= 60
@@ -1796,7 +1576,7 @@ const CollegeAdminDashboard = () => {
                   {/* Assessments Taken */}
                   <div className="p-4 rounded-xl bg-card border border-border/70 flex flex-col justify-between shadow-2xs">
                     <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Assessments</span>
-                    <div className="font-extrabold text-3xl font-mono text-foreground my-1">
+                    <div className="font-extrabold text-3xl tabular-nums text-foreground my-1">
                       {studentReportData?.interviewsCompleted || selectedStudentForReport.interviewsCompleted || 1}
                     </div>
                     <span className="text-[10px] text-muted-foreground">
@@ -1827,7 +1607,7 @@ const CollegeAdminDashboard = () => {
                 {/* 2. AI Evaluation Summary */}
                 <div className="p-4 rounded-xl bg-card border border-border/70 space-y-2">
                   <div className="flex items-center gap-2 text-xs font-bold text-foreground uppercase tracking-wider">
-                    <Sparkles className="w-4 h-4 text-blue-500" />
+                    <Sparkles className="w-4 h-4 text-voke-500" />
                     AI Evaluation Summary
                   </div>
                   <p className="text-sm text-foreground/90 leading-relaxed font-normal">
@@ -1901,7 +1681,7 @@ const CollegeAdminDashboard = () => {
                               onClick={() => setActiveReportSessionIdx(idx)}
                               className={`h-7 px-2.5 text-[11px] rounded-full ${
                                 safeIdx === idx
-                                  ? "bg-blue-600 hover:bg-blue-500 text-white"
+                                  ? "bg-primary hover:bg-primary/90 text-white"
                                   : "border-border text-muted-foreground hover:text-foreground"
                               }`}
                             >
@@ -1921,7 +1701,7 @@ const CollegeAdminDashboard = () => {
                             <ShieldCheck className="w-4 h-4" />
                             Proctoring &amp; Tab-Focus Integrity
                           </span>
-                          <span className="font-mono font-bold">
+                          <span className="tabular-nums font-bold">
                             {latestViolations === 0
                               ? "Clean (0 Tab-Switch Violations)"
                               : `${latestViolations} Violation${latestViolations > 1 ? "s" : ""} Flagged`}
@@ -2012,27 +1792,27 @@ const CollegeAdminDashboard = () => {
                 <div className="p-5 rounded-xl bg-card border border-border/70 space-y-4">
                   <div className="flex items-center justify-between">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
-                      <Award className="w-4 h-4 text-blue-500" />
+                      <Award className="w-4 h-4 text-voke-500" />
                       Core Competencies
                     </h4>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     {[
-                      { name: "Technical Depth", score: studentReportData?.detailedScores.technicalAccuracy || 84, color: "bg-blue-500" },
-                      { name: "Data Structures & Algorithms", score: studentReportData?.detailedScores.dsa || 82, color: "bg-indigo-500" },
-                      { name: "Communication", score: studentReportData?.detailedScores.communication || 88, color: "bg-emerald-500" },
-                      { name: "System Design", score: studentReportData?.detailedScores.systemDesign || 78, color: "bg-blue-500" },
-                      { name: "Confidence & Delivery", score: studentReportData?.detailedScores.confidence || 85, color: "bg-amber-500" },
-                      { name: "Problem Solving", score: studentReportData?.detailedScores.problemSolving || 80, color: "bg-cyan-500" },
+                      { name: "Technical Depth", score: studentReportData?.detailedScores.technicalAccuracy || 84 },
+                      { name: "Data Structures & Algorithms", score: studentReportData?.detailedScores.dsa || 82 },
+                      { name: "Communication", score: studentReportData?.detailedScores.communication || 88 },
+                      { name: "System Design", score: studentReportData?.detailedScores.systemDesign || 78 },
+                      { name: "Confidence & Delivery", score: studentReportData?.detailedScores.confidence || 85 },
+                      { name: "Problem Solving", score: studentReportData?.detailedScores.problemSolving || 80 },
                     ].map(comp => (
                       <div key={comp.name} className="space-y-1.5 p-3 rounded-lg bg-muted/30 border border-border/40">
                         <div className="flex justify-between items-center text-xs">
                           <span className="text-foreground/90 font-medium">{comp.name}</span>
-                          <span className="font-bold font-mono text-foreground">{comp.score}%</span>
+                          <span className="font-bold tabular-nums text-foreground">{comp.score}%</span>
                         </div>
                         <div className="w-full h-1.5 bg-muted rounded-full overflow-hidden">
-                          <div className={`h-full ${comp.color} rounded-full transition-all duration-500`} style={{ width: `${comp.score}%` }} />
+                          <div className={"h-full bg-primary rounded-full transition-all duration-500"} style={{ width: `${comp.score}%` }} />
                         </div>
                       </div>
                     ))}
@@ -2044,7 +1824,7 @@ const CollegeAdminDashboard = () => {
                   <div className="p-5 rounded-xl bg-card border border-border/70 space-y-4">
                     <div className="flex items-center justify-between">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
-                        <Sparkles className="w-4 h-4 text-blue-500" />
+                        <Sparkles className="w-4 h-4 text-voke-500" />
                         6Q Intelligence Matrix
                       </h4>
                     </div>
@@ -2060,7 +1840,7 @@ const CollegeAdminDashboard = () => {
                       ].map(q => (
                         <div key={q.code} className="p-3 rounded-lg bg-muted/30 border border-border/40 text-center space-y-1">
                           <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">{q.code} • {q.title}</div>
-                          <div className="text-xl font-extrabold font-mono text-foreground">{q.score}</div>
+                          <div className="text-xl font-extrabold tabular-nums text-foreground">{q.score}</div>
                           <div className="text-[10px] text-muted-foreground line-clamp-1">{q.desc}</div>
                         </div>
                       ))}
@@ -2072,7 +1852,7 @@ const CollegeAdminDashboard = () => {
                 {studentReportData?.driveEvaluations && studentReportData.driveEvaluations.some(d => d.answers && d.answers.length > 0) && (
                   <div className="p-5 rounded-xl bg-card border border-border/70 space-y-4">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
-                      <FileText className="w-4 h-4 text-blue-500" />
+                      <FileText className="w-4 h-4 text-voke-500" />
                       Question Breakdown
                     </h4>
 
@@ -2083,7 +1863,7 @@ const CollegeAdminDashboard = () => {
                             <span className="font-semibold text-foreground">
                               Q{idx + 1}: {ans.question}
                             </span>
-                            <Badge className={`text-[10px] font-mono font-bold ${
+                            <Badge className={`text-[10px] tabular-nums font-bold ${
                               ans.score >= 75
                                 ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30"
                                 : "bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30"
@@ -2097,8 +1877,8 @@ const CollegeAdminDashboard = () => {
                             <p className="italic text-foreground/80">{ans.studentAnswer}</p>
                           </div>
 
-                          <div className="p-2.5 rounded-md bg-blue-500/10 border border-blue-500/20 text-blue-900 dark:text-blue-300">
-                            <strong className="text-blue-700 dark:text-blue-400 block text-[10px] uppercase mb-0.5">AI Feedback:</strong>
+                          <div className="p-2.5 rounded-md bg-voke-500/10 border border-voke-500/20 text-voke-900 dark:text-voke-300">
+                            <strong className="text-voke-700 dark:text-voke-400 block text-[10px] uppercase mb-0.5">AI Feedback:</strong>
                             <p>{ans.aiFeedback}</p>
                           </div>
                         </div>
@@ -2125,7 +1905,7 @@ const CollegeAdminDashboard = () => {
                             </div>
                           </div>
                           <div className="flex items-center gap-3">
-                            <div className="text-right font-mono">
+                            <div className="text-right tabular-nums">
                               <span className="font-bold text-foreground text-sm">{evalItem.score}%</span>
                               <span className="text-[10px] text-muted-foreground block">Pass: {evalItem.passingScore}%</span>
                             </div>
@@ -2147,7 +1927,7 @@ const CollegeAdminDashboard = () => {
           </DialogContent>
         </Dialog>
       )}
-    </div>
+    </CollegePortalShell>
   );
 };
 
