@@ -260,10 +260,7 @@ const Dashboard = () => {
       if (user.email) {
         collegeService.recordStudentRegistration({
           email: user.email,
-          fullName: user.user_metadata?.full_name || user.email.split('@')[0],
-          targetRole: "Full Stack Developer",
-          branch: "Computer Science & AI",
-          batch: "2025"
+          fullName: user.user_metadata?.full_name || user.email.split('@')[0]
         });
       }
 

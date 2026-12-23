@@ -1038,9 +1038,7 @@ const Profile = () => {
         collegeService.recordStudentRegistration({
           email: studentEmail,
           fullName: loadedProfile.full_name || studentEmail.split('@')[0],
-          targetRole: loadedProfile.target_role || loadedProfile.role || "Full Stack Developer",
-          branch: "Computer Science & AI",
-          batch: "2025"
+          targetRole: loadedProfile.target_role || loadedProfile.role || undefined
         });
       }
 

@@ -20,7 +20,7 @@ import {
   CollegeScheduledDrive,
   ScheduledDriveCandidate as CandidateProgress,
   collegeService,
-  sanitizeAndRenameCollege
+  isCollegeSessionExpired
 } from "@/services/collegeService";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -69,73 +69,62 @@ const CollegeDriveDetails: React.FC = () => {
   const [college, setCollege] = useState<any>(null);
   const [students, setStudents] = useState<any[]>([]);
 
-  const handleDelete = () => {
-    if (driveId) {
-      collegeService.deleteCollegeDrive(driveId);
+  const handleDelete = async () => {
+    if (!driveId) return;
+    try {
+      await collegeService.deleteCollegeDriveAsync(driveId);
       toast.success("Interview drive deleted successfully");
-      navigate("/college/dashboard");
+      navigate("/college/dashboard?tab=drives");
+    } catch (err) {
+      toast.error((err as Error).message || "Failed to delete the drive.");
     }
   };
 
   const refreshDrive = async () => {
-    if (!driveId) return;
-    const foundDrive = collegeService.getCollegeDriveById(driveId);
-    if (foundDrive) {
-      setDrive(foundDrive);
-    }
-    const targetCollegeId = college?.id || foundDrive?.collegeId;
-    if (targetCollegeId) {
-      try {
-        const remoteDrives = await collegeService.getCollegeDrivesAsync(targetCollegeId);
-        const synced = remoteDrives.find((d) => d.id === driveId);
-        if (synced) setDrive(synced);
-      } catch { }
+    if (!college) return;
+    try {
+      const latest = (await collegeService.getCollegeDrivesAsync(college.id)).find((d) => d.id === driveId);
+      if (latest) setDrive(latest);
+    } catch (err) {
+      toast.error((err as Error).message || "Failed to refresh this drive.");
     }
   };
 
   useEffect(() => {
     if (!driveId) return;
-    const foundDrive = collegeService.getCollegeDriveById(driveId);
-    if (foundDrive) {
-      setDrive(foundDrive);
-      const col = sanitizeAndRenameCollege(
-        collegeService.getCollegeById(foundDrive.collegeId) || collegeService.getColleges()[0]
-      );
-      if (col) {
-        setCollege(col);
-        collegeService.getCollegeStudents(col.id).then(setStudents);
-        collegeService.getCollegeDrivesAsync(col.id).then((remoteDrives) => {
-          const synced = remoteDrives.find((d) => d.id === driveId);
-          if (synced) setDrive(synced);
-        }).catch(() => { });
-      }
+    const session = collegeService.getCollegeSession();
+    if (!session) {
+      navigate(`/college/auth?redirect=${encodeURIComponent(window.location.pathname)}`, { replace: true });
       return;
     }
+    setCollege(session);
+    const cached = collegeService.getCollegeDriveById(driveId);
+    if (cached) setDrive(cached);
 
-    // Fallback: look up drive directly from Supabase across colleges (cross-device link)
+    let cancelled = false;
     (async () => {
       try {
-        const colleges = await collegeService.getCollegesAsync();
-        const remoteDrive = await collegeService.getDriveByIdAsync(driveId, true);
-        const sessionCol =
-          (remoteDrive?.collegeId ? collegeService.getCollegeById(remoteDrive.collegeId) : undefined) ||
-          collegeService.getCollegeSession() ||
-          colleges[0];
-        if (sessionCol) {
-          const sanitized = sanitizeAndRenameCollege(sessionCol);
-          const remoteDrives = await collegeService.getCollegeDrivesAsync(sanitized.id);
-          const synced = remoteDrives.find((d) => d.id === driveId) || remoteDrive;
-          if (synced) {
-            setDrive(synced);
-            setCollege(sanitized);
-            void collegeService.getCollegeStudents(sanitized.id).then(setStudents);
-            return;
-          }
+        const latest = (await collegeService.getCollegeDrivesAsync(session.id)).find((d) => d.id === driveId);
+        if (cancelled) return;
+        if (!latest) {
+          toast.error("Drive not found.");
+          navigate("/college/dashboard?tab=drives", { replace: true });
+          return;
         }
-      } catch { }
-      toast.error("Drive not found.");
-      navigate("/college/dashboard");
+        setDrive(latest);
+        const roster = await collegeService.getCollegeStudents(session.id);
+        if (!cancelled) setStudents(roster);
+      } catch (err) {
+        if (cancelled) return;
+        toast.error((err as Error).message || "Failed to load this drive.");
+        if (isCollegeSessionExpired(err)) {
+          navigate(`/college/auth?redirect=${encodeURIComponent(window.location.pathname)}`, { replace: true });
+        }
+      }
     })();
+    return () => {
+      cancelled = true;
+    };
   }, [driveId, navigate]);
 
   const backLink = (

@@ -503,7 +503,7 @@ const AdminDashboard = () => {
   const fetchColleges = async () => {
     setIsLoadingColleges(true);
     try {
-      const list = await collegeService.getCollegesAsync();
+      const list = await collegeService.getCollegesForAdminAsync();
       setColleges(list);
     } catch (error) {
       console.error('Error fetching colleges:', error);
@@ -1486,9 +1486,16 @@ const AdminDashboard = () => {
                                       variant="ghost"
                                       size="sm"
                                       className="h-8 px-2.5 text-blue-400 hover:text-blue-300 hover:bg-blue-500/10 text-xs cursor-pointer"
-                                      onClick={() => {
-                                        collegeService.setCollegeSession(college);
-                                        window.open(`/college/dashboard?college=${college.id}`, "_blank");
+                                      onClick={async () => {
+                                        const portalTab = window.open("", "_blank");
+                                        try {
+                                          await collegeService.openCollegeAsAdminAsync(college.id);
+                                          if (portalTab) portalTab.location.href = "/college/dashboard";
+                                          else window.location.href = "/college/dashboard";
+                                        } catch (err) {
+                                          portalTab?.close();
+                                          toast.error((err as Error).message || "Failed to open this college.");
+                                        }
                                       }}
                                       title="Open College Dashboard"
                                     >

@@ -504,22 +504,12 @@ export default function CollegeAssessmentSession() {
 
       // Resolve drive strictly from Supabase first so cross-device shared links always work
       const resolveDrive = async (): Promise<CollegeScheduledDrive | undefined> => {
-        let foundDrive =
-          (await collegeService.getDriveByIdAsync(driveId, true)) ||
-          collegeService.getDriveById(driveId);
-
-        if (!foundDrive) {
-          const colleges = await collegeService.getCollegesAsync().catch(() => []);
-          for (const col of colleges) {
-            const drives = await collegeService.getCollegeDrivesAsync(col.id).catch(() => []);
-            const found = drives.find((d) => d.id === driveId);
-            if (found) {
-              foundDrive = found;
-              break;
-            }
-          }
+        try {
+          return await collegeService.getDriveByIdAsync(driveId);
+        } catch (err) {
+          console.warn("[CollegeAssessment] Drive lookup failed:", err);
+          return undefined;
         }
-        return foundDrive;
       };
 
       let targetDrive = await resolveDrive();
@@ -1075,7 +1065,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
 
       const syncRes = await collegeService.recordStudentDriveResultAsync(resultPayload);
       if (!syncRes.synced) {
-        toast.warning("Saved locally — retrying sync with Placement Portal...");
+        toast.error("Your interview could not be saved to the Placement Portal. A copy is on this device; please tell your placement team.", { duration: 15000 });
       }
 
       if (uploadedVideoUrl) {

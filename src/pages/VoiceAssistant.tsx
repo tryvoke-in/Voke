@@ -554,11 +554,7 @@ const VoiceAssistant: React.FC = () => {
 
       // Check if launched for a College Placement Drive (always prefer fresh remote drive from Supabase)
       if (driveId) {
-        let drive = await collegeService.getDriveByIdAsync(driveId, true);
-        if (!drive) {
-          const drives = await collegeService.getCollegeDrivesAsync("college-nst");
-          drive = drives.find(d => d.id === driveId);
-        }
+        const drive = await collegeService.getDriveByIdAsync(driveId);
         if (drive) {
           setCollegeDrive(drive);
           setTargetRole(drive.targetRole);
@@ -1090,7 +1086,7 @@ CRITICAL INTERVIEW GUIDELINES:
           }
 
           if (!syncResult.synced) {
-            toast.warning("Saved locally — retrying sync with Placement Portal...");
+            toast.error("Your interview could not be saved to the Placement Portal. A copy is on this device; please tell your placement team.", { duration: 15000 });
           }
 
           try {

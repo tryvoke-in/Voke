@@ -14,31 +14,22 @@ export const CollegeStudentBanner = ({ userEmail, userCollegeName }: CollegeStud
   useEffect(() => {
     if (!userEmail && !userCollegeName) return;
 
-    let college: College | undefined;
-    if (userEmail) {
-      college = collegeService.getCollegeByEmail(userEmail);
-    }
-
-    if (!college && userCollegeName) {
-      const colleges = collegeService.getColleges();
-      college = colleges.find(c =>
-        c.name.toLowerCase().includes(userCollegeName.toLowerCase()) ||
-        c.shortName.toLowerCase() === userCollegeName.toLowerCase()
-      );
-    }
-
-    if (college) {
-      setMatchedCollege(college);
+    let cancelled = false;
+    (async () => {
       if (userEmail) {
-        collegeService.recordStudentRegistration({
-          email: userEmail,
-          fullName: userEmail.split('@')[0],
-          targetRole: "Full Stack Developer",
-          branch: "Computer Science & AI",
-          batch: "2025"
-        });
+        await collegeService.recordStudentRegistrationAsync({ email: userEmail }).catch(() => null);
       }
-    }
+      const college =
+        (userEmail ? collegeService.getCollegeByEmail(userEmail) : undefined) ||
+        collegeService.getColleges().find(c =>
+          Boolean(userCollegeName) &&
+          [c.name, c.shortName].some(name => name?.toLowerCase().trim() === userCollegeName!.toLowerCase().trim())
+        );
+      if (!cancelled && college) setMatchedCollege(college);
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [userEmail, userCollegeName]);
 
   if (!matchedCollege) return null;

@@ -15,8 +15,7 @@ import {
 } from "lucide-react";
 import {
   College, CollegeStudent, CollegeScheduledDrive, CollegeAnalytics,
-  collegeService, ScheduledDriveCandidate, StudentDetailedAssessmentReport,
-  sanitizeAndRenameCollege, DEFAULT_CLEAN_COLLEGE
+  collegeService, isCollegeSessionExpired, ScheduledDriveCandidate, StudentDetailedAssessmentReport
 } from "@/services/collegeService";
 import { CollegePortalShell, CollegePortalSection } from "@/components/college/CollegePortalShell";
 import { ScheduleInterviewModal } from "@/components/college/ScheduleInterviewModal";
@@ -76,11 +75,8 @@ const CollegeAdminDashboard = () => {
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab");
   const activeTab: DashboardTab = requestedTab === "drives" || requestedTab === "analytics" ? requestedTab : "students";
-  const [college, setCollege] = useState<College | null>(() => {
-    const s = collegeService.getCollegeSession();
-    return s ? sanitizeAndRenameCollege(s) : null;
-  });
-  const currentCollege = college ? sanitizeAndRenameCollege(college) : null;
+  const [college, setCollege] = useState<College | null>(() => collegeService.getCollegeSession());
+  const currentCollege = college;
   const [students, setStudents] = useState<CollegeStudent[]>([]);
   const [drives, setDrives] = useState<CollegeScheduledDrive[]>([]);
   const [analytics, setAnalytics] = useState<CollegeAnalytics | null>(null);
@@ -132,41 +128,24 @@ const CollegeAdminDashboard = () => {
   useEffect(() => {
     loadCollegeData();
 
-    // Subscribe to realtime roster events across browsers
+    // Realtime messages only say that a college's data changed; reload it from the server.
+    const isOurs = (message: any) => {
+      const collegeId = message?.payload?.collegeId;
+      return Boolean(collegeId) && collegeId === collegeService.getCollegeSession()?.id;
+    };
+    const reload = (message: any) => {
+      if (!isOurs(message)) return;
+      collegeService.invalidateDrivesCache();
+      loadCollegeData(false);
+    };
     const channel = supabase
       .channel("voke_college_realtime_roster")
-      .on("broadcast", { event: "student_registered" }, () => {
-        loadCollegeData(false);
-      })
-      .on("broadcast", { event: "students_batch_registered" }, () => {
-        loadCollegeData(false);
-      })
-      .on("broadcast", { event: "college_drive_scheduled" }, () => {
-        loadCollegeData(false);
-      })
-      .on("broadcast", { event: "request_college_drives_sync" }, () => {
-        const session = collegeService.getCollegeSession();
-        if (session) {
-          const drives = collegeService.getCollegeDrives(session.id);
-          if (drives.length > 0) {
-            channel.send({
-              type: "broadcast",
-              event: "response_college_drives_sync",
-              payload: { drives }
-            }).catch(() => { });
-          }
-        }
-      })
-      .on("broadcast", { event: "drive_candidate_evaluated" }, (payload: any) => {
-        loadCollegeData(false);
-        if (payload?.candidate) {
-          toast.success(
-            `Candidate Evaluated: ${payload.candidate.studentName} (${payload.candidate.studentEmail})`,
-            {
-              description: `Score: ${payload.candidate.score}% • Verdict: ${payload.candidate.selectionVerdict || (payload.isPassed ? "SELECTED 🎉" : "NOT SELECTED")}`
-            }
-          );
-        }
+      .on("broadcast", { event: "student_registered" }, reload)
+      .on("broadcast", { event: "college_drive_scheduled" }, reload)
+      .on("broadcast", { event: "college_drive_updated" }, reload)
+      .on("broadcast", { event: "drive_candidate_evaluated" }, (message: any) => {
+        reload(message);
+        if (isOurs(message)) toast.success("A candidate just finished an interview. Results updated.");
       })
       .subscribe();
 
@@ -207,39 +186,13 @@ const CollegeAdminDashboard = () => {
     if (showLoading) setLoading(true);
     setRefreshing(true);
 
-    const requestedCollegeParam = searchParams.get("college") || searchParams.get("id");
-    let activeCollege: College | null = null;
-
-    if (requestedCollegeParam) {
-      const allColleges = await collegeService.getCollegesAsync();
-      const found = allColleges.find(c => 
-        c.id === requestedCollegeParam || 
-        c.slug === requestedCollegeParam || 
-        c.shortName?.toLowerCase() === requestedCollegeParam.toLowerCase()
-      );
-      if (found) {
-        activeCollege = sanitizeAndRenameCollege(found);
-      }
-    }
-
-    if (!activeCollege) {
-      const session = collegeService.getCollegeSession();
-      if (session) {
-        activeCollege = sanitizeAndRenameCollege(session);
-      }
-    }
-
-    if (!activeCollege) {
-      if (showLoading) setLoading(false);
-      setRefreshing(false);
-      navigate("/college/auth", { replace: true });
-      return;
-    }
-
-    collegeService.setCollegeSession(activeCollege);
-    setCollege(activeCollege);
-
     try {
+      if (!collegeService.getCollegeSession()) {
+        navigate("/college/auth", { replace: true });
+        return;
+      }
+      const activeCollege = await collegeService.refreshCollegeSessionAsync();
+      setCollege(activeCollege);
       const studentList = await collegeService.getCollegeStudents(activeCollege.id);
       const drivesList = await collegeService.getCollegeDrivesAsync(activeCollege.id);
       const analyticsData = await collegeService.getCollegeAnalytics(activeCollege.id);
@@ -248,8 +201,13 @@ const CollegeAdminDashboard = () => {
       setDrives(drivesList);
       setAnalytics(analyticsData);
     } catch (err) {
+      if (isCollegeSessionExpired(err)) {
+        toast.error("Your college session has expired. Please sign in again.");
+        navigate("/college/auth", { replace: true });
+        return;
+      }
       console.error("Failed to load college dashboard data:", err);
-      toast.error("Failed to load college data.");
+      toast.error((err as Error).message || "Failed to load college data.");
     } finally {
       if (showLoading) setLoading(false);
       setRefreshing(false);
@@ -325,14 +283,14 @@ const CollegeAdminDashboard = () => {
     setNewStudentName("");
     setNewStudentEmail("");
     setAddStudentOpen(false);
-    toast.success(`Student ${cleanEmail} successfully added to ${currentCollege.name}!`);
 
     try {
-      const added = await collegeService.addStudentToCollege(currentCollege.id, studentToAdd);
+      const added = await collegeService.addStudentToCollege(studentToAdd);
+      toast.success(`Student ${cleanEmail} successfully added to ${currentCollege.name}!`);
       setStudents(prev => [added, ...prev.filter(s => s.email.toLowerCase().trim() !== cleanEmail)]);
     } catch (err) {
       console.error("Failed to add student:", err);
-      toast.error("Failed to persist student record.");
+      toast.error((err as Error).message || "Failed to persist student record.");
     } finally {
       await loadCollegeData(false);
     }
@@ -397,15 +355,20 @@ const CollegeAdminDashboard = () => {
     setStudents(prev => [...optimisticList, ...prev.filter(s => !addedEmails.has(s.email.toLowerCase().trim()))]);
     setBulkEmailsText("");
     setAddStudentOpen(false);
-    toast.success(`Enrolled ${studentsToEnroll.length} students into ${currentCollege.name}!`);
 
     try {
-      const added = await collegeService.addStudentsBatchToCollege(currentCollege.id, studentsToEnroll);
+      const { added, skipped } = await collegeService.addStudentsBatchToCollege(studentsToEnroll);
+      if (added.length > 0) toast.success(`Enrolled ${added.length} students into ${currentCollege.name}!`);
+      if (skipped.length > 0) {
+        toast.warning(`${skipped.length} student(s) were not added.`, {
+          description: skipped.slice(0, 5).map(s => `${s.email}: ${s.reason}`).join("\n")
+        });
+      }
       const serverEmails = new Set(added.map(s => s.email.toLowerCase().trim()));
       setStudents(prev => [...added, ...prev.filter(s => !serverEmails.has(s.email.toLowerCase().trim()))]);
     } catch (err) {
       console.error("Failed to bulk enroll students:", err);
-      toast.error("Failed to enroll some students.");
+      toast.error((err as Error).message || "Failed to enroll some students.");
     } finally {
       await loadCollegeData(false);
     }
@@ -421,7 +384,7 @@ const CollegeAdminDashboard = () => {
       setSelectedStudentEmails(prev => prev.filter(e => e.toLowerCase().trim() !== cleanEmail));
 
       try {
-        await collegeService.removeStudentFromCollege(currentCollege.id, studentEmail);
+        await collegeService.removeStudentsFromCollege([studentEmail]);
         toast.success(`Removed ${studentEmail} from college roster.`);
       } catch (e) {
         console.error("Failed to remove student:", e);
@@ -444,7 +407,7 @@ const CollegeAdminDashboard = () => {
       setSelectedStudentEmails([]);
 
       try {
-        await collegeService.removeStudentsBatchFromCollege(currentCollege.id, emailsToRemove);
+        await collegeService.removeStudentsFromCollege(emailsToRemove);
         toast.success(`Removed ${count} student(s) from college roster.`);
       } catch (e) {
         console.error("Failed to batch remove students:", e);
@@ -1308,14 +1271,18 @@ const CollegeAdminDashboard = () => {
             </Button>
             <Button
               variant="destructive"
-              onClick={() => {
-                if (driveToDelete) {
-                  collegeService.deleteCollegeDrive(driveToDelete.id);
-                  setDrives((prev) => prev.filter((d) => d.id !== driveToDelete.id));
-                  toast.success(`Deleted "${driveToDelete.title}"`);
-                  setDriveToDelete(null);
-                  loadCollegeData(false);
+              onClick={async () => {
+                if (!driveToDelete) return;
+                const { id, title } = driveToDelete;
+                setDriveToDelete(null);
+                try {
+                  await collegeService.deleteCollegeDriveAsync(id);
+                  setDrives((prev) => prev.filter((d) => d.id !== id));
+                  toast.success(`Deleted "${title}"`);
+                } catch (err) {
+                  toast.error((err as Error).message || "Failed to delete the drive.");
                 }
+                loadCollegeData(false);
               }}
             >
               Delete Drive

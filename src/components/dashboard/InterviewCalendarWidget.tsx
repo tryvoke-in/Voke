@@ -121,7 +121,7 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
     loadCalendarEvents();
 
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === "voke_college_drives" || e.key === "voke_user_calendar_events_v2") {
+      if (e.key === "voke_user_calendar_events_v2") {
         loadCalendarEvents();
       }
     };
@@ -130,65 +130,24 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
     // Subscribe to realtime college placement drive events
     const channel = supabase
       .channel("voke_college_realtime_roster")
-      .on("broadcast", { event: "response_college_drives_sync" }, (payload: any) => {
-        if (payload?.drives && Array.isArray(payload.drives)) {
-          const stored = localStorage.getItem("voke_college_drives");
-          const existing = stored ? JSON.parse(stored) : [];
-          const combinedMap = new Map();
-          payload.drives.forEach((d: any) => combinedMap.set(d.id, d));
-          existing.forEach((d: any) => {
-            if (!combinedMap.has(d.id)) combinedMap.set(d.id, d);
-          });
-          localStorage.setItem("voke_college_drives", JSON.stringify(Array.from(combinedMap.values())));
-          loadCalendarEvents();
-        }
-      })
-      .on("broadcast", { event: "college_drive_scheduled" }, async (payload: any) => {
-        if (payload?.drive) {
-          const stored = localStorage.getItem("voke_college_drives");
-          const existing = stored ? JSON.parse(stored) : [];
-          const filtered = existing.filter((d: any) => d.id !== payload.drive.id);
-          localStorage.setItem("voke_college_drives", JSON.stringify([payload.drive, ...filtered]));
-        }
-
-        let currentEmail = userEmail || "";
-        if (!currentEmail) {
-          const session = await supabase.auth.getSession();
-          currentEmail = session.data.session?.user?.email || "";
-        }
-
-        loadCalendarEvents();
-
-        // ONLY toast if current student is genuinely targeted by this drive!
-        if (payload?.drive && currentEmail) {
-          const isEligible = collegeService.isStudentEligibleForDrive(currentEmail, payload.drive);
-          if (isEligible) {
-            toast.success(
-              `New Interview Scheduled by College: ${payload.drive.title}`,
-              {
-                description: `Organized by ${payload.drive.collegeName || "Placement Cell"}. Link added to your calendar!`,
-                action: {
-                  label: "Start Mock",
-                  onClick: () => {
-                    if (payload.drive.id) {
-                      window.location.href = `/college/assessment/${payload.drive.id}?role=${encodeURIComponent(payload.drive.targetRole || '')}`;
-                    }
-                  }
-                }
-              }
-            );
+      .on("broadcast", { event: "college_drive_scheduled" }, async (message: any) => {
+        const driveId = message?.payload?.driveId;
+        if (!driveId) return;
+        const events = await loadCalendarEvents();
+        // Only announce drives this student is invited to
+        const drive = events.find(e => e.id === `college-drive-${driveId}`);
+        if (!drive) return;
+        toast.success(`New Interview Scheduled by College: ${drive.title}`, {
+          description: `Organized by ${drive.collegeName || "Placement Cell"}. Link added to your calendar!`,
+          action: {
+            label: "Start Mock",
+            onClick: () => {
+              window.location.href = `/college/assessment/${driveId}?role=${encodeURIComponent(drive.targetRole || "")}`;
+            }
           }
-        }
+        });
       })
-      .subscribe((status) => {
-        if (status === "SUBSCRIBED") {
-          channel.send({
-            type: "broadcast",
-            event: "request_college_drives_sync",
-            payload: { email: userEmail }
-          }).catch(() => {});
-        }
-      });
+      .subscribe();
 
     return () => {
       window.removeEventListener("storage", handleStorage);
@@ -196,7 +155,7 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
     };
   }, [userEmail]);
 
-  const loadCalendarEvents = async () => {
+  const loadCalendarEvents = async (): Promise<CalendarEvent[]> => {
     let baseEvents: CalendarEvent[] = [];
     const saved = localStorage.getItem("voke_user_calendar_events_v2");
     const DUMMY_IDS = ["admin-evt-1", "evt-user-1", "evt-user-2", "evt-1", "evt-2", "evt-3", "evt-4", "evt-5"];
@@ -229,14 +188,14 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
 
     // Merge student's assigned college placement drives strictly if eligible
     if (activeEmail) {
-      const college = collegeService.getCollegeByEmail(activeEmail);
-      if (college) {
-        setMatchedCollegeName(college.name);
-      } else {
-        setMatchedCollegeName("");
-      }
-
-      const studentDrives = await collegeService.getStudentDrivesAsync(activeEmail);
+      const [student, studentDrives] = await Promise.all([
+        collegeService.recordStudentRegistrationAsync({ email: activeEmail }).catch(() => null),
+        collegeService.getStudentDrivesAsync(activeEmail).catch((err) => {
+          console.warn("Could not load college interviews:", err);
+          return [];
+        })
+      ]);
+      setMatchedCollegeName(student?.collegeName || "");
       const driveEvents: CalendarEvent[] = [];
 
       for (const drive of studentDrives) {
@@ -295,6 +254,7 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
 
     setEvents(baseEvents);
     localStorage.setItem("voke_user_calendar_events_v2", JSON.stringify(baseEvents));
+    return baseEvents;
   };
 
   const saveEvents = (newEvents: CalendarEvent[]) => {
@@ -380,14 +340,7 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
         const session = await supabase.auth.getSession();
         activeEmail = session.data.session?.user?.email || "";
       }
-      collegeService.recordStudentDriveResult({
-        driveId,
-        studentEmail: activeEmail,
-        studentName: activeEmail.split("@")[0].replace(/[._]/g, " "),
-        score: 80,
-        durationMinutes: 20,
-        feedback: "Dismissed by student."
-      });
+      collegeService.hideDriveFromCalendar(driveId, activeEmail);
       await loadCalendarEvents();
     }
     toast.info("Event removed from calendar");
@@ -407,14 +360,7 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
         const session = await supabase.auth.getSession();
         activeEmail = session.data.session?.user?.email || "";
       }
-      collegeService.recordStudentDriveResult({
-        driveId,
-        studentEmail: activeEmail,
-        studentName: activeEmail.split("@")[0].replace(/[._]/g, " "),
-        score: 82,
-        durationMinutes: 25,
-        feedback: "Completed interview."
-      });
+      collegeService.hideDriveFromCalendar(driveId, activeEmail);
       await loadCalendarEvents();
       toast.success("Interview marked completed! Removed from upcoming calendar.");
     }

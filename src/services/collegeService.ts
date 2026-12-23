@@ -9,7 +9,6 @@ export interface College {
   domains: string[]; // e.g. ["nst.rishihood.edu.in", "rishihood.edu.in", "nst.edu.in"]
   adminEmail: string;
   adminName: string;
-  adminPasswordHash?: string;
   logoUrl?: string;
   tier: string;
   contractPeriod: string;
@@ -17,25 +16,6 @@ export interface College {
   location: string;
   establishedYear?: number;
   contactPhone?: string;
-}
-
-export async function hashCollegePassword(password: string, salt: string = "voke_institution_salt_2025"): Promise<string> {
-  if (typeof crypto !== "undefined" && crypto.subtle) {
-    const encoder = new TextEncoder();
-    const data = encoder.encode(`${salt}:${password}`);
-    const hashBuffer = await crypto.subtle.digest("SHA-256", data);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    return hashArray.map(b => b.toString(16).padStart(2, "0")).join("");
-  }
-  // Safe fallback for environments without crypto.subtle
-  let hash = 0;
-  const str = `${salt}:${password}`;
-  for (let i = 0; i < str.length; i++) {
-    const char = str.charCodeAt(i);
-    hash = ((hash << 5) - hash) + char;
-    hash = hash & hash;
-  }
-  return Math.abs(hash).toString(16);
 }
 
 export interface CollegeStudent {
@@ -187,124 +167,6 @@ export interface ScheduledDriveCandidate {
   videoUrl?: string;
 }
 
-const WAITLIST_PAGE_SIZE = 200;
-
-let _cachedAllMergedDrives: { drives: CollegeScheduledDrive[]; ts: number } | null = null;
-let _inFlightMergedDrivesPromise: Promise<CollegeScheduledDrive[]> | null = null;
-
-function invalidateMergedDrivesCache(): void {
-  _cachedAllMergedDrives = null;
-  _inFlightMergedDrivesPromise = null;
-}
-
-function isInternalSyntheticEmail(email?: string): boolean {
-  if (!email) return true;
-  const lower = email.toLowerCase().trim();
-  return (
-    !lower.includes("@") ||
-    lower.includes("@candidate.voke.internal") ||
-    lower.includes("@drives.voke.internal") ||
-    lower.includes("@voke.internal") ||
-    lower.includes("#removed#")
-  );
-}
-
-async function fetchAllWaitlistRows(
-  status?: string,
-  excludeStatuses?: string[]
-): Promise<any[]> {
-  const rows: any[] = [];
-  let from = 0;
-  while (true) {
-    let data: any[] | null = null;
-    let lastError: any = null;
-    for (let attempt = 0; attempt < 2; attempt++) {
-      let query = supabase
-        .from('waitlist')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .range(from, from + WAITLIST_PAGE_SIZE - 1);
-      if (status) {
-        query = query.eq('status', status);
-      } else if (excludeStatuses && excludeStatuses.length > 0) {
-        query = query.not('status', 'in', `(${excludeStatuses.map(s => `"${s}"`).join(',')})`);
-      }
-      const res = await query;
-      if (!res.error) {
-        data = res.data;
-        lastError = null;
-        break;
-      }
-      lastError = res.error;
-      await new Promise(r => setTimeout(r, 300));
-    }
-    if (lastError || !data || data.length === 0) break;
-    rows.push(...data);
-    if (data.length < WAITLIST_PAGE_SIZE) break;
-    from += WAITLIST_PAGE_SIZE;
-  }
-  return rows;
-}
-
-async function fetchAllProfileRows(): Promise<any[]> {
-  const rows: any[] = [];
-  let from = 0;
-  while (true) {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .range(from, from + WAITLIST_PAGE_SIZE - 1);
-    if (error || !data || data.length === 0) break;
-    rows.push(...data);
-    if (data.length < WAITLIST_PAGE_SIZE) break;
-    from += WAITLIST_PAGE_SIZE;
-  }
-  return rows;
-}
-
-async function upsertWaitlistRowWithRetry(
-  payload: {
-    email: string;
-    college_name: string;
-    phone_number: string;
-    status: string;
-  },
-  attempts = 3
-): Promise<boolean> {
-  for (let attempt = 0; attempt < attempts; attempt++) {
-    try {
-      const { error: upsertErr } = await supabase
-        .from('waitlist')
-        .upsert(payload, { onConflict: 'email' });
-      if (!upsertErr) return true;
-
-      const { error: updateErr } = await supabase
-        .from('waitlist')
-        .update({
-          college_name: payload.college_name,
-          phone_number: payload.phone_number,
-          status: payload.status
-        })
-        .eq('email', payload.email);
-      if (!updateErr) return true;
-
-      console.warn(`[CollegeService] Waitlist sync attempt ${attempt + 1} failed:`, upsertErr.message, updateErr.message);
-    } catch (err) {
-      console.warn(`[CollegeService] Waitlist sync exception (attempt ${attempt + 1}):`, err);
-    }
-
-    if (attempt < attempts - 1) {
-      await new Promise(resolve => setTimeout(resolve, 400 * (attempt + 1)));
-    }
-  }
-  return false;
-}
-
-function compactCandidateForDriveRecord(cand: ScheduledDriveCandidate): ScheduledDriveCandidate {
-  const { transcript: _tx, visionReport: _vr, ...summary } = cand;
-  return summary;
-}
-
 function mergeDriveCandidate(
   existing: ScheduledDriveCandidate | undefined,
   incoming: ScheduledDriveCandidate
@@ -346,23 +208,6 @@ function mergeDriveCandidate(
     completedAt: primary.completedAt || secondary.completedAt,
     feedback: primary.feedback || secondary.feedback,
   };
-}
-
-function safeCacheDrivesToLocalStorage(storageKey: string, drives: CollegeScheduledDrive[]): void {
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(drives));
-  } catch {
-    // Fallback if QuotaExceededError: strip heavy transcripts in localStorage cache only
-    try {
-      const compactDrives = drives.map(d => ({
-        ...d,
-        candidates: (d.candidates || []).map(compactCandidateForDriveRecord)
-      }));
-      localStorage.setItem(storageKey, JSON.stringify(compactDrives));
-    } catch {
-      // Ignore if storage completely blocked/full (Supabase remains source of truth)
-    }
-  }
 }
 
 export interface CollegeScheduledDrive {
@@ -417,154 +262,84 @@ export interface CollegeAnalytics {
   topPerformers: CollegeStudent[];
 }
 
-// Default fallback verified university details
-export const DEFAULT_CLEAN_COLLEGE: College = {
-  id: "college-nst",
-  name: "Newton School of Technology",
-  shortName: "NST",
-  slug: "newton-school-of-technology",
-  domains: ["nst.rishihood.edu.in", "rishihood.edu.in"],
-  adminEmail: "placement@nst.rishihood.edu.in",
-  adminName: "Training & Placement Cell",
-  tier: "Enterprise Campus Partner",
-  contractPeriod: "2025 - 2026 Academic Year",
-  totalStudentSlots: 1000,
-  location: "Delhi NCR, India",
-  establishedYear: 2022,
-  contactPhone: "+91 98000 00000"
-};
-
-export const isBannedOrInappropriate = (input: any): boolean => {
-  if (!input) return false;
-  const str = typeof input === "string" ? input : JSON.stringify(input);
-  const lower = str.toLowerCase();
-  const bannedKeywords = [
-    "srijal",
-    "srivastav",
-    "srivastava",
-    "anurang",
-    "papa",
-    "akps"
-  ];
-  return bannedKeywords.some(kw => lower.includes(kw));
-};
-
-export function sanitizeAndRenameCollege(college: College): College;
-export function sanitizeAndRenameCollege(college: null | undefined): null;
-export function sanitizeAndRenameCollege(college: College | null | undefined): College | null;
-export function sanitizeAndRenameCollege(college: College | null | undefined): College | null {
-  if (!college) return null;
-  const str = JSON.stringify(college).toLowerCase();
-  if (
-    str.includes("papa") ||
-    str.includes("srijal") ||
-    str.includes("srivastav") ||
-    str.includes("anurang") ||
-    str.includes("akps") ||
-    college.name?.toLowerCase().includes("papa") ||
-    college.name?.toLowerCase().includes("anurang") ||
-    college.shortName === "AKPS" ||
-    college.adminEmail?.toLowerCase().includes("srijal") ||
-    college.adminName?.toLowerCase().includes("srijal")
-  ) {
-    return { ...DEFAULT_CLEAN_COLLEGE };
-  }
-
-  // Strip public email providers from the domains array so students with generic emails aren't automatically domain-mapped
-  if (college.domains && Array.isArray(college.domains)) {
-    const publicEmailProviders = [
-      "gmail.com", "yahoo.com", "hotmail.com", "outlook.com",
-      "icloud.com", "aol.com", "zoho.com", "protonmail.com", "proton.me"
-    ];
-    college.domains = college.domains.filter(d => !publicEmailProviders.includes(d.toLowerCase().trim().replace(/^@/, "")));
-  }
-
-  return college;
-}
-
-// Known legacy dummy IDs to prune so only real registered colleges remain
-const HARDCODED_COLLEGE_IDS = new Set([
-  "college-dtu", "college-iitd", "college-vit"
-]);
-
-const DUMMY_DEFAULT_EMAILS = new Set([
-  "tnp@dtu.ac.in", "tnp@iitd.ac.in", "placement@vit.ac.in"
-]);
-
-// Default Partner Colleges configuration (empty by default so only real registered colleges appear)
-export const DEFAULT_COLLEGES: College[] = [DEFAULT_CLEAN_COLLEGE];
+// ─── College portal API ──────────────────────────────────────────────────────
+// Browsers have no direct access to college rows. Every read and write goes
+// through the `college-portal` edge function, which checks who is asking.
 
 const STORAGE_KEYS = {
-  COLLEGES: "voke_partner_colleges",
+  DIRECTORY: "voke_college_directory",
   COLLEGE_SESSION: "voke_college_session",
-  COLLEGE_DRIVES: "voke_college_drives",
-  REGISTERED_STUDENTS: "voke_college_registered_students",
-  REMOVED_STUDENTS: "voke_college_removed_students"
+  COLLEGE_TOKEN: "voke_college_token",
+  MY_ENROLLMENT: "voke_my_college_enrollment"
 };
 
-// Self-healing: Purge and immediately rename any inappropriate or banned entries in browser storage
-export const purgeBannedStorage = () => {
+export class CollegeApiError extends Error {
+  constructor(message: string, public code?: string) {
+    super(message);
+    this.name = "CollegeApiError";
+  }
+}
+
+export const isCollegeSessionExpired = (err: unknown): boolean =>
+  err instanceof CollegeApiError && err.code === "college_session_expired";
+
+const readStored = <T>(key: string): T | null => {
   try {
-    if (typeof localStorage === "undefined" || !localStorage.getItem) return;
-
-    // 1. Clean session if present - DO NOT create a session if none exists
-    const sessionStr = localStorage.getItem(STORAGE_KEYS.COLLEGE_SESSION);
-    if (sessionStr) {
-      const lower = sessionStr.toLowerCase();
-      if (lower.includes("papa") || lower.includes("srijal") || lower.includes("srivastav") || lower.includes("anurang") || lower.includes("akps")) {
-        localStorage.removeItem(STORAGE_KEYS.COLLEGE_SESSION);
-      }
-    }
-
-    // 2. Clean partner colleges
-    const collegesStr = localStorage.getItem(STORAGE_KEYS.COLLEGES);
-    if (collegesStr) {
-      try {
-        const list: College[] = JSON.parse(collegesStr);
-        const cleaned = list
-          .map(c => sanitizeAndRenameCollege(c))
-          .filter((c): c is College => Boolean(c) && !HARDCODED_COLLEGE_IDS.has(c.id) && !DUMMY_DEFAULT_EMAILS.has(c.adminEmail));
-        if (cleaned.length === 0) {
-          cleaned.push(DEFAULT_CLEAN_COLLEGE);
-        }
-        localStorage.setItem(STORAGE_KEYS.COLLEGES, JSON.stringify(cleaned));
-      } catch {}
-    } else {
-      localStorage.setItem(STORAGE_KEYS.COLLEGES, JSON.stringify([DEFAULT_CLEAN_COLLEGE]));
-    }
-
-    // 3. Clean drives
-    const drivesStr = localStorage.getItem(STORAGE_KEYS.COLLEGE_DRIVES);
-    if (drivesStr) {
-      try {
-        const drives: any[] = JSON.parse(drivesStr);
-        const cleaned = drives.filter(d => !isBannedOrInappropriate(d));
-        localStorage.setItem(STORAGE_KEYS.COLLEGE_DRIVES, JSON.stringify(cleaned));
-      } catch {}
-    }
-
-    // 4. Clean registered students
-    const studentsStr = localStorage.getItem(STORAGE_KEYS.REGISTERED_STUDENTS);
-    if (studentsStr) {
-      try {
-        const students: any[] = JSON.parse(studentsStr);
-        const cleaned = students.filter(s => !isBannedOrInappropriate(s));
-        localStorage.setItem(STORAGE_KEYS.REGISTERED_STUDENTS, JSON.stringify(cleaned));
-      } catch {}
-    }
-  } catch (e) {
-    console.warn("Storage auto-clean warning:", e);
+    const stored = localStorage.getItem(key);
+    return stored ? (JSON.parse(stored) as T) : null;
+  } catch {
+    return null;
   }
 };
 
-// Auto-run cleanup immediately
-if (typeof window !== "undefined") {
-  purgeBannedStorage();
+const writeStored = (key: string, value: unknown): void => {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch { /* storage blocked or full: the server stays the source of truth */ }
+};
+
+// Older versions kept every college's logins, drives and students in each browser.
+try {
+  ["voke_partner_colleges", "voke_college_drives", "voke_college_registered_students"].forEach(k => localStorage.removeItem(k));
+  Object.keys(localStorage)
+    .filter(k => k.startsWith("voke_college_removed_students"))
+    .forEach(k => localStorage.removeItem(k));
+} catch { /* no browser storage */ }
+
+async function callPortal<T>(action: string, body: Record<string, unknown> = {}): Promise<T> {
+  const token = readStored<string>(STORAGE_KEYS.COLLEGE_TOKEN) || undefined;
+  const { data, error } = await supabase.functions.invoke("college-portal", { body: { ...body, action, token } });
+  if (!error && data?.success) return data as T;
+
+  let message = data?.error || "Could not reach the college portal. Please check your connection and try again.";
+  let code: string | undefined = data?.code;
+  try {
+    const details = await (error as any)?.context?.json?.();
+    if (details?.error) message = details.error;
+    if (details?.code) code = details.code;
+  } catch { /* no readable error body */ }
+  if (code === "college_session_expired") collegeService.clearCollegeSession();
+  throw new CollegeApiError(message, code);
 }
 
-// Realtime Channel name
-const COLLEGE_ROSTER_CHANNEL = "voke_college_realtime_roster";
+const DRIVES_CACHE_MS = 8000;
+let _drivesCache: { collegeId: string; drives: CollegeScheduledDrive[]; ts: number } | null = null;
+let _drivesInFlight: { collegeId: string; promise: Promise<CollegeScheduledDrive[]> } | null = null;
 
+function invalidateCollegeDrives(): void {
+  if (_drivesCache) _drivesCache.ts = 0;
+  _drivesInFlight = null;
+}
+
+const emailKey = (email?: string): string => (email || "").toLowerCase().trim();
+const nameFromEmail = (email: string): string => email.split("@")[0].replace(/[._]/g, " ");
+const isInternalSyntheticEmail = (email?: string): boolean =>
+  !emailKey(email).includes("@") || emailKey(email).endsWith("voke.internal") || emailKey(email).includes("#removed#");
+const withCurrentOrigin = (url?: string): string | undefined =>
+  url && typeof window !== "undefined" ? url.replace(/^https?:\/\/[^/]+/, window.location.origin) : url;
+
+// Realtime messages are public, so they only say that something changed, never what.
+const COLLEGE_ROSTER_CHANNEL = "voke_college_realtime_roster";
 let sharedRosterChannel: any = null;
 
 export const getCollegeRealtimeChannel = () => {
@@ -572,1852 +347,528 @@ export const getCollegeRealtimeChannel = () => {
     sharedRosterChannel = supabase.channel(COLLEGE_ROSTER_CHANNEL, {
       config: { broadcast: { ack: true, self: true } }
     });
-    sharedRosterChannel.subscribe((status: string) => {
-      console.log("[CollegeRealtime] Channel status:", status);
-    });
+    sharedRosterChannel.subscribe();
   }
   return sharedRosterChannel;
 };
 
-let _inMemoryColleges: College[] = [DEFAULT_CLEAN_COLLEGE];
-
-// Fetch college registrations from Supabase and merge into localStorage
-let _collegesLoadedFromDb = false;
-async function ensureCollegesFromDb(forceRefresh = false): Promise<void> {
-  purgeBannedStorage();
-  if (_collegesLoadedFromDb && !forceRefresh) return;
-  _collegesLoadedFromDb = true;
+function notifyCollegeChange(event: string, payload: { collegeId?: string; driveId?: string }): void {
   try {
-    const { data: dbColleges } = await supabase
-      .from('waitlist')
-      .select('*')
-      .eq('status', 'college_registration');
+    void Promise.resolve(getCollegeRealtimeChannel().send({ type: "broadcast", event, payload })).catch(() => { });
+  } catch { /* realtime is optional */ }
+}
 
-    if (dbColleges && dbColleges.length > 0) {
-      const stored = typeof localStorage !== "undefined" && localStorage.getItem
-        ? localStorage.getItem(STORAGE_KEYS.COLLEGES)
-        : null;
-      let existing: College[] = stored ? JSON.parse(stored) : [DEFAULT_CLEAN_COLLEGE];
-      // Clean legacy dummy colleges & banned entries
-      existing = existing.map(c => sanitizeAndRenameCollege(c)).filter(c => 
-        !HARDCODED_COLLEGE_IDS.has(c.id) && 
-        !DUMMY_DEFAULT_EMAILS.has(c.adminEmail)
-      );
-
-      for (const row of dbColleges) {
-        if (row.phone_number) {
-          try {
-            const college: College = JSON.parse(row.phone_number);
-            if (
-              college &&
-              (college.id || college.adminEmail) &&
-              !isBannedOrInappropriate(college) &&
-              !HARDCODED_COLLEGE_IDS.has(college.id) &&
-              !DUMMY_DEFAULT_EMAILS.has(college.adminEmail)
-            ) {
-              const sanitized = sanitizeAndRenameCollege(college);
-              const existingIdx = existing.findIndex(c =>
-                c.id === sanitized.id ||
-                (c.adminEmail && sanitized.adminEmail && c.adminEmail.toLowerCase() === sanitized.adminEmail.toLowerCase())
-              );
-              if (existingIdx >= 0) {
-                existing[existingIdx] = { ...existing[existingIdx], ...sanitized };
-              } else {
-                existing.push(sanitized);
-              }
-            }
-          } catch (pe) { }
-        }
-      }
-      existing = existing.map(c => sanitizeAndRenameCollege(c));
-      _inMemoryColleges = existing;
-      if (typeof localStorage !== "undefined" && localStorage.setItem) {
-        localStorage.setItem(STORAGE_KEYS.COLLEGES, JSON.stringify(existing));
-      }
-    }
-  } catch (e) {
-    console.warn("Failed to load colleges from Supabase:", e);
+function interviewUrlFor(drive: Pick<CollegeScheduledDrive, "id" | "interviewType" | "targetRole">): string {
+  const origin = typeof window !== "undefined" ? window.location.origin : "https://tryvoke.in";
+  const role = (fallback = "") => encodeURIComponent(drive.targetRole || fallback);
+  const base = `${origin}/college/assessment/${drive.id}`;
+  if (drive.interviewType === "role_hiring") return `${base}?type=role_hiring&role=${role("Open Role")}`;
+  if (drive.interviewType === "campus_ambassador" || drive.targetRole?.toLowerCase().includes("ambassador")) {
+    return `${base}?type=ambassador&role=${role("Campus Ambassador")}`;
   }
+  if (drive.interviewType === "video_interview") return `${base}?type=video&role=${role()}`;
+  if (drive.interviewType === "dsa_coding") return `${base}?type=dsa&role=${role()}`;
+  return `${base}?role=${role()}`;
+}
+
+/** Adds scores and transcripts to a drive and works out its totals. */
+function finishDrive(
+  drive: CollegeScheduledDrive,
+  results: ScheduledDriveCandidate[],
+  awaitingScore: { studentEmail: string; studentName?: string; completedAt?: string }[]
+): CollegeScheduledDrive {
+  const targetEmails = (drive.targetEmails || []).filter(e => !isInternalSyntheticEmail(e));
+  const byEmail = new Map<string, ScheduledDriveCandidate>();
+  const add = (candidate: ScheduledDriveCandidate) => {
+    const email = emailKey(candidate.studentEmail);
+    if (isInternalSyntheticEmail(email)) return;
+    byEmail.set(email, mergeDriveCandidate(byEmail.get(email), { ...candidate, studentEmail: email }));
+  };
+  (drive.candidates || []).forEach(add);
+  results.forEach(add);
+  awaitingScore.forEach(a => add({
+    studentEmail: a.studentEmail,
+    studentName: a.studentName || nameFromEmail(a.studentEmail),
+    status: "Completed",
+    scorePending: true,
+    selectionVerdict: "PENDING",
+    completedAt: a.completedAt,
+    feedback: "Interview completed and mandatory feedback logged (detailed AI score record was pending sync)."
+  }));
+
+  const time = (c: ScheduledDriveCandidate) => (c.completedAt ? new Date(c.completedAt).getTime() : 0);
+  const candidates = Array.from(byEmail.values()).sort((a, b) => time(b) - time(a));
+  const completed = candidates.filter(c => c.status === "Completed");
+  const scored = completed.filter(c => typeof c.score === "number" && !c.scorePending);
+  return {
+    ...drive,
+    targetEmails,
+    candidates,
+    candidatesCount: Math.max(targetEmails.length, candidates.length),
+    completedCount: completed.length,
+    avgScore: scored.length > 0 ? Math.round(scored.reduce((sum, c) => sum + (c.score || 0), 0) / scored.length) : (drive.avgScore || 0),
+    interviewUrl: withCurrentOrigin(drive.interviewUrl)
+  };
+}
+
+interface DriveResultInput {
+  driveId: string;
+  studentEmail: string;
+  studentName?: string;
+  score: number;
+  feedback?: string;
+  durationMinutes?: number;
+  isPassed?: boolean;
+  selectionVerdict?: "SELECTED" | "NOT_SELECTED";
+  detailedScores?: ScheduledDriveCandidate["detailedScores"];
+  answers?: CandidateQuestionAnswer[];
+  transcript?: InterviewTranscriptEntry[];
+  visionReport?: FinalVisionReport;
+  antiCheatViolations?: number;
+  videoUrl?: string;
+  driveSnapshot?: Partial<CollegeScheduledDrive>;
+}
+
+export interface StudentRegistration {
+  email: string;
+  fullName?: string;
+  targetRole?: string;
+  branch?: string;
+  batch?: string;
+}
+
+// Several parts of the app register the student on each page load; ask the server once.
+const _registrations = new Map<string, Promise<CollegeStudent | null>>();
+
+export interface SkippedStudent {
+  email: string;
+  reason: string;
 }
 
 export const collegeService = {
-  // Retrieve all colleges (only real registered colleges)
+  // ── Colleges ──────────────────────────────────────────────────────────────
+
+  /** Public college directory from the last load (names and domains, no contacts). */
   getColleges(): College[] {
-    try {
-      let storedList: College[] = [];
-      if (typeof localStorage !== "undefined" && localStorage.getItem) {
-        const stored = localStorage.getItem(STORAGE_KEYS.COLLEGES);
-        if (stored) {
-          const raw: College[] = JSON.parse(stored);
-          storedList = raw.filter(c => !HARDCODED_COLLEGE_IDS.has(c.id) && !DUMMY_DEFAULT_EMAILS.has(c.adminEmail));
-          if (raw.length !== storedList.length && localStorage.setItem) {
-            localStorage.setItem(STORAGE_KEYS.COLLEGES, JSON.stringify(storedList));
-          }
-        }
-      }
-
-      const combined = [...storedList];
-      for (const mem of _inMemoryColleges) {
-        if (HARDCODED_COLLEGE_IDS.has(mem.id) || DUMMY_DEFAULT_EMAILS.has(mem.adminEmail)) continue;
-        const idx = combined.findIndex(c => c.id === mem.id || c.adminEmail.toLowerCase() === mem.adminEmail.toLowerCase());
-        if (idx >= 0) {
-          combined[idx] = { ...combined[idx], ...mem };
-        } else {
-          combined.push(mem);
-        }
-      }
-
-      return combined.filter(c => !HARDCODED_COLLEGE_IDS.has(c.id) && !DUMMY_DEFAULT_EMAILS.has(c.adminEmail));
-    } catch (e) {
-      console.warn("Failed to load colleges from localStorage", e);
-    }
-    return [];
+    return readStored<College[]>(STORAGE_KEYS.DIRECTORY) || [];
   },
 
-  // Async version that also loads from Supabase first
   async getCollegesAsync(): Promise<College[]> {
-    await ensureCollegesFromDb();
-    return this.getColleges();
+    const { colleges } = await callPortal<{ colleges: College[] }>("directory");
+    writeStored(STORAGE_KEYS.DIRECTORY, colleges);
+    return colleges;
   },
 
   getCollegeById(id: string): College | undefined {
-    const colleges = this.getColleges();
-    let found = colleges.find(c => c.id === id || c.slug === id);
-    if (!found && id.startsWith("college-")) {
-      const cleanId = id.replace("college-", "").toLowerCase();
-      found = colleges.find(c => c.slug.includes(cleanId) || cleanId.includes(c.slug));
-    }
-    return found;
+    const session = this.getCollegeSession();
+    if (session?.id === id) return session;
+    return this.getColleges().find(c => c.id === id);
   },
 
-  getCollegeByDomain(domain: string): College | undefined {
-    if (!domain) return undefined;
-    const cleanDomain = domain.toLowerCase().trim().replace(/^@/, "");
-
-    // Generic public email domains must never match a partner college
-    const publicEmailProviders = [
-      "gmail.com", "yahoo.com", "hotmail.com", "outlook.com",
-      "icloud.com", "aol.com", "zoho.com", "protonmail.com", "proton.me",
-      "yandex.com", "mail.com", "gmx.com", "rediffmail.com"
-    ];
-    if (publicEmailProviders.includes(cleanDomain)) {
-      return undefined;
-    }
-
-    const colleges = this.getColleges();
-    return colleges.find(c =>
-      c.domains.some(d => {
-        const cd = d.toLowerCase().trim().replace(/^@/, "");
-        return cleanDomain === cd || cleanDomain.endsWith("." + cd);
-      })
-    );
-  },
-
+  /** The college of the signed-in student, known once they have been registered. */
   getCollegeByEmail(email: string): College | undefined {
-    if (!email || !email.includes("@")) return undefined;
-    const cleanEmail = email.toLowerCase().trim();
-
-    // 1. Check if student was explicitly registered or manually enrolled in a partner college roster
-    try {
-      if (typeof localStorage !== "undefined" && localStorage.getItem) {
-        const stored = localStorage.getItem(STORAGE_KEYS.REGISTERED_STUDENTS);
-        if (stored) {
-          const allRegistered: CollegeStudent[] = JSON.parse(stored);
-          const matchedStudent = allRegistered.find(s => s.email && s.email.toLowerCase().trim() === cleanEmail);
-          if (matchedStudent && matchedStudent.collegeId) {
-            const college = this.getCollegeById(matchedStudent.collegeId);
-            if (college) return college;
-          }
-        }
-      }
-    } catch { }
-
-    const domain = cleanEmail.split("@")[1]?.toLowerCase().trim();
-    if (!domain) return undefined;
-
-    const publicEmailProviders = [
-      "gmail.com", "yahoo.com", "hotmail.com", "outlook.com",
-      "icloud.com", "aol.com", "zoho.com", "protonmail.com", "proton.me",
-      "yandex.com", "mail.com", "gmx.com", "rediffmail.com"
-    ];
-    if (publicEmailProviders.includes(domain)) {
-      return undefined;
-    }
-
-    return this.getCollegeByDomain(domain);
+    const student = readStored<CollegeStudent>(STORAGE_KEYS.MY_ENROLLMENT);
+    if (!student || emailKey(student.email) !== emailKey(email)) return undefined;
+    return this.getColleges().find(c => c.id === student.collegeId);
   },
 
-  isEmailMatchingCollege(email: string, college: College): boolean {
-    if (!email || !email.includes("@") || !college) return false;
-    const cleanEmail = email.toLowerCase().trim();
+  // ── Voke admins ───────────────────────────────────────────────────────────
 
-    // 1. Check if directly enrolled to this specific college
-    try {
-      if (typeof localStorage !== "undefined" && localStorage.getItem) {
-        const stored = localStorage.getItem(STORAGE_KEYS.REGISTERED_STUDENTS);
-        if (stored) {
-          const allRegistered: CollegeStudent[] = JSON.parse(stored);
-          const isManual = allRegistered.some(s =>
-            s.email && s.email.toLowerCase().trim() === cleanEmail &&
-            (s.collegeId === college.id || (s.collegeName && s.collegeName.toLowerCase() === college.name.toLowerCase()))
-          );
-          if (isManual) return true;
-        }
-      }
-    } catch { }
-
-    // 2. Check if student domain matches college domains (if college has domains configured)
-    if (!college.domains || college.domains.length === 0) return false;
-    const domain = cleanEmail.split("@")[1]?.toLowerCase().trim();
-    if (!domain) return false;
-
-    const publicEmailProviders = [
-      "gmail.com", "yahoo.com", "hotmail.com", "outlook.com",
-      "icloud.com", "aol.com", "zoho.com", "protonmail.com", "proton.me",
-      "yandex.com", "mail.com", "gmx.com", "rediffmail.com"
-    ];
-    if (publicEmailProviders.includes(domain)) {
-      return false;
-    }
-
-    return college.domains.some(d => {
-      const cd = d.toLowerCase().trim().replace(/^@/, "");
-      return domain === cd || domain.endsWith("." + cd);
-    });
+  async getCollegesForAdminAsync(): Promise<College[]> {
+    return (await callPortal<{ colleges: College[] }>("admin_colleges")).colleges;
   },
 
-  // Authenticate College Admin (Async with secure password validation)
-  async authenticateCollegeAdminAsync(email: string, password?: string): Promise<{ success: boolean; college?: College; error?: string }> {
-    if (!email || !email.trim()) {
-      return { success: false, error: "Please enter your administrator email address." };
-    }
-
-    // Always fetch fresh colleges on login attempt
-    await ensureCollegesFromDb(true);
-    const cleanInput = email.toLowerCase().trim();
-    let colleges = this.getColleges();
-
-    const findCollege = (list: College[]) => {
-      // 1. Match by administrator email
-      let matched = list.find(c => c.adminEmail && c.adminEmail.toLowerCase().trim() === cleanInput);
-
-      // 2. Match by administrator name
-      if (!matched) {
-        matched = list.find(c => c.adminName && c.adminName.toLowerCase().trim() === cleanInput);
-      }
-
-      // 3. Match by college slug, ID, shortName, or name
-      if (!matched) {
-        matched = list.find(c =>
-          c.id.toLowerCase() === cleanInput ||
-          c.slug.toLowerCase() === cleanInput ||
-          c.shortName?.toLowerCase() === cleanInput ||
-          c.name.toLowerCase() === cleanInput
-        );
-      }
-
-      // 4. Match by email domain if college has domains configured
-      if (!matched && cleanInput.includes("@")) {
-        const emailDomain = cleanInput.split("@")[1];
-        if (emailDomain) {
-          matched = list.find(c =>
-            c.domains && c.domains.length > 0 && c.domains.some(d => emailDomain.toLowerCase() === d.toLowerCase() || emailDomain.toLowerCase().endsWith("." + d.toLowerCase()))
-          );
-        }
-      }
-
-      return matched;
-    };
-
-    let matchedCollege = findCollege(colleges);
-
-    if (!matchedCollege) {
-      return {
-        success: false,
-        error: "College admin credentials not recognized. Check your email or register your college partnership."
-      };
-    }
-
-    // Verify Password if the college was registered with a password hash
-    if (matchedCollege.adminPasswordHash) {
-      if (!password || !password.trim()) {
-        return {
-          success: false,
-          error: "Please enter your administrator password to sign in."
-        };
-      }
-
-      const trimmedPass = password.trim();
-      const inputHashSalted = await hashCollegePassword(trimmedPass);
-      const inputHashRaw = await hashCollegePassword(trimmedPass, "");
-
-      const isPasswordCorrect =
-        inputHashSalted === matchedCollege.adminPasswordHash ||
-        inputHashRaw === matchedCollege.adminPasswordHash ||
-        trimmedPass === matchedCollege.adminPasswordHash ||
-        trimmedPass.toLowerCase() === matchedCollege.adminPasswordHash.toLowerCase();
-
-      if (!isPasswordCorrect) {
-        return {
-          success: false,
-          error: "Incorrect administrator password. Please check your credentials."
-        };
-      }
-    }
-
-    // Create sanitized session object (never expose password hash in session storage)
-    const sanitizedCollege: College = { ...matchedCollege };
-    delete sanitizedCollege.adminPasswordHash;
-
-    this.setCollegeSession(sanitizedCollege);
-    return { success: true, college: sanitizedCollege };
+  async openCollegeAsAdminAsync(collegeId: string): Promise<College> {
+    const { college, token } = await callPortal<{ college: College; token: string }>("admin_open", { collegeId });
+    this.startCollegeSession(college, token);
+    return college;
   },
 
-  // Synchronous version for backwards compatibility
-  authenticateCollegeAdmin(email: string, password?: string): { success: boolean; college?: College; error?: string } {
-    const cleanInput = (email || "").toLowerCase().trim();
-    const colleges = this.getColleges();
-
-    let matchedCollege = colleges.find(c => c.adminEmail.toLowerCase() === cleanInput);
-
-    if (!matchedCollege && cleanInput.includes("@")) {
-      const emailDomain = cleanInput.split("@")[1];
-      if (emailDomain) {
-        matchedCollege = colleges.find(c =>
-          c.domains && c.domains.length > 0 && c.domains.some(d => emailDomain.toLowerCase() === d.toLowerCase() || emailDomain.toLowerCase().endsWith("." + d.toLowerCase()))
-        );
-      }
-    }
-
-    if (!matchedCollege) {
-      matchedCollege = colleges.find(c =>
-        c.id.toLowerCase() === cleanInput ||
-        c.slug.toLowerCase() === cleanInput ||
-        c.shortName?.toLowerCase() === cleanInput ||
-        c.name.toLowerCase() === cleanInput ||
-        c.adminName?.toLowerCase() === cleanInput
-      );
-    }
-
-    if (matchedCollege) {
-      const sanitizedCollege: College = { ...matchedCollege };
-      delete sanitizedCollege.adminPasswordHash;
-      this.setCollegeSession(sanitizedCollege);
-      return { success: true, college: sanitizedCollege };
-    }
-
-    return {
-      success: false,
-      error: "College admin credentials not recognized. Try signing in with your registered admin email or click Quick Demo Sign In."
-    };
-  },
-
-  // Session management
-  getCollegeSession(): College | null {
-    try {
-      if (typeof window !== "undefined" && typeof localStorage !== "undefined" && localStorage.getItem) {
-        const stored = localStorage.getItem(STORAGE_KEYS.COLLEGE_SESSION);
-        if (stored) {
-          const session: College = JSON.parse(stored);
-          if (!session || !session.id) return null;
-          const sanitized = sanitizeAndRenameCollege(session);
-          if (sanitized && JSON.stringify(sanitized) !== stored) {
-            localStorage.setItem(STORAGE_KEYS.COLLEGE_SESSION, JSON.stringify(sanitized));
-          }
-          return sanitized;
-        }
-      }
-    } catch (e) {
-      console.warn("Failed to parse college session", e);
-    }
-    return null;
-  },
-
-  setCollegeSession(college: College | null): void {
-    try {
-      if (!college) {
-        this.clearCollegeSession();
-        return;
-      }
-      const sanitized = sanitizeAndRenameCollege(college);
-      if (!sanitized) {
-        this.clearCollegeSession();
-        return;
-      }
-      delete sanitized.adminPasswordHash;
-      if (typeof window !== "undefined" && typeof localStorage !== "undefined" && localStorage.setItem) {
-        localStorage.setItem(STORAGE_KEYS.COLLEGE_SESSION, JSON.stringify(sanitized));
-      }
-    } catch (e) {
-      console.warn("Failed to save college session", e);
-    }
-  },
-
-  clearCollegeSession(): void {
-    try {
-      if (typeof window !== "undefined") {
-        if (typeof localStorage !== "undefined" && localStorage.removeItem) {
-          localStorage.removeItem(STORAGE_KEYS.COLLEGE_SESSION);
-          localStorage.removeItem("voke_college_session");
-        }
-        if (typeof sessionStorage !== "undefined" && sessionStorage.removeItem) {
-          sessionStorage.removeItem(STORAGE_KEYS.COLLEGE_SESSION);
-          sessionStorage.removeItem("voke_college_session");
-        }
-      }
-    } catch (e) {
-      console.warn("Failed to clear college session", e);
-    }
-  },
-
-  // Register a new partner college (Async with secure password hashing)
-  async registerCollegeAsync(collegeData: Partial<College> & { password?: string }): Promise<College> {
-    await ensureCollegesFromDb();
-    const existingColleges = this.getColleges();
-    const cleanName = (collegeData.name || "Partner University").trim();
-    const slug = cleanName
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .slice(0, 20);
-
-    const domains = (collegeData.domains && collegeData.domains.length > 0)
-      ? collegeData.domains.map(d => d.trim().replace(/^@/, "").toLowerCase()).filter(Boolean)
-      : [];
-
-    const adminEmail = (collegeData.adminEmail || (domains.length > 0 ? `admin@${domains[0]}` : `admin@${slug || 'college'}.edu`)).toLowerCase().trim();
-
-    let adminPasswordHash: string | undefined = undefined;
-    if (collegeData.password && collegeData.password.trim()) {
-      adminPasswordHash = await hashCollegePassword(collegeData.password.trim());
-    }
-
-    const newCollege: College = {
-      id: `college-${Date.now()}`,
-      name: cleanName,
-      shortName: collegeData.shortName?.trim() || cleanName.slice(0, 4).toUpperCase(),
-      slug,
-      domains,
-      adminEmail,
-      adminName: collegeData.adminName?.trim() || "Placement Coordinator",
-      adminPasswordHash,
-      tier: "Enterprise Campus Partner",
-      contractPeriod: "2025 - 2026 Academic Year",
-      totalStudentSlots: collegeData.totalStudentSlots || 500,
-      location: collegeData.location?.trim() || "India",
-      establishedYear: collegeData.establishedYear || new Date().getFullYear(),
-      contactPhone: collegeData.contactPhone || "+91 98000 00000"
-    };
-
-    const updated = [
-      ...existingColleges.filter(c => c.id !== newCollege.id && c.adminEmail.toLowerCase() !== adminEmail),
-      newCollege
-    ];
-    _inMemoryColleges = updated;
-
-    try {
-      if (typeof localStorage !== "undefined" && localStorage.setItem) {
-        localStorage.setItem(STORAGE_KEYS.COLLEGES, JSON.stringify(updated));
-      }
-    } catch (e) {
-      console.warn("Failed to persist new college", e);
-    }
-
-    // Persist to Supabase for cross-device college discovery
-    try {
-      await supabase.from('waitlist').upsert({
-        email: newCollege.adminEmail,
-        college_name: newCollege.name,
-        phone_number: JSON.stringify(newCollege),
-        status: 'college_registration'
-      }, { onConflict: 'email' });
-    } catch (dbe) {
-      console.warn("College registration DB sync:", dbe);
-    }
-
-    const sanitizedCollege = { ...newCollege };
-    delete sanitizedCollege.adminPasswordHash;
-    this.setCollegeSession(sanitizedCollege);
-
-    return sanitizedCollege;
-  },
-
-  // Register a new partner college (Sync wrapper)
-  registerCollege(collegeData: Partial<College> & { password?: string }): College {
-    const existingColleges = this.getColleges();
-    const cleanName = (collegeData.name || "Partner University").trim();
-    const slug = cleanName
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .slice(0, 20);
-
-    const domains = (collegeData.domains && collegeData.domains.length > 0)
-      ? collegeData.domains.map(d => d.trim().replace(/^@/, "").toLowerCase()).filter(Boolean)
-      : [];
-
-    const adminEmail = (collegeData.adminEmail || (domains.length > 0 ? `admin@${domains[0]}` : `admin@${slug || 'college'}.edu`)).toLowerCase().trim();
-
-    const newCollege: College = {
-      id: `college-${Date.now()}`,
-      name: cleanName,
-      shortName: collegeData.shortName?.trim() || cleanName.slice(0, 4).toUpperCase(),
-      slug,
-      domains,
-      adminEmail,
-      adminName: collegeData.adminName?.trim() || "Placement Coordinator",
-      adminPasswordHash: collegeData.adminPasswordHash,
-      tier: "Enterprise Campus Partner",
-      contractPeriod: "2025 - 2026 Academic Year",
-      totalStudentSlots: collegeData.totalStudentSlots || 500,
-      location: collegeData.location?.trim() || "India",
-      establishedYear: collegeData.establishedYear || new Date().getFullYear(),
-      contactPhone: collegeData.contactPhone || "+91 98000 00000"
-    };
-
-    const updated = [
-      ...existingColleges.filter(c => c.id !== newCollege.id && c.adminEmail.toLowerCase() !== adminEmail),
-      newCollege
-    ];
-    _inMemoryColleges = updated;
-
-    try {
-      if (typeof localStorage !== "undefined" && localStorage.setItem) {
-        localStorage.setItem(STORAGE_KEYS.COLLEGES, JSON.stringify(updated));
-      }
-    } catch (e) {
-      console.warn("Failed to persist new college", e);
-    }
-
-    // Persist to Supabase for cross-device college discovery
-    try {
-      supabase.from('waitlist').upsert({
-        email: newCollege.adminEmail,
-        college_name: newCollege.name,
-        phone_number: JSON.stringify(newCollege),
-        status: 'college_registration'
-      }, { onConflict: 'email' }).then(({ error }) => { if (error) console.warn('College reg upsert error:', error); }, e => console.warn('College reg upsert failed:', e));
-    } catch (dbe) { }
-
-    const sanitizedCollege = { ...newCollege };
-    delete sanitizedCollege.adminPasswordHash;
-    this.setCollegeSession(sanitizedCollege);
-
-    return sanitizedCollege;
-  },
-
-  async updateCollegeAsync(collegeId: string, updates: Partial<College>): Promise<College | null> {
-    if (isBannedOrInappropriate(updates)) {
-      throw new Error("Invalid institutional update details.");
-    }
-    await ensureCollegesFromDb();
-    const existingColleges = this.getColleges();
-    const index = existingColleges.findIndex(c => c.id === collegeId);
-
-    if (index === -1) return null;
-
-    const updatedCollege = { ...existingColleges[index], ...updates };
-    const updatedList = [
-      ...existingColleges.slice(0, index),
-      updatedCollege,
-      ...existingColleges.slice(index + 1)
-    ];
-
-    _inMemoryColleges = updatedList;
-    try {
-      if (typeof localStorage !== "undefined" && localStorage.setItem) {
-        localStorage.setItem(STORAGE_KEYS.COLLEGES, JSON.stringify(updatedList));
-
-        // Also update the session if this is the active college
-        const sessionStr = localStorage.getItem(STORAGE_KEYS.COLLEGE_SESSION);
-        if (sessionStr) {
-          const session = JSON.parse(sessionStr);
-          if (session.id === collegeId) {
-            localStorage.setItem(STORAGE_KEYS.COLLEGE_SESSION, JSON.stringify(updatedCollege));
-          }
-        }
-      }
-    } catch (e) {
-      console.warn("Failed to update college in local storage", e);
-    }
-
-    return updatedCollege;
-  },
-
-  // Delete / Deregister a partner college
   async deleteCollegeAsync(collegeId: string): Promise<boolean> {
-    try {
-      await ensureCollegesFromDb();
-      const colleges = this.getColleges();
-      const targetCollege = colleges.find(c => c.id === collegeId || c.slug === collegeId);
-
-      const updated = colleges.filter(c => c.id !== collegeId && c.slug !== collegeId);
-      _inMemoryColleges = updated;
-
-      if (typeof localStorage !== "undefined" && localStorage.setItem) {
-        localStorage.setItem(STORAGE_KEYS.COLLEGES, JSON.stringify(updated));
-      }
-
-      // If active session belongs to this college, clear it
-      const currentSession = this.getCollegeSession();
-      if (currentSession && (currentSession.id === collegeId || currentSession.slug === collegeId)) {
-        this.clearCollegeSession();
-      }
-
-      // Remove from Supabase waitlist table if it exists
-      if (targetCollege && targetCollege.adminEmail) {
-        try {
-          await supabase
-            .from('waitlist')
-            .delete()
-            .eq('status', 'college_registration')
-            .eq('email', targetCollege.adminEmail);
-        } catch (dbe) {
-          console.warn("Supabase college deletion warning:", dbe);
-        }
-      }
-
-      return true;
-    } catch (e) {
-      console.warn("Failed to delete college:", e);
-      return false;
-    }
-  },
-
-  deleteCollege(collegeId: string): boolean {
-    try {
-      const colleges = this.getColleges();
-      const targetCollege = colleges.find(c => c.id === collegeId || c.slug === collegeId);
-      const updated = colleges.filter(c => c.id !== collegeId && c.slug !== collegeId);
-      _inMemoryColleges = updated;
-
-      if (typeof localStorage !== "undefined" && localStorage.setItem) {
-        localStorage.setItem(STORAGE_KEYS.COLLEGES, JSON.stringify(updated));
-      }
-
-      const currentSession = this.getCollegeSession();
-      if (currentSession && (currentSession.id === collegeId || currentSession.slug === collegeId)) {
-        this.clearCollegeSession();
-      }
-
-      if (targetCollege && targetCollege.adminEmail) {
-        supabase
-          .from('waitlist')
-          .delete()
-          .eq('status', 'college_registration')
-          .eq('email', targetCollege.adminEmail)
-          .then(() => { }, () => { });
-      }
-      return true;
-    } catch (e) {
-      console.warn("Failed to delete college:", e);
-      return false;
-    }
-  },
-
-  // Record a real student registration or login event dynamically
-  recordStudentRegistration(studentInfo: {
-    email: string;
-    fullName?: string;
-    targetRole?: string;
-    branch?: string;
-    batch?: string;
-    interviewsCompleted?: number;
-    averageScore?: number;
-    enrollmentType?: "manual" | "domain_mapped";
-  }): CollegeStudent | null {
-    if (!studentInfo.email || !studentInfo.email.includes("@")) return null;
-
-    const cleanEmail = studentInfo.email.toLowerCase().trim();
-    const college = this.getCollegeByEmail(cleanEmail);
-    if (!college) {
-      return null;
-    }
-
-    const collegeName = college.name;
-    const collegeId = college.id;
-
-    // Check if student already exists in storage to preserve existing attributes
-    let existingStudent: CollegeStudent | undefined;
-    try {
-      const stored = localStorage.getItem(STORAGE_KEYS.REGISTERED_STUDENTS);
-      if (stored) {
-        const parsed: CollegeStudent[] = JSON.parse(stored);
-        existingStudent = parsed.find(s => s.email && s.email.toLowerCase().trim() === cleanEmail);
-      }
-    } catch { }
-
-    const newStudent: CollegeStudent = {
-      id: existingStudent?.id || `std-${cleanEmail.replace(/[^a-z0-9]/g, "-")}`,
-      collegeId: existingStudent?.collegeId || collegeId,
-      collegeName: existingStudent?.collegeName || collegeName,
-      fullName: studentInfo.fullName || existingStudent?.fullName || cleanEmail.split("@")[0].replace(/[._]/g, " "),
-      email: cleanEmail,
-      branch: studentInfo.branch || existingStudent?.branch || "Computer Science & AI",
-      batch: studentInfo.batch || existingStudent?.batch || "2025",
-      targetRole: studentInfo.targetRole || existingStudent?.targetRole || "Software Development Engineer (SDE-1)",
-      interviewsCompleted: studentInfo.interviewsCompleted !== undefined
-        ? Math.max(studentInfo.interviewsCompleted, existingStudent?.interviewsCompleted || 0)
-        : (existingStudent?.interviewsCompleted || 0),
-      averageScore: studentInfo.averageScore !== undefined
-        ? studentInfo.averageScore
-        : (existingStudent?.averageScore || 0),
-      readinessStatus: (studentInfo.averageScore || existingStudent?.averageScore || 0) >= 80
-        ? "Placement Ready"
-        : (studentInfo.averageScore || existingStudent?.averageScore || 0) >= 60
-          ? "Intermediate"
-          : "Needs Practice",
-      lastActive: "Active today",
-      registeredAt: existingStudent?.registeredAt || new Date().toISOString().split("T")[0],
-      codingRating: existingStudent?.codingRating || 1600,
-      skills: existingStudent?.skills || { DSA: 0, SystemDesign: 0, Communication: 0, ProblemSolving: 0 },
-      enrollmentType: existingStudent?.enrollmentType || studentInfo.enrollmentType || (existingStudent?.collegeId ? "manual" : "domain_mapped")
-    };
-
-    try {
-      const stored = localStorage.getItem(STORAGE_KEYS.REGISTERED_STUDENTS);
-      const existing: CollegeStudent[] = stored ? JSON.parse(stored) : [];
-      const filtered = existing.filter(s => s.email.toLowerCase() !== cleanEmail && (s.collegeId || this.getCollegeByEmail(s.email)));
-      const updated = [newStudent, ...filtered];
-      localStorage.setItem(STORAGE_KEYS.REGISTERED_STUDENTS, JSON.stringify(updated));
-
-      // Persist across devices/browsers via waitlist table
-      ensureCollegesFromDb().then(() => {
-        const resolvedCollege = this.getCollegeByEmail(cleanEmail);
-        const finalCollegeName = resolvedCollege?.name || collegeName;
-        supabase.from('waitlist').upsert({
-          email: cleanEmail,
-          college_name: finalCollegeName,
-          phone_number: JSON.stringify(newStudent),
-          status: 'registered_student'
-        }, { onConflict: 'email' }).then(({ error }) => {
-          if (error) console.warn('Student reg upsert error:', error);
-        }, e => console.warn('Student reg upsert failed:', e));
-      });
-
-      // Broadcast update dynamically via Supabase Realtime channel
-      const channel = getCollegeRealtimeChannel();
-      channel.send({
-        type: "broadcast",
-        event: "student_registered",
-        payload: newStudent
-      }).then(() => { }, () => { });
-    } catch (e) {
-      console.warn("Failed to save registered student:", e);
-    }
-
-    return newStudent;
-  },
-
-  async recordStudentRegistrationAsync(studentInfo: {
-    email: string;
-    fullName?: string;
-    targetRole?: string;
-    branch?: string;
-    batch?: string;
-    interviewsCompleted?: number;
-    averageScore?: number;
-    enrollmentType?: "manual" | "domain_mapped";
-  }): Promise<CollegeStudent | null> {
-    await ensureCollegesFromDb();
-    const student = this.recordStudentRegistration(studentInfo);
-    if (!student) return null;
-
-    const cleanEmail = student.email.toLowerCase().trim();
-    const resolvedCollege = this.getCollegeByEmail(cleanEmail);
-    if (!resolvedCollege) return null;
-    const finalCollegeName = resolvedCollege.name;
-
-    try {
-      await supabase.from('waitlist').upsert({
-        email: cleanEmail,
-        college_name: finalCollegeName,
-        phone_number: JSON.stringify(student),
-        status: 'registered_student'
-      }, { onConflict: 'email' });
-    } catch (e) {
-      console.warn("recordStudentRegistrationAsync upsert failed:", e);
-    }
-
-    return student;
-  },
-
-  // Add student directly to college roster (from College Admin Dashboard)
-  async addStudentToCollege(collegeId: string, studentData: Partial<CollegeStudent>): Promise<CollegeStudent> {
-    await ensureCollegesFromDb();
-    const college = this.getCollegeById(collegeId);
-    const cleanEmail = (studentData.email || "").toLowerCase().trim();
-    const resolvedCollegeId = college?.id || collegeId;
-    const resolvedCollegeName = college?.name || studentData.collegeName || "Partner College";
-
-    if (cleanEmail) {
-      await this.unmarkStudentAsRemoved(resolvedCollegeId, cleanEmail);
-    }
-
-    const newStudent: CollegeStudent = {
-      id: `std-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-      collegeId: resolvedCollegeId,
-      collegeName: resolvedCollegeName,
-      fullName: studentData.fullName?.trim() || cleanEmail.split("@")[0].replace(/[._]/g, " ") || "Student",
-      email: cleanEmail,
-      branch: studentData.branch || "Computer Science & AI",
-      batch: studentData.batch || "2025",
-      targetRole: studentData.targetRole || "Software Development Engineer (SDE-1)",
-      interviewsCompleted: studentData.interviewsCompleted || 0,
-      averageScore: studentData.averageScore || 0,
-      readinessStatus: studentData.readinessStatus || (studentData.averageScore && studentData.averageScore >= 80 ? "Placement Ready" : "Needs Practice"),
-      lastActive: "Active today",
-      registeredAt: new Date().toISOString().split("T")[0],
-      codingRating: 1600,
-      skills: { DSA: 0, SystemDesign: 0, Communication: 0, ProblemSolving: 0 },
-      enrollmentType: "manual"
-    };
-
-    try {
-      if (typeof localStorage !== "undefined" && localStorage.getItem) {
-        const stored = localStorage.getItem(STORAGE_KEYS.REGISTERED_STUDENTS);
-        const existing: CollegeStudent[] = stored ? JSON.parse(stored) : [];
-        const filtered = existing.filter(s => s.email.toLowerCase().trim() !== cleanEmail);
-        const updated = [newStudent, ...filtered];
-        localStorage.setItem(STORAGE_KEYS.REGISTERED_STUDENTS, JSON.stringify(updated));
-      }
-
-      await supabase.from('waitlist').upsert({
-        email: cleanEmail,
-        college_name: resolvedCollegeName,
-        phone_number: JSON.stringify(newStudent),
-        status: 'registered_student'
-      }, { onConflict: 'email' });
-
-      const channel = getCollegeRealtimeChannel();
-      channel.send({
-        type: "broadcast",
-        event: "student_registered",
-        payload: newStudent
-      }).catch(() => { });
-    } catch (e) {
-      console.warn("Failed to persist student:", e);
-    }
-
-    return newStudent;
-  },
-
-  // Add multiple students in bulk to a specific college
-  async addStudentsBatchToCollege(collegeId: string, studentsData: Partial<CollegeStudent>[]): Promise<CollegeStudent[]> {
-    await ensureCollegesFromDb();
-    const college = this.getCollegeById(collegeId);
-    if (!studentsData || studentsData.length === 0) return [];
-
-    const resolvedCollegeId = college?.id || collegeId;
-    const resolvedCollegeName = college?.name || "Partner College";
-    const addedStudents: CollegeStudent[] = [];
-    const stored = typeof localStorage !== "undefined" && localStorage.getItem ? localStorage.getItem(STORAGE_KEYS.REGISTERED_STUDENTS) : null;
-    let existing: CollegeStudent[] = stored ? JSON.parse(stored) : [];
-
-    for (const data of studentsData) {
-      const cleanEmail = (data.email || "").toLowerCase().trim();
-      if (!cleanEmail || !cleanEmail.includes("@")) continue;
-
-      await this.unmarkStudentAsRemoved(resolvedCollegeId, cleanEmail);
-
-      const newStudent: CollegeStudent = {
-        id: `std-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-        collegeId: resolvedCollegeId,
-        collegeName: resolvedCollegeName,
-        fullName: data.fullName?.trim() || cleanEmail.split("@")[0].replace(/[._]/g, " ") || "Student",
-        email: cleanEmail,
-        branch: data.branch || "Computer Science & AI",
-        batch: data.batch || "2025",
-        targetRole: data.targetRole || "Software Development Engineer (SDE-1)",
-        interviewsCompleted: data.interviewsCompleted || 0,
-        averageScore: data.averageScore || 0,
-        readinessStatus: data.readinessStatus || (data.averageScore && data.averageScore >= 80 ? "Placement Ready" : "Needs Practice"),
-        lastActive: "Active today",
-        registeredAt: new Date().toISOString().split("T")[0],
-        codingRating: 1600,
-        skills: { DSA: 0, SystemDesign: 0, Communication: 0, ProblemSolving: 0 },
-        enrollmentType: "manual"
-      };
-
-      existing = existing.filter(s => s.email.toLowerCase().trim() !== cleanEmail);
-      existing.unshift(newStudent);
-      addedStudents.push(newStudent);
-
-      // Async sync to Supabase waitlist
-      supabase.from('waitlist').upsert({
-        email: cleanEmail,
-        college_name: resolvedCollegeName,
-        phone_number: JSON.stringify(newStudent),
-        status: 'registered_student'
-      }, { onConflict: 'email' }).catch(() => { });
-    }
-
-    try {
-      if (typeof localStorage !== "undefined" && localStorage.setItem) {
-        localStorage.setItem(STORAGE_KEYS.REGISTERED_STUDENTS, JSON.stringify(existing));
-      }
-      const channel = getCollegeRealtimeChannel();
-      channel.send({
-        type: "broadcast",
-        event: "students_batch_registered",
-        payload: { count: addedStudents.length }
-      }).catch(() => { });
-    } catch (e) {
-      console.warn("Failed to persist students batch:", e);
-    }
-
-    return addedStudents;
-  },
-
-  // Get all removed/deleted student emails for a college (synchronous from localStorage)
-  getRemovedStudents(collegeId: string): Set<string> {
-    const set = new Set<string>();
-    try {
-      if (typeof localStorage !== "undefined" && localStorage.getItem) {
-        const stored = localStorage.getItem(`${STORAGE_KEYS.REMOVED_STUDENTS}_${collegeId}`);
-        if (stored) {
-          const arr: string[] = JSON.parse(stored);
-          arr.forEach(e => {
-            if (e) set.add(e.toLowerCase().trim());
-          });
-        }
-      }
-    } catch (e) {
-      console.warn("Failed to get removed students:", e);
-    }
-    return set;
-  },
-
-  // Get all removed/deleted student emails for a college (async checking localStorage and Supabase)
-  async getRemovedStudentsAsync(collegeId: string): Promise<Set<string>> {
-    const set = this.getRemovedStudents(collegeId);
-
-    try {
-      const { data } = await supabase
-        .from('waitlist')
-        .select('email, phone_number')
-        .eq('status', 'college_removed_student')
-        .eq('college_name', collegeId);
-
-      if (data && data.length > 0) {
-        for (const row of data) {
-          let email = "";
-          if (row.phone_number) {
-            try {
-              const parsed = JSON.parse(row.phone_number);
-              email = parsed.email || "";
-            } catch {}
-          }
-          if (!email && row.email) {
-            email = row.email.split("#removed#")[0];
-          }
-          if (email) {
-            set.add(email.toLowerCase().trim());
-          }
-        }
-
-        // Cache into localStorage
-        try {
-          if (typeof localStorage !== "undefined" && localStorage.setItem) {
-            localStorage.setItem(`${STORAGE_KEYS.REMOVED_STUDENTS}_${collegeId}`, JSON.stringify(Array.from(set)));
-          }
-        } catch {}
-      }
-    } catch (e) {
-      console.warn("Failed to fetch removed students from Supabase:", e);
-    }
-
-    return set;
-  },
-
-  // Mark a student as removed persistently
-  async markStudentAsRemoved(collegeId: string, studentEmail: string): Promise<void> {
-    const cleanEmail = studentEmail.toLowerCase().trim();
-    if (!cleanEmail) return;
-
-    // 1. Update localStorage
-    try {
-      const set = this.getRemovedStudents(collegeId);
-      set.add(cleanEmail);
-      if (typeof localStorage !== "undefined" && localStorage.setItem) {
-        localStorage.setItem(`${STORAGE_KEYS.REMOVED_STUDENTS}_${collegeId}`, JSON.stringify(Array.from(set)));
-      }
-    } catch (e) {}
-
-    // 2. Sync to Supabase waitlist
-    try {
-      await supabase.from('waitlist').upsert({
-        email: `${cleanEmail}#removed#${collegeId}`,
-        college_name: collegeId,
-        status: 'college_removed_student',
-        phone_number: JSON.stringify({
-          email: cleanEmail,
-          collegeId,
-          removedAt: new Date().toISOString()
-        })
-      }, { onConflict: 'email' });
-    } catch (e) {
-      console.warn("Failed to sync removed student record to Supabase:", e);
-    }
-  },
-
-  // Unmark a student if they are manually re-enrolled
-  async unmarkStudentAsRemoved(collegeId: string, studentEmail: string): Promise<void> {
-    const cleanEmail = studentEmail.toLowerCase().trim();
-    if (!cleanEmail) return;
-
-    const college = this.getCollegeById(collegeId);
-    const targetIds = new Set<string>([
-      collegeId,
-      college?.id || "",
-      college?.slug || ""
-    ].filter(Boolean));
-
-    // 1. Update localStorage across all keys starting with REMOVED_STUDENTS
-    try {
-      if (typeof localStorage !== "undefined") {
-        for (let i = 0; i < localStorage.length; i++) {
-          const key = localStorage.key(i);
-          if (key && key.startsWith(STORAGE_KEYS.REMOVED_STUDENTS)) {
-            try {
-              const arr: string[] = JSON.parse(localStorage.getItem(key) || "[]");
-              const newArr = arr.filter(e => e.toLowerCase().trim() !== cleanEmail);
-              if (newArr.length !== arr.length) {
-                localStorage.setItem(key, JSON.stringify(newArr));
-              }
-            } catch {}
-          }
-        }
-      }
-    } catch (e) {}
-
-    // 2. Delete removal tombstones and removed student rows from Supabase
-    try {
-      for (const id of targetIds) {
-        await supabase.from('waitlist').delete().eq('email', `${cleanEmail}#removed#${id}`);
-      }
-      await supabase.from('waitlist').delete().ilike('email', `${cleanEmail}#removed#%`);
-      await supabase.from('waitlist').delete().eq('status', 'college_removed_student').ilike('email', `${cleanEmail}%`);
-    } catch (e) {}
-  },
-
-  // Remove a student permanently from a college roster, active drives, and storage
-  async removeStudentFromCollege(collegeId: string, studentEmail: string): Promise<boolean> {
-    const cleanEmail = studentEmail.toLowerCase().trim();
-    const college = this.getCollegeById(collegeId);
-    const targetCollegeId = college?.id || collegeId;
-
-    try {
-      // 1. Mark as permanently removed in exclusion list
-      await this.markStudentAsRemoved(targetCollegeId, cleanEmail);
-
-      // 2. Remove from STORAGE_KEYS.REGISTERED_STUDENTS
-      if (typeof localStorage !== "undefined" && localStorage.getItem) {
-        const stored = localStorage.getItem(STORAGE_KEYS.REGISTERED_STUDENTS);
-        if (stored) {
-          const list: CollegeStudent[] = JSON.parse(stored);
-          const filtered = list.filter(s => s.email.toLowerCase().trim() !== cleanEmail);
-          localStorage.setItem(STORAGE_KEYS.REGISTERED_STUDENTS, JSON.stringify(filtered));
-        }
-      }
-
-      // 3. Delete student from Supabase waitlist
-      try {
-        await supabase.from('waitlist').delete().eq('email', cleanEmail);
-      } catch (e) {}
-
-      // 4. Prune candidate from ALL college drives (targetEmails & candidates) in localStorage
-      try {
-        const storedDrives = localStorage.getItem(STORAGE_KEYS.COLLEGE_DRIVES);
-        if (storedDrives) {
-          const drives: CollegeScheduledDrive[] = JSON.parse(storedDrives);
-          let changed = false;
-          for (const d of drives) {
-            if (d.collegeId === targetCollegeId || d.collegeId === collegeId || (college && d.collegeName.toLowerCase() === college.name.toLowerCase())) {
-              if (d.targetEmails && d.targetEmails.some(e => e.toLowerCase().trim() === cleanEmail)) {
-                d.targetEmails = d.targetEmails.filter(e => e.toLowerCase().trim() !== cleanEmail);
-                changed = true;
-              }
-              if (d.candidates && d.candidates.some(c => c.studentEmail.toLowerCase().trim() === cleanEmail)) {
-                d.candidates = d.candidates.filter(c => c.studentEmail.toLowerCase().trim() !== cleanEmail);
-                changed = true;
-              }
-            }
-          }
-          if (changed) {
-            localStorage.setItem(STORAGE_KEYS.COLLEGE_DRIVES, JSON.stringify(drives));
-          }
-        }
-      } catch (e) {}
-
-      // 5. Prune candidate from remote Supabase college drive records
-      try {
-        const { data: dbDrives } = await supabase
-          .from('waitlist')
-          .select('*')
-          .eq('status', 'college_drive_record');
-
-        if (dbDrives && dbDrives.length > 0) {
-          for (const row of dbDrives) {
-            if (row.phone_number) {
-              try {
-                const drive: CollegeScheduledDrive = JSON.parse(row.phone_number);
-                if (drive && (drive.collegeId === targetCollegeId || drive.collegeId === collegeId || (college && drive.collegeName.toLowerCase() === college.name.toLowerCase()))) {
-                  let updated = false;
-                  if (drive.targetEmails && drive.targetEmails.some(e => e.toLowerCase().trim() === cleanEmail)) {
-                    drive.targetEmails = drive.targetEmails.filter(e => e.toLowerCase().trim() !== cleanEmail);
-                    updated = true;
-                  }
-                  if (drive.candidates && drive.candidates.some(c => c.studentEmail.toLowerCase().trim() === cleanEmail)) {
-                    drive.candidates = drive.candidates.filter(c => c.studentEmail.toLowerCase().trim() !== cleanEmail);
-                    updated = true;
-                  }
-                  if (updated) {
-                    await supabase.from('waitlist').update({
-                      phone_number: JSON.stringify(drive)
-                    }).eq('id', row.id);
-                  }
-                }
-              } catch (pe) {}
-            }
-          }
-        }
-      } catch (e) {
-        console.warn("Failed to prune student from remote drives:", e);
-      }
-
-      // 6. Broadcast realtime deletion
-      try {
-        const channel = getCollegeRealtimeChannel();
-        await channel.send({
-          type: "broadcast",
-          event: "student_registered",
-          payload: { removed: cleanEmail, collegeId: targetCollegeId }
-        });
-      } catch (e) {}
-
-      return true;
-    } catch (e) {
-      console.warn("Failed to remove student from college:", e);
-      return false;
-    }
-  },
-
-  // Remove multiple students at once
-  async removeStudentsBatchFromCollege(collegeId: string, studentEmails: string[]): Promise<boolean> {
-    for (const email of studentEmails) {
-      await this.removeStudentFromCollege(collegeId, email);
-    }
+    await callPortal("admin_delete", { collegeId });
+    if (this.getCollegeSession()?.id === collegeId) this.clearCollegeSession();
     return true;
   },
 
-  // Get ALL REAL registered students dynamically belonging to a college
-  async getCollegeStudents(collegeId: string): Promise<CollegeStudent[]> {
-    // Ensure we have all colleges from Supabase (cross-device)
-    await ensureCollegesFromDb();
-    const college = this.getCollegeById(collegeId);
-    if (!college) return [];
+  // ── College account ───────────────────────────────────────────────────────
 
-    // Load persistent removed students exclusion set
-    const removedSet = await this.getRemovedStudentsAsync(college.id);
-
-    // Direct match predicate matching college id, slug, or name variants
-    const isDirectCollegeMatch = (sCollegeId?: string, sCollegeName?: string) => {
-      const matchId =
-        sCollegeId === college.id ||
-        sCollegeId === collegeId ||
-        sCollegeId === college.slug;
-      const matchName =
-        !!sCollegeName &&
-        (sCollegeName.toLowerCase() === college.name.toLowerCase() ||
-         sCollegeName.toLowerCase() === college.id.toLowerCase() ||
-         sCollegeName.toLowerCase() === collegeId.toLowerCase() ||
-         sCollegeName.toLowerCase() === college.slug.toLowerCase());
-      return matchId || matchName;
-    };
-
-    let registeredList: CollegeStudent[] = [];
-
-    // 1. Fetch dynamically registered students from local registry
+  async authenticateCollegeAdminAsync(identifier: string, password: string): Promise<{ success: boolean; college?: College; error?: string }> {
     try {
-      const stored = localStorage.getItem(STORAGE_KEYS.REGISTERED_STUDENTS);
-      if (stored) {
-        const allRegistered: CollegeStudent[] = JSON.parse(stored);
-        // Clean out any legacy internal synthetic candidate records from local cache
-        const sanitized = allRegistered.filter(s => s?.email && !isInternalSyntheticEmail(s.email));
-        if (sanitized.length !== allRegistered.length) {
-          try { localStorage.setItem(STORAGE_KEYS.REGISTERED_STUDENTS, JSON.stringify(sanitized)); } catch { }
-        }
-        const filtered = sanitized.filter(s => {
-          if (!s.email || isInternalSyntheticEmail(s.email)) return false;
-          const clean = s.email.toLowerCase().trim();
-          
-          const directMatch = isDirectCollegeMatch(s.collegeId, s.collegeName);
-          const domainMatch = this.isEmailMatchingCollege(s.email, college);
-          if (!directMatch && !domainMatch) return false;
-
-          // Manual enrollments explicitly added by admin must NEVER be filtered by removedSet
-          if (s.enrollmentType === "manual") {
-            removedSet.delete(clean);
-          } else if (removedSet.has(clean)) {
-            return false;
-          }
-
-          return true;
-        });
-        registeredList.push(...filtered);
-      }
-    } catch (e) {
-      console.warn("Failed to load registered students from storage:", e);
+      const { college, token } = await callPortal<{ college: College; token: string }>("login", { identifier, password });
+      this.startCollegeSession(college, token);
+      return { success: true, college };
+    } catch (err) {
+      return { success: false, error: (err as Error).message };
     }
-
-    // 2. Query Supabase database waitlist (ONLY student registry rows — skip heavy drive/transcript blobs)
-    try {
-      const waitlistRows = await fetchAllWaitlistRows(undefined, [
-        'college_drive_record',
-        'college_candidate_result',
-        'interview_feedback'
-      ]);
-
-      if (waitlistRows && waitlistRows.length > 0) {
-        for (const row of waitlistRows) {
-          if (!row.email) continue;
-          const rowStatus = (row.status || "").toLowerCase().trim();
-          // Skip ALL internal/synthetic waitlist records (drives, per-candidate results, feedback, removed markers)
-          if (
-            rowStatus === 'interview_feedback' ||
-            rowStatus.startsWith('college_')
-          ) continue;
-          const cleanEmail = row.email.toLowerCase().trim();
-          if (isInternalSyntheticEmail(cleanEmail)) continue;
-
-          let parsedStudent: Partial<CollegeStudent> | null = null;
-          if (row.phone_number) {
-            try {
-              parsedStudent = JSON.parse(row.phone_number);
-            } catch { }
-          }
-
-          const matchesDirectly = isDirectCollegeMatch(parsedStudent?.collegeId, row.college_name);
-          const matchesDomain = this.isEmailMatchingCollege(cleanEmail, college);
-
-          if (!matchesDirectly && !matchesDomain) {
-            continue;
-          }
-
-          // Directly registered students override any stale exclusion
-          if (row.status === 'registered_student' || parsedStudent?.enrollmentType === 'manual') {
-            removedSet.delete(cleanEmail);
-          } else if (removedSet.has(cleanEmail)) {
-            continue;
-          }
-
-          const studentName = parsedStudent?.fullName || cleanEmail.split("@")[0].replace(/[._]/g, " ");
-          registeredList.push({
-            id: parsedStudent?.id || `std-${cleanEmail.replace(/[^a-z0-9]/g, "-")}`,
-            collegeId: college.id,
-            collegeName: college.name,
-            fullName: studentName,
-            email: cleanEmail,
-            branch: parsedStudent?.branch || "Computer Science & AI",
-            batch: parsedStudent?.batch || "2025",
-            targetRole: parsedStudent?.targetRole || "Software Development Engineer (SDE-1)",
-            interviewsCompleted: parsedStudent?.interviewsCompleted ?? 0,
-            averageScore: parsedStudent?.averageScore ?? 0,
-            readinessStatus: parsedStudent?.readinessStatus || ((parsedStudent?.averageScore ?? 0) >= 80 ? "Placement Ready" : "Needs Practice"),
-            lastActive: parsedStudent?.lastActive || "Enrolled",
-            registeredAt: parsedStudent?.registeredAt || (row.created_at ? row.created_at.split("T")[0] : new Date().toISOString().split("T")[0]),
-            skills: parsedStudent?.skills || { DSA: 0, SystemDesign: 0, Communication: 0, ProblemSolving: 0 },
-            enrollmentType: parsedStudent?.enrollmentType || (matchesDirectly ? "manual" : "domain_mapped")
-          });
-        }
-      }
-    } catch (e) {
-      console.warn("Error querying waitlist for students:", e);
-    }
-
-    // 3. Query Supabase database profiles & public profiles dynamically (paginated)
-    try {
-      const dbProfiles = await fetchAllProfileRows();
-
-      if (dbProfiles && dbProfiles.length > 0) {
-        for (const _prof of dbProfiles) {
-          const prof = _prof as any;
-          const profEmail = (prof.email || "").toLowerCase().trim();
-          if (!profEmail || isInternalSyntheticEmail(profEmail) || removedSet.has(profEmail)) continue;
-
-          const matchesDirectly = isDirectCollegeMatch(prof.college_id, prof.college);
-          const matchesDomain = this.isEmailMatchingCollege(profEmail, college);
-
-          if (!matchesDirectly && !matchesDomain) {
-            continue;
-          }
-
-          const profName = prof.full_name || prof.name || profEmail.split("@")[0].replace(/[._]/g, " ");
-          registeredList.push({
-            id: prof.id,
-            collegeId: college.id,
-            collegeName: college.name,
-            fullName: profName,
-            email: profEmail,
-            branch: prof.branch || "Computer Science & AI",
-            batch: prof.batch || "2025",
-            targetRole: prof.target_role || prof.role || "Software Development Engineer (SDE-1)",
-            interviewsCompleted: prof.interviews_completed || 0,
-            averageScore: prof.average_score || 0,
-            readinessStatus: (prof.average_score || 0) >= 80 ? "Placement Ready" : (prof.average_score || 0) >= 60 ? "Intermediate" : "Needs Practice",
-            lastActive: "Active recently",
-            registeredAt: prof.created_at ? prof.created_at.split("T")[0] : new Date().toISOString().split("T")[0],
-            skills: { DSA: 0, SystemDesign: 0, Communication: 0, ProblemSolving: 0 },
-            enrollmentType: matchesDirectly ? "manual" : "domain_mapped"
-          });
-        }
-      }
-    } catch (e) {
-      console.warn("Error querying database profiles:", e);
-    }
-
-    // 4. Include candidates from college drives (summing distinct completed drives cleanly)
-    const driveStatsByEmail = new Map<string, { completedCount: number; scores: number[] }>();
-    try {
-      const allDrives = await this.getCollegeDrivesAsync(college.id);
-      for (const drive of allDrives) {
-        if (drive.candidates && drive.candidates.length > 0) {
-          for (const cand of drive.candidates) {
-            if (cand.studentEmail) {
-              const cleanEmail = cand.studentEmail.toLowerCase().trim();
-              if (isInternalSyntheticEmail(cleanEmail) || removedSet.has(cleanEmail)) continue;
-
-              const isDone = cand.status === "Completed" || (typeof cand.score === "number" && !cand.scorePending);
-              if (isDone) {
-                const entry = driveStatsByEmail.get(cleanEmail) || { completedCount: 0, scores: [] };
-                entry.completedCount += 1;
-                if (typeof cand.score === "number" && !cand.scorePending) {
-                  entry.scores.push(cand.score);
-                }
-                driveStatsByEmail.set(cleanEmail, entry);
-              }
-
-              const aggStats = driveStatsByEmail.get(cleanEmail);
-              const avgDriveScore = aggStats && aggStats.scores.length > 0
-                ? Math.round(aggStats.scores.reduce((s, v) => s + v, 0) / aggStats.scores.length)
-                : (typeof cand.score === "number" && !cand.scorePending ? cand.score : 0);
-              const totalDriveMocks = aggStats ? aggStats.completedCount : (isDone ? 1 : 0);
-              const isDriveScorePending = aggStats
-                ? (aggStats.completedCount > 0 && aggStats.scores.length === 0)
-                : Boolean(isDone && cand.scorePending);
-
-              registeredList.push({
-                id: `cand-${cleanEmail.replace(/[^a-z0-9]/g, "-")}`,
-                collegeId: college.id,
-                collegeName: college.name,
-                fullName: cand.studentName || cleanEmail.split("@")[0].replace(/[._]/g, " "),
-                email: cleanEmail,
-                branch: drive.targetBranch || "Computer Science & AI",
-                batch: drive.targetBatch || "2025",
-                targetRole: drive.targetRole || "Software Development Engineer (SDE-1)",
-                interviewsCompleted: totalDriveMocks,
-                averageScore: avgDriveScore,
-                averageScorePending: isDriveScorePending,
-                readinessStatus: avgDriveScore >= 75 ? "Placement Ready" : "Needs Practice",
-                lastActive: cand.completedAt ? "Completed assessment" : "Active recently",
-                registeredAt: drive.createdAt ? drive.createdAt.split("T")[0] : new Date().toISOString().split("T")[0],
-                skills: { DSA: 0, SystemDesign: 0, Communication: 0, ProblemSolving: 0 },
-                enrollmentType: "manual"
-              });
-            }
-          }
-        }
-      }
-    } catch (e) {
-      console.warn("Error checking drive candidates:", e);
-    }
-
-    // Strict deduplication by unique student email
-    const isGenericRole = (role?: string) => !role || role === "Software Development Engineer (SDE-1)";
-    const uniqueMap = new Map<string, CollegeStudent>();
-    for (const student of registeredList) {
-      if (student.email && !isInternalSyntheticEmail(student.email)) {
-        const clean = student.email.toLowerCase().trim();
-        if (removedSet.has(clean) && student.enrollmentType !== "manual") continue;
-
-        const isMatch =
-          isDirectCollegeMatch(student.collegeId, student.collegeName) ||
-          this.isEmailMatchingCollege(student.email, college);
-
-        if (isMatch) {
-          if (!uniqueMap.has(clean)) {
-            uniqueMap.set(clean, student);
-          } else {
-            // Merge details while preserving completed drive roles & explicit roles over uncompleted/generic ones
-            const prev = uniqueMap.get(clean)!;
-            const studentCompleted = (student.interviewsCompleted || 0) > 0;
-            const prevCompleted = (prev.interviewsCompleted || 0) > 0;
-            const preferPrevOverUncompleted = prevCompleted && !studentCompleted;
-            const resolvedRole = (preferPrevOverUncompleted && !isGenericRole(prev.targetRole))
-              ? prev.targetRole
-              : !isGenericRole(student.targetRole)
-                ? student.targetRole
-                : !isGenericRole(prev.targetRole)
-                  ? prev.targetRole
-                  : (student.targetRole || prev.targetRole);
-            const resolvedBranch = (preferPrevOverUncompleted && prev.branch)
-              ? prev.branch
-              : (student.branch && student.branch !== "Computer Science & AI")
-                ? student.branch
-                : (prev.branch || student.branch);
-            const mergedAvgScore = Math.max(prev.averageScore, student.averageScore);
-            const resolvedScorePending =
-              mergedAvgScore > 0
-                ? false
-                : Boolean(prev.averageScorePending || student.averageScorePending);
-
-            uniqueMap.set(clean, {
-              ...prev,
-              ...student,
-              fullName: prev.fullName || student.fullName,
-              targetRole: resolvedRole,
-              branch: resolvedBranch,
-              lastActive: preferPrevOverUncompleted ? prev.lastActive : (student.lastActive || prev.lastActive),
-              interviewsCompleted: Math.max(prev.interviewsCompleted, student.interviewsCompleted),
-              averageScore: mergedAvgScore,
-              averageScorePending: resolvedScorePending,
-              readinessStatus: mergedAvgScore >= 75 ? "Placement Ready" : "Needs Practice",
-              enrollmentType: prev.enrollmentType === "manual" || student.enrollmentType === "manual" ? "manual" : (prev.enrollmentType || student.enrollmentType || "domain_mapped")
-            });
-          }
-        }
-      }
-    }
-
-    return Array.from(uniqueMap.values());
   },
 
-  broadcastCollegeEvent(event: string, payload: any): void {
-    const channel = getCollegeRealtimeChannel();
-    const sendMsg = () => {
-      channel.send({
-        type: "broadcast",
-        event,
-        payload
-      }).catch((e: any) => console.warn("Failed to broadcast:", e));
-    };
+  async registerCollegeAsync(collegeData: Partial<College> & { password: string }): Promise<College> {
+    const { college, token } = await callPortal<{ college: College; token: string }>("register", { college: collegeData });
+    this.startCollegeSession(college, token);
+    return college;
+  },
 
-    if (channel.state === "joined") {
-      sendMsg();
-    } else {
-      channel.subscribe((status: string) => {
-        if (status === "SUBSCRIBED") {
-          sendMsg();
+  async updateCollegeAsync(updates: Partial<College>): Promise<College> {
+    const { college } = await callPortal<{ college: College }>("update_profile", { updates });
+    writeStored(STORAGE_KEYS.COLLEGE_SESSION, college);
+    return college;
+  },
+
+  /** Confirms the session with the server and returns the latest college details. */
+  async refreshCollegeSessionAsync(): Promise<College> {
+    const { college } = await callPortal<{ college: College }>("session");
+    writeStored(STORAGE_KEYS.COLLEGE_SESSION, college);
+    return college;
+  },
+
+  startCollegeSession(college: College, token: string): void {
+    _drivesCache = null;
+    _drivesInFlight = null;
+    writeStored(STORAGE_KEYS.COLLEGE_SESSION, college);
+    writeStored(STORAGE_KEYS.COLLEGE_TOKEN, token);
+  },
+
+  /** The signed-in college. The server still checks the token on every request. */
+  getCollegeSession(): College | null {
+    if (!readStored<string>(STORAGE_KEYS.COLLEGE_TOKEN)) return null;
+    const session = readStored<College>(STORAGE_KEYS.COLLEGE_SESSION);
+    return session?.id ? session : null;
+  },
+
+  clearCollegeSession(): void {
+    _drivesCache = null;
+    _drivesInFlight = null;
+    try {
+      localStorage.removeItem(STORAGE_KEYS.COLLEGE_SESSION);
+      localStorage.removeItem(STORAGE_KEYS.COLLEGE_TOKEN);
+    } catch { /* no browser storage */ }
+  },
+
+  // ── Students ──────────────────────────────────────────────────────────────
+
+  /** Puts the signed-in student on their college's roster, if they belong to one. */
+  async recordStudentRegistrationAsync(studentInfo: StudentRegistration): Promise<CollegeStudent | null> {
+    if (!studentInfo.email?.includes("@")) return null;
+    const { data } = await supabase.auth.getSession();
+    if (emailKey(data.session?.user?.email) !== emailKey(studentInfo.email)) return null;
+
+    const key = JSON.stringify(studentInfo);
+    let request = _registrations.get(key);
+    if (!request) {
+      request = this._registerStudent(studentInfo);
+      _registrations.set(key, request);
+      request.catch(() => _registrations.delete(key));
+    }
+    return request;
+  },
+
+  async _registerStudent(studentInfo: StudentRegistration): Promise<CollegeStudent | null> {
+    const [{ student }] = await Promise.all([
+      callPortal<{ student: CollegeStudent | null }>("register_student", { student: studentInfo }),
+      this.getColleges().length === 0 ? this.getCollegesAsync() : null
+    ]);
+    if (!student) {
+      try { localStorage.removeItem(STORAGE_KEYS.MY_ENROLLMENT); } catch { /* no browser storage */ }
+      return null;
+    }
+    const isNew = readStored<CollegeStudent>(STORAGE_KEYS.MY_ENROLLMENT)?.id !== student.id;
+    writeStored(STORAGE_KEYS.MY_ENROLLMENT, student);
+    if (isNew) notifyCollegeChange("student_registered", { collegeId: student.collegeId });
+    return student;
+  },
+
+  /** Same as above, for callers that do not wait for the result. */
+  recordStudentRegistration(studentInfo: StudentRegistration): void {
+    this.recordStudentRegistrationAsync(studentInfo).catch(err => console.warn("Student registration sync:", err));
+  },
+
+  async addStudentToCollege(studentData: Partial<CollegeStudent>): Promise<CollegeStudent> {
+    const { added, skipped } = await this.addStudentsBatchToCollege([studentData]);
+    if (added.length === 0) throw new CollegeApiError(skipped[0]?.reason || "The student could not be added.");
+    return added[0];
+  },
+
+  async addStudentsBatchToCollege(
+    studentsData: Partial<CollegeStudent>[]
+  ): Promise<{ added: CollegeStudent[]; skipped: SkippedStudent[] }> {
+    const added: CollegeStudent[] = [];
+    const skipped: SkippedStudent[] = [];
+    for (let i = 0; i < studentsData.length; i += 500) {
+      const res = await callPortal<{ students: CollegeStudent[]; skipped: SkippedStudent[] }>(
+        "save_students", { students: studentsData.slice(i, i + 500) }
+      );
+      added.push(...res.students);
+      skipped.push(...res.skipped);
+    }
+    return { added, skipped };
+  },
+
+  async removeStudentsFromCollege(studentEmails: string[]): Promise<void> {
+    for (let i = 0; i < studentEmails.length; i += 500) {
+      await callPortal("remove_students", { emails: studentEmails.slice(i, i + 500) });
+    }
+    invalidateCollegeDrives();
+  },
+
+  /** Everyone on the college's roster, plus anyone invited to or finished with its drives. */
+  async getCollegeStudents(collegeId: string): Promise<CollegeStudent[]> {
+    const [{ students, removed }, drives] = await Promise.all([
+      callPortal<{ students: Partial<CollegeStudent>[]; removed: string[] }>("students"),
+      this.getCollegeDrivesAsync(collegeId)
+    ]);
+    const collegeName = this.getCollegeSession()?.name || "";
+    const removedSet = new Set(removed.map(emailKey));
+    const roster = new Map<string, CollegeStudent>();
+    const base = (email: string): CollegeStudent => ({
+      id: `std-${email.replace(/[^a-z0-9]/g, "-")}`,
+      collegeId,
+      collegeName,
+      fullName: nameFromEmail(email),
+      email,
+      branch: "Computer Science & AI",
+      batch: "2025",
+      targetRole: "Software Development Engineer (SDE-1)",
+      interviewsCompleted: 0,
+      averageScore: 0,
+      readinessStatus: "Needs Practice",
+      lastActive: "Enrolled",
+      registeredAt: "",
+      skills: { DSA: 0, SystemDesign: 0, Communication: 0, ProblemSolving: 0 },
+      enrollmentType: "manual"
+    });
+
+    for (const student of students) {
+      const email = emailKey(student.email);
+      const filled = Object.fromEntries(Object.entries(student).filter(([, v]) => v !== "" && v !== null && v !== undefined));
+      roster.set(email, { ...base(email), ...filled, email });
+    }
+
+    const stats = new Map<string, { completed: number; scores: number[] }>();
+    for (const drive of drives) {
+      for (const cand of drive.candidates || []) {
+        const email = emailKey(cand.studentEmail);
+        if (removedSet.has(email)) continue;
+        if (!roster.has(email)) {
+          roster.set(email, {
+            ...base(email),
+            fullName: cand.studentName || nameFromEmail(email),
+            branch: drive.targetBranch || "Computer Science & AI",
+            batch: drive.targetBatch || "2025",
+            targetRole: drive.targetRole || "Software Development Engineer (SDE-1)",
+            lastActive: cand.completedAt ? "Completed assessment" : "Active recently",
+            registeredAt: (drive.createdAt || "").split("T")[0]
+          });
         }
+        if (cand.status !== "Completed") continue;
+        const entry = stats.get(email) || { completed: 0, scores: [] };
+        entry.completed += 1;
+        if (typeof cand.score === "number" && !cand.scorePending) entry.scores.push(cand.score);
+        stats.set(email, entry);
+      }
+    }
+
+    for (const [email, { completed, scores }] of stats) {
+      const student = roster.get(email)!;
+      const averageScore = scores.length > 0 ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : student.averageScore;
+      roster.set(email, {
+        ...student,
+        interviewsCompleted: Math.max(student.interviewsCompleted, completed),
+        averageScore,
+        averageScorePending: scores.length === 0 && averageScore === 0,
+        readinessStatus: averageScore >= 75 ? "Placement Ready" : averageScore >= 60 ? "Intermediate" : "Needs Practice"
       });
     }
+    return Array.from(roster.values());
   },
 
-  // Scheduled Drives
-  getCollegeDrives(collegeId: string): CollegeScheduledDrive[] {
-    const college = this.getCollegeById(collegeId);
-    const targetId = college?.id || collegeId;
-    const origin = typeof window !== "undefined" ? window.location.origin : "https://tryvoke.in";
-    const normalizeUrl = (url?: string) => url ? url.replace(/^https?:\/\/[^/]+/, origin) : url;
+  // ── Interview drives (college side) ───────────────────────────────────────
 
-    try {
-      const stored = localStorage.getItem(STORAGE_KEYS.COLLEGE_DRIVES);
-      if (stored) {
-        const parsed: CollegeScheduledDrive[] = JSON.parse(stored);
-        if (parsed.length > 0) {
-          const collegeDrives = parsed.filter(d =>
-            d.collegeId === targetId ||
-            d.collegeId.includes(targetId) ||
-            targetId.includes(d.collegeId) ||
-            (college && (
-              d.collegeName.toLowerCase().includes(college.name.toLowerCase()) ||
-              college.name.toLowerCase().includes(d.collegeName.toLowerCase()) ||
-              d.collegeId === college.slug ||
-              d.collegeId === college.id
-            ))
-          );
-          if (collegeDrives.length > 0) {
-            return collegeDrives.map(d => ({ ...d, interviewUrl: normalizeUrl(d.interviewUrl) }));
-          }
-          // Do NOT fallback to returning other colleges' drives
-          return [];
-        }
-      }
-    } catch (e) {
-      console.warn("Failed to load drives from localStorage", e);
-    }
-
-    // Do NOT fabricate a fake "Campus SDE-1" default drive when a college has no scheduled drives
-    return [];
+  invalidateDrivesCache(): void {
+    invalidateCollegeDrives();
   },
 
+  /** A drive from the last load, for showing something while fresh data arrives. */
   getCollegeDriveById(driveId: string): CollegeScheduledDrive | undefined {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEYS.COLLEGE_DRIVES);
-      if (stored) {
-        const parsed: CollegeScheduledDrive[] = JSON.parse(stored);
-        const drive = parsed.find(d => d.id === driveId);
-        if (drive) return drive;
-      }
-    } catch (e) {
-      console.warn("Failed to load drives from localStorage", e);
-    }
-
-    // Fallback to searching through active session drives
-    const session = this.getCollegeSession();
-    if (session) {
-      const drives = this.getCollegeDrives(session.id);
-      return drives.find(d => d.id === driveId);
-    }
-    return undefined;
+    return _drivesCache?.drives.find(d => d.id === driveId);
   },
 
-  async persistDriveToSupabase(drive: CollegeScheduledDrive): Promise<void> {
-    invalidateMergedDrivesCache();
-    const recordEmail = `${drive.id}@drives.voke.internal`;
-    const payload = {
-      email: recordEmail,
-      college_name: drive.collegeName,
-      phone_number: JSON.stringify(drive),
-      status: 'college_drive_record'
-    };
+  async getCollegeDrivesAsync(collegeId: string): Promise<CollegeScheduledDrive[]> {
+    if (_drivesCache?.collegeId === collegeId && Date.now() - _drivesCache.ts < DRIVES_CACHE_MS) return _drivesCache.drives;
+    if (_drivesInFlight?.collegeId === collegeId) return _drivesInFlight.promise;
 
-    const { error: upsertErr } = await supabase
-      .from('waitlist')
-      .upsert(payload, { onConflict: 'email' });
-
-    if (upsertErr) {
-      const { data: updatedRows, error: updateErr } = await supabase
-        .from('waitlist')
-        .update({
-          college_name: drive.collegeName,
-          phone_number: JSON.stringify(drive),
-          status: 'college_drive_record'
-        })
-        .eq('email', recordEmail)
-        .select('id');
-
-      if (updateErr) {
-        throw new Error(updateErr.message || upsertErr.message || 'Failed to persist drive to Supabase');
-      }
-
-      if (!updatedRows || updatedRows.length === 0) {
-        const { error: insertErr } = await supabase
-          .from('waitlist')
-          .insert(payload);
-
-        if (insertErr) {
-          throw new Error(insertErr.message || upsertErr.message || 'Failed to insert new drive to Supabase');
+    const load = async (): Promise<CollegeScheduledDrive[]> => {
+      const loadResults = async () => {
+        const all: (ScheduledDriveCandidate & { driveId: string })[] = [];
+        let offset: number | null = 0;
+        while (offset !== null) {
+          const page = await callPortal<{ results: typeof all; nextOffset: number | null }>("results", { offset });
+          all.push(...page.results);
+          offset = page.nextOffset;
         }
-      }
-    }
-  },
-
-  scheduleCollegeDrive(driveData: Omit<CollegeScheduledDrive, 'id' | 'createdAt'>): CollegeScheduledDrive {
-    const driveId = `drive-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
-
-    // Generate direct assessment link (all college tracks route to College Assessment module)
-    let interviewPath = `/college/assessment/${driveId}?role=${encodeURIComponent(driveData.targetRole)}`;
-    if (driveData.interviewType === "campus_ambassador" || driveData.targetRole?.toLowerCase().includes("ambassador")) {
-      interviewPath = `/college/assessment/${driveId}?type=ambassador&role=${encodeURIComponent(driveData.targetRole || "Campus Ambassador")}`;
-    } else if (driveData.interviewType === "role_hiring") {
-      interviewPath = `/college/assessment/${driveId}?type=role_hiring&role=${encodeURIComponent(driveData.targetRole || "Open Role")}`;
-    } else if (driveData.interviewType === "video_interview") {
-      interviewPath = `/college/assessment/${driveId}?type=video&role=${encodeURIComponent(driveData.targetRole)}`;
-    } else if (driveData.interviewType === "dsa_coding") {
-      interviewPath = `/college/assessment/${driveId}?type=dsa&role=${encodeURIComponent(driveData.targetRole)}`;
-    }
-
-    const origin = typeof window !== "undefined" ? window.location.origin : "https://tryvoke.in";
-    const fullInterviewUrl = `${origin}${interviewPath}`;
-
-    const newDrive: CollegeScheduledDrive = {
-      ...driveData,
-      id: driveId,
-      createdAt: new Date().toISOString(),
-      status: "active",
-      completedCount: 0,
-      avgScore: 0,
-      interviewUrl: fullInterviewUrl,
-      candidates: (driveData.targetEmails || []).map(email => ({
-        studentEmail: email,
-        studentName: email.split('@')[0].replace(/[._]/g, ' '),
-        status: "Pending"
-      }))
+        return all;
+      };
+      const [{ drives, awaitingScore }, results] = await Promise.all([
+        callPortal<{
+          drives: CollegeScheduledDrive[];
+          awaitingScore: { driveId: string; studentEmail: string; studentName?: string; completedAt?: string }[];
+        }>("drives"),
+        loadResults()
+      ]);
+      return drives
+        .map(d => finishDrive(d, results.filter(r => r.driveId === d.id), awaitingScore.filter(a => a.driveId === d.id)))
+        .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
     };
 
-    let updated: CollegeScheduledDrive[] = [newDrive];
+    const promise = load();
+    const request = { collegeId, promise };
+    _drivesInFlight = request;
     try {
-      const stored = localStorage.getItem(STORAGE_KEYS.COLLEGE_DRIVES);
-      const existing: CollegeScheduledDrive[] = stored ? JSON.parse(stored) : [];
-      updated = [newDrive, ...existing.filter(d => d.id !== driveId)];
-      safeCacheDrivesToLocalStorage(STORAGE_KEYS.COLLEGE_DRIVES, updated);
-    } catch (e) {
-      console.warn("Failed to cache scheduled drive locally", e);
+      const drives = await promise;
+      // Ignore a load that a later change has made out of date.
+      if (_drivesInFlight === request) _drivesCache = { collegeId, drives, ts: Date.now() };
+      return drives;
+    } finally {
+      if (_drivesInFlight === request) _drivesInFlight = null;
     }
-
-    try {
-      fetch("/api/college-drives", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(updated)
-      }).then(() => { }, () => { });
-    } catch (e) { }
-
-    this.persistDriveToSupabase(newDrive).catch(err => console.warn('Drive upsert failed:', err));
-    this.broadcastCollegeEvent("college_drive_scheduled", { drive: newDrive });
-
-    return newDrive;
   },
 
   async scheduleCollegeDriveAsync(driveData: Omit<CollegeScheduledDrive, 'id' | 'createdAt'>): Promise<CollegeScheduledDrive> {
-    const newDrive = this.scheduleCollegeDrive(driveData);
-    await this.persistDriveToSupabase(newDrive);
-    return newDrive;
+    const id = `drive-${crypto.randomUUID()}`;
+    const { drive } = await callPortal<{ drive: CollegeScheduledDrive }>("save_drive", {
+      drive: { ...driveData, id, status: "active", completedCount: 0, avgScore: 0, interviewUrl: interviewUrlFor({ ...driveData, id }) }
+    });
+    invalidateCollegeDrives();
+    notifyCollegeChange("college_drive_scheduled", { collegeId: drive.collegeId, driveId: drive.id });
+    return drive;
   },
 
   async updateCollegeDriveAsync(driveId: string, updates: Partial<Omit<CollegeScheduledDrive, 'id' | 'createdAt'>>): Promise<CollegeScheduledDrive> {
-    let existing: CollegeScheduledDrive[] = [];
-    try {
-      const stored = localStorage.getItem(STORAGE_KEYS.COLLEGE_DRIVES);
-      existing = stored ? JSON.parse(stored) : [];
-    } catch { }
-
-    const index = existing.findIndex(d => d.id === driveId);
-    let baseDrive: CollegeScheduledDrive | undefined = index !== -1 ? existing[index] : undefined;
-
-    if (!baseDrive) {
-      baseDrive = await this.getDriveByIdAsync(driveId, true);
-    }
-
-    if (!baseDrive) {
-      baseDrive = {
-        id: driveId,
-        collegeId: updates.collegeId || "college",
-        collegeName: updates.collegeName || "Partner College",
-        title: updates.title || "Placement Drive",
-        targetRole: updates.targetRole || "Campus Ambassador",
-        interviewType: updates.interviewType || "campus_ambassador",
-        targetAudience: updates.targetAudience || "all",
-        targetBatch: updates.targetBatch || "Batch 2025",
-        targetBranch: updates.targetBranch || "All Branches",
-        targetEmails: updates.targetEmails || [],
-        scheduledDate: updates.scheduledDate || new Date().toISOString().split("T")[0],
-        deadlineDate: updates.deadlineDate || new Date().toISOString().split("T")[0],
-        durationMinutes: updates.durationMinutes || 15,
-        passingScore: updates.passingScore || 70,
-        instructions: updates.instructions || "",
-        targetCompanies: updates.targetCompanies || [],
-        status: updates.status || "active",
-        candidatesCount: updates.candidatesCount || 0,
-        completedCount: updates.completedCount || 0,
-        avgScore: updates.avgScore || 0,
-        createdAt: new Date().toISOString(),
-        candidates: updates.candidates || []
-      };
-    }
-
-    const updatedDrive: CollegeScheduledDrive = {
-      ...baseDrive,
-      ...updates,
-      id: driveId
-    };
-
-    const origin = typeof window !== "undefined" ? window.location.origin : "https://tryvoke.in";
-    if (updatedDrive.interviewType === "role_hiring") {
-      updatedDrive.interviewUrl = `${origin}/college/assessment/${driveId}?type=role_hiring&role=${encodeURIComponent(updatedDrive.targetRole || "Open Role")}`;
-    } else if (updatedDrive.interviewType === "campus_ambassador" || updatedDrive.targetRole?.toLowerCase().includes("ambassador")) {
-      updatedDrive.interviewUrl = `${origin}/college/assessment/${driveId}?type=ambassador&role=${encodeURIComponent(updatedDrive.targetRole || "Campus Ambassador")}`;
-    }
-
-    if (index !== -1) {
-      existing[index] = updatedDrive;
-    } else {
-      existing = [updatedDrive, ...existing.filter(d => d.id !== driveId)];
-    }
-
-    try {
-      localStorage.setItem(STORAGE_KEYS.COLLEGE_DRIVES, JSON.stringify(existing));
-    } catch { }
-
-    await this.persistDriveToSupabase(updatedDrive);
-
-    try {
-      await fetch("/api/college-drives", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(existing)
-      }).catch(() => {});
-    } catch { }
-
-    this.broadcastCollegeEvent("college_drive_updated", { drive: updatedDrive });
-    return updatedDrive;
+    const current = await this.getDriveByIdAsync(driveId);
+    if (!current) throw new CollegeApiError("This interview drive no longer exists.");
+    const { candidates: _ignored, ...changes } = updates;
+    const next = { ...current, ...changes, id: driveId };
+    const { drive } = await callPortal<{ drive: CollegeScheduledDrive }>("save_drive", {
+      drive: { ...next, interviewUrl: interviewUrlFor(next) }
+    });
+    invalidateCollegeDrives();
+    notifyCollegeChange("college_drive_updated", { collegeId: drive.collegeId, driveId });
+    return drive;
   },
 
-  updateCollegeDrive(driveId: string, updates: Partial<Omit<CollegeScheduledDrive, 'id' | 'createdAt'>>): CollegeScheduledDrive | null {
+  async deleteCollegeDriveAsync(driveId: string): Promise<void> {
+    await callPortal("delete_drive", { driveId });
+    if (_drivesCache) _drivesCache.drives = _drivesCache.drives.filter(d => d.id !== driveId);
+    invalidateCollegeDrives();
+  },
+
+  // ── Interview drives (student side) ───────────────────────────────────────
+
+  /** One drive. Colleges get their own in full; students get it without the model answers. */
+  async getDriveByIdAsync(driveId: string): Promise<CollegeScheduledDrive | undefined> {
+    const { drive } = await callPortal<{ drive: CollegeScheduledDrive | null }>("get_drive", { driveId });
+    return drive ? { ...drive, interviewUrl: withCurrentOrigin(drive.interviewUrl) } : undefined;
+  },
+
+  /** Drives the signed-in student is invited to and has not finished, newest first. */
+  async getStudentDrivesAsync(studentEmail: string): Promise<CollegeScheduledDrive[]> {
+    if (!studentEmail) return [];
+    const email = emailKey(studentEmail);
+    const { drives } = await callPortal<{ drives: CollegeScheduledDrive[] }>("my_drives");
+    const isHidden = (id: string) => {
+      try {
+        return [`voke_drive_hidden_${id}_${email}`, `voke_feedback_submitted_${id}`, `voke_feedback_submitted_${id}_${email}`]
+          .some(key => localStorage.getItem(key) === "true");
+      } catch {
+        return false;
+      }
+    };
+
+    const unique = new Map<string, CollegeScheduledDrive>();
+    [...drives]
+      .filter(d => !isHidden(d.id))
+      .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
+      .forEach(d => {
+        const key = [d.collegeId, d.title, d.targetRole].map(v => (v || "").toLowerCase().trim()).join("::");
+        if (!unique.has(key)) unique.set(key, d);
+      });
+    return Array.from(unique.values());
+  },
+
+  /** Takes a drive off this student's calendar on this device. It does not touch their result. */
+  hideDriveFromCalendar(driveId: string, studentEmail: string): void {
     try {
-      const stored = localStorage.getItem(STORAGE_KEYS.COLLEGE_DRIVES);
-      const existing: CollegeScheduledDrive[] = stored ? JSON.parse(stored) : [];
+      localStorage.setItem(`voke_drive_hidden_${driveId}_${emailKey(studentEmail)}`, "true");
+    } catch { /* no browser storage */ }
+  },
 
-      const index = existing.findIndex(d => d.id === driveId);
-      if (index === -1) {
-        this.updateCollegeDriveAsync(driveId, updates).catch(err => console.warn('Async drive update failed:', err));
-        return null;
-      }
-
-      const updatedDrive = {
-        ...existing[index],
-        ...updates
-      };
-
-      const origin = typeof window !== "undefined" ? window.location.origin : "https://tryvoke.in";
-      if (updatedDrive.interviewType === "role_hiring") {
-        updatedDrive.interviewUrl = `${origin}/college/assessment/${driveId}?type=role_hiring&role=${encodeURIComponent(updatedDrive.targetRole || "Open Role")}`;
-      } else if (updatedDrive.interviewType === "campus_ambassador" || updatedDrive.targetRole?.toLowerCase().includes("ambassador")) {
-        updatedDrive.interviewUrl = `${origin}/college/assessment/${driveId}?type=ambassador&role=${encodeURIComponent(updatedDrive.targetRole || "Campus Ambassador")}`;
-      }
-
-      existing[index] = updatedDrive;
-      localStorage.setItem(STORAGE_KEYS.COLLEGE_DRIVES, JSON.stringify(existing));
-
-      this.persistDriveToSupabase(updatedDrive).catch(err => console.warn('Drive update upsert error:', err));
-      this.broadcastCollegeEvent("college_drive_updated", { drive: updatedDrive });
-
-      return updatedDrive;
-    } catch (e) {
-      console.warn("Failed to update scheduled drive", e);
+  /** The signed-in student's finished attempt at a drive, if any. */
+  async hasCandidateCompletedDriveAsync(driveId: string, studentEmail: string): Promise<ScheduledDriveCandidate | null> {
+    if (!driveId || !studentEmail) return null;
+    const lockKey = `voke_drive_attempt_lock_${driveId}_${emailKey(studentEmail)}`;
+    const isDone = (c?: ScheduledDriveCandidate | null) => !!c && (c.status === "Completed" || typeof c.score === "number");
+    const local = readStored<ScheduledDriveCandidate>(lockKey);
+    if (isDone(local)) return local;
+    try {
+      const { result } = await callPortal<{ result: ScheduledDriveCandidate | null }>("my_result", { driveId });
+      if (!isDone(result)) return null;
+      writeStored(lockKey, result);
+      return result;
+    } catch (err) {
+      // The server also refuses a second submission, so a failed check here is safe.
+      console.warn("Could not check for an earlier attempt:", err);
       return null;
     }
   },
 
+  /** Saves the signed-in student's finished interview. */
+  async recordStudentDriveResultAsync(input: DriveResultInput): Promise<{ candidate: ScheduledDriveCandidate; isPassed: boolean; synced: boolean }> {
+    const { driveSnapshot, studentEmail, ...result } = input;
+    const email = emailKey(studentEmail);
+    const isPassed = result.isPassed ?? result.score >= (driveSnapshot?.passingScore || 75);
+    const transcript = normalizeTranscriptEntries(result.transcript);
+    let candidate: ScheduledDriveCandidate = {
+      studentEmail: email,
+      studentName: result.studentName || nameFromEmail(email),
+      status: "Completed",
+      score: result.score,
+      scorePending: false,
+      isPassed,
+      selectionVerdict: isPassed ? "SELECTED" : "NOT_SELECTED",
+      completedAt: new Date().toISOString(),
+      durationMinutes: result.durationMinutes || 25,
+      feedback: result.feedback || (isPassed
+        ? "Exceeded institutional passing criteria with strong technical depth."
+        : "Below benchmark score threshold. Needs further practice."),
+      detailedScores: result.detailedScores,
+      answers: result.answers,
+      transcript: transcript.length > 0 ? transcript : buildTranscriptFromAnswers(result.answers, new Date().toISOString()),
+      visionReport: result.visionReport,
+      antiCheatViolations: result.antiCheatViolations,
+      videoUrl: result.videoUrl
+    };
+    const lockKey = `voke_drive_attempt_lock_${input.driveId}_${email}`;
+    writeStored(lockKey, candidate);
 
-  deleteCollegeDrive(driveId: string): void {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEYS.COLLEGE_DRIVES);
-      const existing: CollegeScheduledDrive[] = stored ? JSON.parse(stored) : [];
-      const updated = existing.filter(d => d.id !== driveId);
-      localStorage.setItem(STORAGE_KEYS.COLLEGE_DRIVES, JSON.stringify(updated));
+    const calendarKey = "voke_user_calendar_events_v2";
+    const events = readStored<any[]>(calendarKey);
+    if (events) {
+      writeStored(calendarKey, events.filter(e =>
+        e.id !== `college-drive-${input.driveId}` && e.id !== input.driveId && !e.link?.includes(input.driveId)
+      ));
+    }
 
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 800 * attempt));
       try {
-        fetch("/api/college-drives", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(updated)
-        }).then(() => { }, () => { });
-      } catch (e) { }
-
-      try {
-        supabase.from('waitlist')
-          .delete()
-          .eq('email', `${driveId}@drives.voke.internal`)
-          .then(() => { }, () => { });
-      } catch (e) { }
-    } catch (e) {
-      console.warn("Failed to delete drive", e);
-    }
-  },
-
-  // Get specific drive by ID
-  getDriveById(driveId: string): CollegeScheduledDrive | undefined {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEYS.COLLEGE_DRIVES);
-      if (stored) {
-        const drives: CollegeScheduledDrive[] = JSON.parse(stored);
-        const match = drives.find(d => d.id === driveId);
-        if (match) return match;
+        candidate = (await callPortal<{ result: ScheduledDriveCandidate }>("submit_result", { driveId: input.driveId, result: candidate })).result;
+        writeStored(lockKey, candidate);
+        notifyCollegeChange("drive_candidate_evaluated", { collegeId: driveSnapshot?.collegeId, driveId: input.driveId });
+        return { candidate, isPassed: Boolean(candidate.isPassed), synced: true };
+      } catch (err) {
+        console.warn(`Saving interview result, attempt ${attempt + 1}:`, err);
       }
-    } catch (e) {
-      console.warn("Failed to get drive by ID", e);
     }
-
-    // Check all partner colleges default drives
-    const colleges = this.getColleges();
-    for (const c of colleges) {
-      const drives = this.getCollegeDrives(c.id);
-      const match = drives.find(d => d.id === driveId);
-      if (match) return match;
-    }
-    return undefined;
-  },
-
-  // Async drive retrieval checking localStorage, Supabase DB, and API
-  async getDriveByIdAsync(driveId: string, preferRemote = false): Promise<CollegeScheduledDrive | undefined> {
-    if (!preferRemote) {
-      const local = this.getDriveById(driveId);
-      if (local) return local;
-    }
-
-    // 1. Check Supabase DB waitlist records (direct match first, then scan)
-    try {
-      const { data: exactRows } = await supabase
-        .from('waitlist')
-        .select('*')
-        .eq('email', `${driveId}@drives.voke.internal`)
-        .eq('status', 'college_drive_record')
-        .limit(1);
-
-      const { data: dbDrives } = exactRows && exactRows.length > 0
-        ? { data: exactRows }
-        : await supabase
-            .from('waitlist')
-            .select('*')
-            .eq('status', 'college_drive_record');
-
-      if (dbDrives && dbDrives.length > 0) {
-        for (const row of dbDrives) {
-          if (row.phone_number) {
-            try {
-              const drive: CollegeScheduledDrive = JSON.parse(row.phone_number);
-              if (drive && drive.id === driveId) {
-                // Refresh localStorage cache so latest edited questions & metadata always win
-                try {
-                  const stored = localStorage.getItem(STORAGE_KEYS.COLLEGE_DRIVES);
-                  const existing: CollegeScheduledDrive[] = stored ? JSON.parse(stored) : [];
-                  const idx = existing.findIndex(d => d.id === drive.id);
-                  if (idx >= 0) {
-                    existing[idx] = drive;
-                  } else {
-                    existing.push(drive);
-                  }
-                  safeCacheDrivesToLocalStorage(STORAGE_KEYS.COLLEGE_DRIVES, existing);
-                } catch {}
-                return drive;
-              }
-            } catch (pe) {}
-          }
-        }
-      }
-    } catch (e) {
-      console.warn("getDriveByIdAsync Supabase lookup error:", e);
-    }
-
-    if (preferRemote) {
-      const local = this.getDriveById(driveId);
-      if (local) return local;
-    }
-
-    // 2. Check /api/college-drives
-    try {
-      const res = await fetch("/api/college-drives").catch(() => null);
-      if (res && res.ok) {
-        const parsedDrives: CollegeScheduledDrive[] = await res.json().catch(() => []);
-        if (Array.isArray(parsedDrives)) {
-          const match = parsedDrives.find(d => d && d.id === driveId);
-          if (match) return match;
-        }
-      }
-    } catch (e) {}
-
-    // 3. Check all partner colleges async
-    try {
-      const colleges = this.getColleges();
-      for (const c of colleges) {
-        const drives = await this.getCollegeDrivesAsync(c.id);
-        const match = drives.find(d => d.id === driveId);
-        if (match) return match;
-      }
-    } catch (e) {}
-
-    return undefined;
+    return { candidate, isPassed, synced: false };
   },
 
   // Sample randomized questions for candidate (e.g. 8 random theoretical + 1 random coding question)
@@ -2525,721 +976,6 @@ export const collegeService = {
 
     // Return theoretical questions first, followed by coding challenges (deterministic order)
     return [...selectedTheory, ...selectedCoding];
-  },
-
-  // Check whether a candidate has already completed/submitted this drive (cross-device via Supabase + local cache)
-  async hasCandidateCompletedDriveAsync(driveId: string, studentEmail: string): Promise<ScheduledDriveCandidate | null> {
-    if (!driveId || !studentEmail) return null;
-    const cleanEmail = studentEmail.toLowerCase().trim();
-    const lockKey = `voke_drive_attempt_lock_${driveId}_${cleanEmail}`;
-
-    // 1. Instant local lock check
-    try {
-      const localLock = localStorage.getItem(lockKey);
-      if (localLock) {
-        const parsed = JSON.parse(localLock) as ScheduledDriveCandidate;
-        if (parsed && (parsed.status === "Completed" || typeof parsed.score === "number")) {
-          return parsed;
-        }
-      }
-    } catch { }
-
-    // 2. Authoritative Supabase check (prevents retakes in incognito / other browsers / devices)
-    try {
-      const { data: candidateRows } = await supabase
-        .from('waitlist')
-        .select('*')
-        .eq('email', `${driveId}__${cleanEmail}@candidate.voke.internal`)
-        .eq('status', 'college_candidate_result')
-        .limit(1);
-
-      if (candidateRows && candidateRows.length > 0 && candidateRows[0].phone_number) {
-        const parsed = JSON.parse(candidateRows[0].phone_number) as ScheduledDriveCandidate;
-        if (parsed && (parsed.status === "Completed" || typeof parsed.score === "number")) {
-          try { localStorage.setItem(lockKey, JSON.stringify(parsed)); } catch { }
-          return parsed;
-        }
-      }
-    } catch (e) {
-      console.warn("hasCandidateCompletedDriveAsync Supabase candidate lookup error:", e);
-    }
-
-    // 3. Fallback check against drive record (Supabase + localStorage)
-    try {
-      const drive = await this.getDriveByIdAsync(driveId);
-      const match = drive?.candidates?.find(
-        c => c.studentEmail?.toLowerCase().trim() === cleanEmail && (c.status === "Completed" || typeof c.score === "number")
-      );
-      if (match) {
-        try { localStorage.setItem(lockKey, JSON.stringify(match)); } catch { }
-        return match;
-      }
-    } catch { }
-
-    return null;
-  },
-
-  // Record a student's completed interview assessment result for a college placement drive
-  // Shared payload builder + non-blocking wrapper + authoritative async version
-  _buildAndCacheDriveResult(result: {
-    driveId: string;
-    driveSnapshot?: Partial<CollegeScheduledDrive>;
-    studentEmail: string;
-    studentName?: string;
-    score: number;
-    feedback?: string;
-    durationMinutes?: number;
-    isPassed?: boolean;
-    selectionVerdict?: "SELECTED" | "NOT_SELECTED";
-    detailedScores?: {
-      technicalAccuracy?: number;
-      communication?: number;
-      problemSolving?: number;
-      confidence?: number;
-    };
-    answers?: CandidateQuestionAnswer[];
-    transcript?: InterviewTranscriptEntry[];
-    visionReport?: FinalVisionReport;
-    antiCheatViolations?: number;
-    videoUrl?: string;
-  }, resolvedDrive?: CollegeScheduledDrive): { candidateData: ScheduledDriveCandidate; targetDrive: CollegeScheduledDrive; isPassed: boolean; cleanEmail: string } {
-    const cleanEmail = result.studentEmail.toLowerCase().trim();
-    const baseSnapshot = resolvedDrive || this.getDriveById(result.driveId) || (result.driveSnapshot as CollegeScheduledDrive | undefined);
-
-    let targetDrive: CollegeScheduledDrive = baseSnapshot && baseSnapshot.id
-      ? baseSnapshot
-      : {
-          id: result.driveId,
-          collegeId: result.driveSnapshot?.collegeId || "college-1795871688626",
-          collegeName: result.driveSnapshot?.collegeName || "Tryvoke",
-          title: result.driveSnapshot?.title || "Placement Drive",
-          targetRole: result.driveSnapshot?.targetRole || "Candidate",
-          interviewType: result.driveSnapshot?.interviewType || "role_hiring",
-          targetAudience: result.driveSnapshot?.targetAudience || "all",
-          targetEmails: result.driveSnapshot?.targetEmails || [],
-          scheduledDate: result.driveSnapshot?.scheduledDate || new Date().toISOString().split("T")[0],
-          deadlineDate: result.driveSnapshot?.deadlineDate || new Date().toISOString().split("T")[0],
-          durationMinutes: result.driveSnapshot?.durationMinutes || result.durationMinutes || 15,
-          passingScore: result.driveSnapshot?.passingScore || 75,
-          instructions: result.driveSnapshot?.instructions || "",
-          status: "active",
-          candidatesCount: 1,
-          completedCount: 1,
-          avgScore: result.score,
-          createdAt: result.driveSnapshot?.createdAt || new Date().toISOString(),
-          candidates: []
-        };
-
-    const isPassed = result.isPassed !== undefined
-      ? result.isPassed
-      : result.score >= (targetDrive.passingScore || 75);
-    const selectionVerdict: "SELECTED" | "NOT_SELECTED" = result.selectionVerdict || (isPassed ? "SELECTED" : "NOT_SELECTED");
-
-    const normalizedTranscript = normalizeTranscriptEntries(result.transcript);
-    const effectiveTranscript =
-      normalizedTranscript.length > 0
-        ? normalizedTranscript
-        : buildTranscriptFromAnswers(result.answers, new Date().toISOString());
-
-    const candidateData: ScheduledDriveCandidate = {
-      studentEmail: cleanEmail,
-      studentName: result.studentName || cleanEmail.split("@")[0].replace(/[._]/g, " "),
-      status: "Completed",
-      score: result.score,
-      scorePending: false,
-      isPassed,
-      selectionVerdict,
-      completedAt: new Date().toISOString(),
-      durationMinutes: result.durationMinutes || 25,
-      feedback: result.feedback || (isPassed ? "Exceeded institutional passing criteria with strong technical depth." : "Below benchmark score threshold. Needs further practice."),
-      detailedScores: result.detailedScores,
-      answers: result.answers,
-      ...(effectiveTranscript.length > 0 ? { transcript: effectiveTranscript } : {}),
-      visionReport: result.visionReport,
-      antiCheatViolations: result.antiCheatViolations,
-      videoUrl: result.videoUrl
-    };
-
-    try {
-      localStorage.setItem(`voke_drive_attempt_lock_${result.driveId}_${cleanEmail}`, JSON.stringify(candidateData));
-    } catch { }
-
-    try {
-      const stored = localStorage.getItem(STORAGE_KEYS.COLLEGE_DRIVES);
-      let allDrives: CollegeScheduledDrive[] = stored ? JSON.parse(stored) : [];
-
-      const driveIndex = allDrives.findIndex(d => d.id === result.driveId);
-      const existingCandidates = driveIndex >= 0 ? (allDrives[driveIndex].candidates || []) : (targetDrive.candidates || []);
-      const filtered = existingCandidates.filter(c => c.studentEmail?.toLowerCase().trim() !== cleanEmail);
-      const updatedCandidates = [candidateData, ...filtered];
-
-      const scoredOnly = updatedCandidates.filter(c => c.status === "Completed" && typeof c.score === "number" && !c.scorePending);
-      const completedAll = updatedCandidates.filter(c => c.status === "Completed");
-      const avgScore = scoredOnly.length > 0
-        ? Math.round(scoredOnly.reduce((sum, c) => sum + (c.score || 0), 0) / scoredOnly.length)
-        : result.score;
-
-      targetDrive = {
-        ...(driveIndex >= 0 ? allDrives[driveIndex] : targetDrive),
-        candidatesCount: Math.max((targetDrive.targetEmails || []).length, updatedCandidates.length),
-        completedCount: completedAll.length,
-        avgScore,
-        candidates: updatedCandidates
-      };
-
-      if (driveIndex >= 0) {
-        allDrives[driveIndex] = targetDrive;
-      } else {
-        allDrives.push(targetDrive);
-      }
-
-      safeCacheDrivesToLocalStorage(STORAGE_KEYS.COLLEGE_DRIVES, allDrives);
-
-      fetch("/api/college-drives", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(allDrives)
-      }).then(() => { }, () => { });
-    } catch {
-      // Never block Supabase persistence if localStorage is unavailable or full
-    }
-
-    try {
-      const calKey = "voke_user_calendar_events_v2";
-      const calSaved = localStorage.getItem(calKey);
-      if (calSaved) {
-        const calEvents: any[] = JSON.parse(calSaved);
-        const filteredCal = calEvents.filter(e =>
-          e.id !== `college-drive-${result.driveId}` &&
-          e.id !== result.driveId &&
-          (!e.link || !e.link.includes(result.driveId))
-        );
-        localStorage.setItem(calKey, JSON.stringify(filteredCal));
-      }
-    } catch { }
-
-    return { candidateData, targetDrive, isPassed, cleanEmail };
-  },
-
-  async _syncDriveResultToSupabase(
-    result: { driveId: string },
-    built: { candidateData: ScheduledDriveCandidate; targetDrive: CollegeScheduledDrive; isPassed: boolean; cleanEmail: string }
-  ): Promise<boolean> {
-    invalidateMergedDrivesCache();
-    const { candidateData, targetDrive, isPassed, cleanEmail } = built;
-
-    // 1. Write the dedicated per-candidate result row with retries & conflict fallback (with full transcript & visionReport)
-    const candidateSynced = await upsertWaitlistRowWithRetry({
-      email: `${result.driveId}__${cleanEmail}@candidate.voke.internal`,
-      college_name: targetDrive.collegeName,
-      phone_number: JSON.stringify({ ...candidateData, driveId: result.driveId }),
-      status: 'college_candidate_result'
-    });
-
-    if (candidateSynced) {
-      console.log(`[CollegeService] ✅ Candidate result synced to Supabase: ${cleanEmail}, score: ${candidateData.score}`);
-    } else {
-      console.error(`[CollegeService] ❌ Failed to sync candidate result after retries: ${cleanEmail}`);
-    }
-
-    // 2. Fetch fresh remote drive first so candidate submission NEVER overwrites admin's edits
-    // (or overwrites a real drive with a synthetic fallback if remote fetch failed).
-    try {
-      const freshRemoteDrive = await this.getDriveByIdAsync(result.driveId, true);
-      if (freshRemoteDrive) {
-        const baseCandidates = freshRemoteDrive.candidates || [];
-        const compactSummary = compactCandidateForDriveRecord(candidateData);
-        const mergedCandidates = [
-          compactSummary,
-          ...baseCandidates.filter(c => c.studentEmail?.toLowerCase().trim() !== cleanEmail)
-        ];
-        const completedAll = mergedCandidates.filter(c => c.status === "Completed");
-        const scoredOnly = completedAll.filter(c => typeof c.score === "number" && !c.scorePending);
-        const mergedAvg = scoredOnly.length > 0
-          ? Math.round(scoredOnly.reduce((sum, c) => sum + (c.score || 0), 0) / scoredOnly.length)
-          : (candidateData.score || 0);
-
-        await this.persistDriveToSupabase({
-          ...freshRemoteDrive,
-          candidatesCount: Math.max((freshRemoteDrive.targetEmails || []).length, mergedCandidates.length),
-          completedCount: completedAll.length,
-          avgScore: mergedAvg,
-          candidates: mergedCandidates
-        });
-      }
-    } catch (err) {
-      console.warn("Supabase drive candidate merge error:", err);
-    }
-
-    // 3. Also update student's record in registered students with the drive's actual role/branch/batch
-    try {
-      this.recordStudentRegistration({
-        email: cleanEmail,
-        fullName: candidateData.studentName,
-        targetRole: targetDrive.targetRole,
-        branch: targetDrive.targetBranch,
-        batch: targetDrive.targetBatch,
-        interviewsCompleted: 1,
-        averageScore: candidateData.score
-      });
-    } catch { }
-
-    // 4. Broadcast candidate evaluation update in real-time
-    try {
-      this.broadcastCollegeEvent("drive_candidate_evaluated", {
-        driveId: result.driveId,
-        candidate: candidateData,
-        drive: targetDrive,
-        isPassed
-      });
-    } catch { }
-
-    return candidateSynced;
-  },
-
-  async recordStudentDriveResultAsync(result: {
-    driveId: string;
-    driveSnapshot?: Partial<CollegeScheduledDrive>;
-    studentEmail: string;
-    studentName?: string;
-    score: number;
-    feedback?: string;
-    durationMinutes?: number;
-    isPassed?: boolean;
-    selectionVerdict?: "SELECTED" | "NOT_SELECTED";
-    detailedScores?: {
-      technicalAccuracy?: number;
-      communication?: number;
-      problemSolving?: number;
-      confidence?: number;
-    };
-    answers?: CandidateQuestionAnswer[];
-    transcript?: InterviewTranscriptEntry[];
-    visionReport?: FinalVisionReport;
-    antiCheatViolations?: number;
-    videoUrl?: string;
-  }): Promise<{ candidate: ScheduledDriveCandidate; drive: CollegeScheduledDrive; isPassed: boolean; synced: boolean }> {
-    let resolvedDrive = result.driveSnapshot as CollegeScheduledDrive | undefined;
-    if (!resolvedDrive || !resolvedDrive.collegeName) {
-      resolvedDrive = this.getDriveById(result.driveId) || (await this.getDriveByIdAsync(result.driveId, true));
-    }
-
-    const built = this._buildAndCacheDriveResult(result, resolvedDrive);
-    const synced = await this._syncDriveResultToSupabase(result, built);
-    return { candidate: built.candidateData, drive: built.targetDrive, isPassed: built.isPassed, synced };
-  },
-
-  recordStudentDriveResult(result: {
-    driveId: string;
-    driveSnapshot?: Partial<CollegeScheduledDrive>;
-    studentEmail: string;
-    studentName?: string;
-    score: number;
-    feedback?: string;
-    durationMinutes?: number;
-    isPassed?: boolean;
-    selectionVerdict?: "SELECTED" | "NOT_SELECTED";
-    detailedScores?: {
-      technicalAccuracy?: number;
-      communication?: number;
-      problemSolving?: number;
-      confidence?: number;
-    };
-    answers?: CandidateQuestionAnswer[];
-    transcript?: InterviewTranscriptEntry[];
-    visionReport?: FinalVisionReport;
-    antiCheatViolations?: number;
-    videoUrl?: string;
-  }): { candidate: ScheduledDriveCandidate; drive: CollegeScheduledDrive; isPassed: boolean } | null {
-    const resolvedDrive = this.getDriveById(result.driveId) || (result.driveSnapshot as CollegeScheduledDrive | undefined);
-    const built = this._buildAndCacheDriveResult(result, resolvedDrive);
-    void this._syncDriveResultToSupabase(result, built);
-    return { candidate: built.candidateData, drive: built.targetDrive, isPassed: built.isPassed };
-  },
-
-  invalidateDrivesCache(): void {
-    invalidateMergedDrivesCache();
-  },
-
-  // Async Drive Fetching with deduplicated/cached paginated Supabase reads & feedback-log reconciliation
-  async getCollegeDrivesAsync(collegeId: string): Promise<CollegeScheduledDrive[]> {
-    const college = this.getCollegeById(collegeId);
-    const targetId = college?.id || collegeId;
-
-    const filterForCollege = (allDrives: CollegeScheduledDrive[]) =>
-      allDrives.filter(d =>
-        d.collegeId === targetId ||
-        d.collegeId.includes(targetId) ||
-        targetId.includes(d.collegeId) ||
-        (college && (
-          d.collegeName.toLowerCase().includes(college.name.toLowerCase()) ||
-          college.name.toLowerCase().includes(d.collegeName.toLowerCase()) ||
-          d.collegeId === college.slug ||
-          d.collegeId === college.id
-        ))
-      );
-
-    if (_cachedAllMergedDrives && Date.now() - _cachedAllMergedDrives.ts < 8000) {
-      return filterForCollege(_cachedAllMergedDrives.drives);
-    }
-
-    if (!_inFlightMergedDrivesPromise) {
-      _inFlightMergedDrivesPromise = (async (): Promise<CollegeScheduledDrive[]> => {
-        const combinedMap = new Map<string, CollegeScheduledDrive>();
-
-        // 1. Fetch ALL college_drive_record rows from Supabase (paginated)
-        try {
-          const dbDrives = await fetchAllWaitlistRows('college_drive_record');
-
-          if (dbDrives.length > 0) {
-            for (const row of dbDrives) {
-              if (row.phone_number) {
-                try {
-                  const drive: CollegeScheduledDrive = JSON.parse(row.phone_number);
-                  if (drive && drive.id) {
-                    combinedMap.set(drive.id, drive);
-                  }
-                } catch (pe) { }
-              }
-            }
-          }
-        } catch (e) {
-          console.warn("Supabase drive sync read:", e);
-        }
-
-        // 1b. Merge ALL per-candidate results from Supabase (paginated, rich transcripts + scores)
-        try {
-          const candidateRows = await fetchAllWaitlistRows('college_candidate_result');
-
-          for (const row of candidateRows) {
-            if (!row.phone_number) continue;
-            try {
-              const candidate = JSON.parse(row.phone_number) as ScheduledDriveCandidate & { driveId?: string };
-              const driveId =
-                candidate?.driveId ||
-                (row as any).name ||
-                (typeof row.email === 'string' && row.email.includes('__') ? row.email.split('__')[0] : '');
-              const cleanCandEmail = (candidate?.studentEmail || "").toLowerCase().trim();
-              if (!driveId || !cleanCandEmail || !combinedMap.has(driveId)) continue;
-
-              const drive = combinedMap.get(driveId)!;
-              const existingList = drive.candidates || [];
-              const existingMatch = existingList.find(c => c.studentEmail?.toLowerCase().trim() === cleanCandEmail);
-              const mergedCandidate = mergeDriveCandidate(existingMatch, { ...candidate, studentEmail: cleanCandEmail });
-              drive.candidates = [
-                mergedCandidate,
-                ...existingList.filter(c => c.studentEmail?.toLowerCase().trim() !== cleanCandEmail)
-              ];
-              combinedMap.set(driveId, drive);
-            } catch (_) { }
-          }
-        } catch (e) {
-          console.warn("Supabase candidate result read:", e);
-        }
-
-        // 1c. Reconcile orphaned interviews recorded in interview_feedback
-        try {
-          const feedbackRows = await fetchAllWaitlistRows('interview_feedback');
-
-          for (const row of feedbackRows) {
-            if (!row.phone_number) continue;
-            try {
-              const fb = JSON.parse(row.phone_number);
-              const ctxDriveId: string | undefined = fb?.collegeContext?.driveId;
-              const rawEmail: string = (fb?.studentEmail || fb?.collegeContext?.studentEmail || row.email || "").toLowerCase().trim();
-              if (!ctxDriveId || !rawEmail || !rawEmail.includes("@") || isInternalSyntheticEmail(rawEmail)) continue;
-              if (!combinedMap.has(ctxDriveId)) continue;
-
-              const drive = combinedMap.get(ctxDriveId)!;
-              const existingList = drive.candidates || [];
-              const existingMatch = existingList.find(c => c.studentEmail?.toLowerCase().trim() === rawEmail);
-              const recoveredCandidate: ScheduledDriveCandidate = {
-                studentEmail: rawEmail,
-                studentName: fb?.studentName || rawEmail.split("@")[0].replace(/[._]/g, " "),
-                status: "Completed",
-                scorePending: true,
-                selectionVerdict: "PENDING",
-                completedAt: fb?.submittedAt || row.created_at || new Date().toISOString(),
-                feedback: "Interview completed and mandatory feedback logged (detailed AI score record was pending sync).",
-              };
-              const mergedCandidate = mergeDriveCandidate(existingMatch, recoveredCandidate);
-              drive.candidates = [
-                mergedCandidate,
-                ...existingList.filter(c => c.studentEmail?.toLowerCase().trim() !== rawEmail)
-              ];
-              combinedMap.set(ctxDriveId, drive);
-            } catch (_) { }
-          }
-        } catch (e) {
-          console.warn("Supabase feedback reconciliation read:", e);
-        }
-
-        // 2. Fetch from /api/college-drives (serverless function fallback)
-        try {
-          const res = await fetch("/api/college-drives").catch(() => null);
-          if (res && res.ok) {
-            const parsedDrives: CollegeScheduledDrive[] = await res.json().catch(() => []);
-            if (Array.isArray(parsedDrives) && parsedDrives.length > 0) {
-              parsedDrives.forEach(d => {
-                if (d && d.id && !combinedMap.has(d.id)) combinedMap.set(d.id, d);
-              });
-            }
-          }
-        } catch (e) {
-          console.warn("Local sync read:", e);
-        }
-
-        // 3. Merge with localStorage
-        try {
-          const stored = localStorage.getItem(STORAGE_KEYS.COLLEGE_DRIVES);
-          const existing: CollegeScheduledDrive[] = stored ? JSON.parse(stored) : [];
-          existing.forEach(d => {
-            if (d && d.id && !combinedMap.has(d.id)) {
-              combinedMap.set(d.id, d);
-            }
-          });
-        } catch (e) { }
-
-        if (combinedMap.size > 0) {
-          const origin = typeof window !== "undefined" ? window.location.origin : "https://tryvoke.in";
-          const merged = Array.from(combinedMap.values()).map(d => {
-            const cleanTargets = (d.targetEmails || []).filter(e => e && !isInternalSyntheticEmail(e));
-            const candMap = new Map<string, ScheduledDriveCandidate>();
-            for (const c of (d.candidates || [])) {
-              const em = (c?.studentEmail || "").toLowerCase().trim();
-              if (!em || isInternalSyntheticEmail(em)) continue;
-              candMap.set(em, mergeDriveCandidate(candMap.get(em), { ...c, studentEmail: em }));
-            }
-            const normalizedCandidates = Array.from(candMap.values()).sort((a, b) => {
-              const ta = a.completedAt ? new Date(a.completedAt).getTime() : 0;
-              const tb = b.completedAt ? new Date(b.completedAt).getTime() : 0;
-              return tb - ta;
-            });
-            const completedAll = normalizedCandidates.filter(c => c.status === "Completed");
-            const scoredOnly = completedAll.filter(c => typeof c.score === "number" && !c.scorePending);
-            const avgScore = scoredOnly.length > 0
-              ? Math.round(scoredOnly.reduce((sum, c) => sum + (c.score || 0), 0) / scoredOnly.length)
-              : (d.avgScore || 0);
-
-            return {
-              ...d,
-              targetEmails: cleanTargets,
-              candidates: normalizedCandidates,
-              candidatesCount: Math.max(cleanTargets.length, normalizedCandidates.length),
-              completedCount: completedAll.length,
-              avgScore,
-              interviewUrl: d.interviewUrl ? d.interviewUrl.replace(/^https?:\/\/[^/]+/, origin) : d.interviewUrl
-            };
-          });
-
-          safeCacheDrivesToLocalStorage(STORAGE_KEYS.COLLEGE_DRIVES, merged);
-          _cachedAllMergedDrives = { drives: merged, ts: Date.now() };
-          return merged;
-        }
-        return [];
-      })().finally(() => {
-        _inFlightMergedDrivesPromise = null;
-      });
-    }
-
-    const mergedAll = await _inFlightMergedDrivesPromise;
-    if (mergedAll.length > 0) {
-      return filterForCollege(mergedAll);
-    }
-
-    return this.getCollegeDrives(collegeId);
-  },
-
-  // Check if a student is genuinely eligible to receive/view a college placement drive on their dashboard
-  isStudentEligibleForDrive(studentEmail: string, drive: CollegeScheduledDrive): boolean {
-    if (!studentEmail || !drive) return false;
-    const cleanEmail = studentEmail.toLowerCase().trim();
-    if (!cleanEmail.includes("@")) return false;
-
-    // 1. Explicit invite list: if targetEmails is populated, ONLY those exact invited candidates are eligible
-    if (drive.targetEmails && Array.isArray(drive.targetEmails) && drive.targetEmails.length > 0) {
-      return drive.targetEmails.some(e => e && e.toLowerCase().trim() === cleanEmail);
-    }
-
-    // 2. Open-link sequential hiring/ambassador drives without explicit targetEmails are accessed via shared link,
-    // NEVER pushed uninvited onto unrelated students' dashboards
-    if (drive.interviewType === "campus_ambassador" || drive.interviewType === "role_hiring") {
-      return false;
-    }
-
-    // 3. Institutional Drive Broadcast: only domain-matched college students (excluding external Gmail open-link guests)
-    const driveCollege = this.getCollegeById(drive.collegeId) ||
-      this.getColleges().find(c =>
-        c.name.toLowerCase() === (drive.collegeName || "").toLowerCase() ||
-        c.id === drive.collegeId ||
-        c.slug === drive.collegeId
-      );
-
-    if (!driveCollege || !this.isEmailMatchingCollege(cleanEmail, driveCollege)) {
-      return false;
-    }
-
-    if (drive.targetAudience === "all" || drive.targetAudience === "branch") {
-      return true;
-    }
-
-    return false;
-  },
-
-  // Student specific view
-  getStudentDrives(studentEmail: string): CollegeScheduledDrive[] {
-    if (!studentEmail) return [];
-    const cleanEmail = studentEmail.toLowerCase().trim();
-    const studentCollege = this.getCollegeByEmail(cleanEmail);
-
-    const allDrives: CollegeScheduledDrive[] = studentCollege
-      ? this.getCollegeDrives(studentCollege.id)
-      : (() => {
-        try {
-          const stored = localStorage.getItem(STORAGE_KEYS.COLLEGE_DRIVES);
-          return stored ? JSON.parse(stored) : [];
-        } catch {
-          return [];
-        }
-      })();
-
-    const filtered = allDrives.filter(drive => {
-      const cand = drive.candidates?.find(c => c.studentEmail.toLowerCase() === cleanEmail);
-      if (cand && (cand.status === "Completed" || cand.selectionVerdict !== undefined || cand.score !== undefined)) {
-        return false;
-      }
-      try {
-        if (localStorage.getItem(`voke_feedback_submitted_${drive.id}`) === "true" ||
-            localStorage.getItem(`voke_feedback_submitted_${drive.id}_${cleanEmail}`) === "true") {
-          return false;
-        }
-      } catch (e) { }
-
-      return this.isStudentEligibleForDrive(cleanEmail, drive);
-    });
-
-    // Deduplicate drives by college + title + targetRole (keep latest)
-    const sorted = [...filtered].sort((a, b) => {
-      const timeA = new Date(a.createdAt || 0).getTime();
-      const timeB = new Date(b.createdAt || 0).getTime();
-      return timeB - timeA;
-    });
-
-    const deduplicatedMap = new Map<string, CollegeScheduledDrive>();
-    for (const drive of sorted) {
-      const key = `${(drive.collegeId || drive.collegeName || '').toLowerCase().trim()}::${(drive.title || '').toLowerCase().trim()}::${(drive.targetRole || '').toLowerCase().trim()}`;
-      if (!deduplicatedMap.has(key)) {
-        deduplicatedMap.set(key, drive);
-      }
-    }
-
-    return Array.from(deduplicatedMap.values());
-  },
-
-  async getStudentDrivesAsync(studentEmail: string): Promise<CollegeScheduledDrive[]> {
-    if (!studentEmail) return [];
-    const cleanEmail = studentEmail.toLowerCase().trim();
-
-    // Ensure colleges from Supabase are loaded first (cross-device discovery)
-    await ensureCollegesFromDb();
-
-    // Collect ALL drives from Supabase DB + localStorage
-    const allDrivesMap = new Map<string, CollegeScheduledDrive>();
-
-    // 1. Fetch from Supabase (cross-device source of truth)
-    try {
-      const { data: dbDrives } = await supabase
-        .from('waitlist')
-        .select('*')
-        .eq('status', 'college_drive_record');
-
-      if (dbDrives && dbDrives.length > 0) {
-        for (const row of dbDrives) {
-          if (!row.phone_number) continue;
-          try {
-            const drive: CollegeScheduledDrive = JSON.parse(row.phone_number);
-            if (drive && drive.id) {
-              allDrivesMap.set(drive.id, drive);
-            }
-          } catch (pe) { }
-        }
-      }
-    } catch (e) { }
-
-    // 1b. Fetch candidate's own completed result locks from Supabase so finished drives don't reappear cross-device
-    const completedDriveIds = new Set<string>();
-    try {
-      const { data: candResults } = await supabase
-        .from('waitlist')
-        .select('email, phone_number')
-        .eq('status', 'college_candidate_result')
-        .ilike('email', `%__${cleanEmail}@candidate.voke.internal`);
-
-      if (candResults && candResults.length > 0) {
-        for (const r of candResults) {
-          const fromEmail = typeof r.email === 'string' && r.email.includes('__') ? r.email.split('__')[0] : '';
-          if (fromEmail) completedDriveIds.add(fromEmail);
-          if (r.phone_number) {
-            try {
-              const parsed = JSON.parse(r.phone_number);
-              if (parsed?.driveId) completedDriveIds.add(parsed.driveId);
-            } catch { }
-          }
-        }
-      }
-    } catch (e) { }
-
-    // 2. Merge from localStorage
-    try {
-      const stored = localStorage.getItem(STORAGE_KEYS.COLLEGE_DRIVES);
-      const existing: CollegeScheduledDrive[] = stored ? JSON.parse(stored) : [];
-      existing.forEach(d => {
-        if (d && d.id && !allDrivesMap.has(d.id)) {
-          allDrivesMap.set(d.id, d);
-        }
-      });
-    } catch (e) { }
-
-    // 3. Filter: strictly only drives where this student is genuinely eligible and has not completed
-    const matchingDrives: CollegeScheduledDrive[] = [];
-    for (const drive of allDrivesMap.values()) {
-      if (completedDriveIds.has(drive.id)) {
-        continue;
-      }
-      // Check if student already completed this drive
-      const cand = drive.candidates?.find(c => c.studentEmail.toLowerCase() === cleanEmail);
-      if (cand && (cand.status === "Completed" || cand.selectionVerdict !== undefined || cand.score !== undefined)) {
-        continue;
-      }
-      try {
-        if (localStorage.getItem(`voke_feedback_submitted_${drive.id}`) === "true" ||
-            localStorage.getItem(`voke_feedback_submitted_${drive.id}_${cleanEmail}`) === "true") {
-          continue;
-        }
-      } catch (e) { }
-
-      if (this.isStudentEligibleForDrive(cleanEmail, drive)) {
-        matchingDrives.push(drive);
-      }
-    }
-
-    // Sort newest drives first
-    matchingDrives.sort((a, b) => {
-      const timeA = new Date(a.createdAt || 0).getTime();
-      const timeB = new Date(b.createdAt || 0).getTime();
-      return timeB - timeA;
-    });
-
-    // Deduplicate by college + title + targetRole (keep latest)
-    const uniqueDrivesMap = new Map<string, CollegeScheduledDrive>();
-    for (const drive of matchingDrives) {
-      const key = `${(drive.collegeId || drive.collegeName || '').toLowerCase().trim()}::${(drive.title || '').toLowerCase().trim()}::${(drive.targetRole || '').toLowerCase().trim()}`;
-      if (!uniqueDrivesMap.has(key)) {
-        uniqueDrivesMap.set(key, drive);
-      }
-    }
-
-    return Array.from(uniqueDrivesMap.values());
   },
 
   // Analytics Computation on Real Students (async Supabase-backed drives)
@@ -3504,7 +1240,7 @@ export const collegeService = {
     };
   },
 
-  // Recover full AI <-> Candidate conversation transcript across direct waitlist data,
+  // Recover full AI <-> Candidate conversation transcript across saved drive results,
   // existing interview_sessions / interview_messages, video_interview_sessions, RPC fallback, and Q&A answers
   async getCandidateTranscriptAsync(params: {
     transcript?: any[];
@@ -3635,41 +1371,13 @@ export const collegeService = {
         }
       }
 
-      // 3. Check Supabase waitlist college_candidate_result directly (cross-device primary store, no new SQL needed)
-      if (cleanEmail && cleanEmail.includes("@")) {
-        const cleanDriveId = (params.driveId || "").trim();
-        let candRows: any[] | null = null;
-        if (cleanDriveId) {
-          const { data: exactRows } = await supabase
-            .from('waitlist')
-            .select('phone_number, created_at')
-            .eq('status', 'college_candidate_result')
-            .eq('email', `${cleanDriveId}__${cleanEmail}@candidate.voke.internal`)
-            .limit(1);
-          candRows = exactRows;
-        }
-        if (!candRows || candRows.length === 0) {
-          const { data: wildRows } = await supabase
-            .from('waitlist')
-            .select('phone_number, created_at')
-            .eq('status', 'college_candidate_result')
-            .ilike('email', `%__${cleanEmail}@candidate.voke.internal`)
-            .order('created_at', { ascending: false })
-            .limit(10);
-          candRows = wildRows;
-        }
-
-        if (candRows && candRows.length > 0) {
-          for (const row of candRows) {
-            if (!row.phone_number) continue;
-            try {
-              const parsed = JSON.parse(row.phone_number);
-              const tx = normalizeTranscriptEntries(parsed?.transcript);
-              if (tx.length > 0) {
-                return { entries: tx, source: "recorded_transcript" };
-              }
-            } catch { }
-          }
+      // 3. Another saved attempt by the same student in this college's drives
+      if (cleanEmail) {
+        const sameDriveFirst = [...(_drivesCache?.drives || [])].sort((a, b) => Number(b.id === params.driveId) - Number(a.id === params.driveId));
+        for (const drive of sameDriveFirst) {
+          const cand = drive.candidates?.find(c => emailKey(c.studentEmail) === cleanEmail);
+          const tx = normalizeTranscriptEntries(cand?.transcript);
+          if (tx.length > 0) return { entries: tx, source: "recorded_transcript" };
         }
       }
 

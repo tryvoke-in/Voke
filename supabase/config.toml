@@ -37,3 +37,8 @@ entrypoint = "./functions/insert-locations/index.ts"
 # Specifies static files to be bundled with the function. Supports glob patterns.
 # For example, if you want to serve static HTML pages in your function:
 # static_files = [ "./functions/insert-locations/*.html" ]
+
+# Signs in college admins itself and checks student sessions in code.
+[functions.college-portal]
+enabled = true
+verify_jwt = false

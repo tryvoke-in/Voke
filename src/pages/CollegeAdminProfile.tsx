@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Building2, Mail, User, Phone, MapPin, Globe, Upload, CheckCircle2 } from "lucide-react";
-import { collegeService, College, sanitizeAndRenameCollege } from "@/services/collegeService";
+import { collegeService, isCollegeSessionExpired, College } from "@/services/collegeService";
 import { toast } from "sonner";
 import { CollegePortalShell } from "@/components/college/CollegePortalShell";
 
@@ -27,8 +27,7 @@ const CollegeAdminProfile = () => {
   const [logoUrl, setLogoUrl] = useState("");
 
   useEffect(() => {
-    const rawSession = collegeService.getCollegeSession();
-    const session = rawSession ? sanitizeAndRenameCollege(rawSession) : null;
+    const session = collegeService.getCollegeSession();
     if (!session) {
       navigate("/college/auth", { replace: true });
       return;
@@ -66,10 +65,13 @@ const CollegeAdminProfile = () => {
         logoUrl
       };
 
-      await collegeService.updateCollegeAsync(college.id, updates);
+      const saved = await collegeService.updateCollegeAsync(updates);
+      setCollege(saved);
+      setDomains((saved.domains || []).join(", "));
       toast.success("Profile updated successfully!");
     } catch (error) {
-      toast.error("Failed to update profile. Please try again.");
+      toast.error((error as Error).message || "Failed to update profile. Please try again.");
+      if (isCollegeSessionExpired(error)) navigate("/college/auth", { replace: true });
       console.error(error);
     } finally {
       setIsSaving(false);

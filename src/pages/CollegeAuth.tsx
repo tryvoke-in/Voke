@@ -10,7 +10,7 @@ import {
   CheckCircle2, Users, BarChart3, Bot, Key, Mail, Lock, Phone, MapPin,
   Eye, EyeOff, ShieldAlert
 } from "lucide-react";
-import { collegeService, College, sanitizeAndRenameCollege } from "@/services/collegeService";
+import { collegeService } from "@/services/collegeService";
 import { toast } from "sonner";
 import { motion } from "framer-motion";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -47,42 +47,18 @@ const CollegeAuth = () => {
     }
 
     const requestedCollegeParam = searchParams.get("college") || searchParams.get("id");
+    const session = collegeService.getCollegeSession();
     if (requestedCollegeParam) {
-      const findMatch = (list: College[]) =>
-        list.find(c =>
-          c.slug === requestedCollegeParam ||
-          c.id === requestedCollegeParam ||
-          c.shortName?.toLowerCase() === requestedCollegeParam.toLowerCase()
-        );
-
-      const cachedMatch = findMatch(collegeService.getColleges());
-      if (cachedMatch) {
-        setEmail(cachedMatch.adminEmail);
-        const currentSession = collegeService.getCollegeSession();
-        if (currentSession && currentSession.id === cachedMatch.id) {
-          navigate(`/college/dashboard?college=${cachedMatch.id}`);
-          return;
-        }
-      } else {
-        collegeService.getCollegesAsync().then(list => {
-          const matched = findMatch(list);
-          if (matched) {
-            setEmail(matched.adminEmail);
-            const currentSession = collegeService.getCollegeSession();
-            if (currentSession && currentSession.id === matched.id) {
-              navigate(`/college/dashboard?college=${matched.id}`);
-            }
-          }
-        });
+      const wanted = requestedCollegeParam.toLowerCase();
+      if (session && [session.id, session.slug, session.shortName].some(v => v?.toLowerCase() === wanted)) {
+        navigate("/college/dashboard", { replace: true });
       }
       return;
     }
 
     // Only redirect to dashboard if no specific college was requested and an active session exists
-    const rawSession = collegeService.getCollegeSession();
-    const session = rawSession ? sanitizeAndRenameCollege(rawSession) : null;
     if (session) {
-      navigate(`/college/dashboard?college=${session.id}`, { replace: true });
+      navigate("/college/dashboard", { replace: true });
     }
   }, [navigate, searchParams]);
 
@@ -99,7 +75,7 @@ const CollegeAuth = () => {
       if (res.success && res.college) {
         toast.success(`Welcome back, ${res.college.name} Placement Cell!`);
         const redirectTo = searchParams.get("redirect");
-        navigate(redirectTo ? decodeURIComponent(redirectTo) : `/college/dashboard?college=${res.college.id}`);
+        navigate(redirectTo?.startsWith("/college/") ? redirectTo : "/college/dashboard");
       } else {
         toast.error(res.error || "Authentication failed. Please verify your credentials.");
       }
@@ -108,12 +84,6 @@ const CollegeAuth = () => {
     } finally {
       setIsLoading(false);
     }
-  };
-
-  const handleQuickDemoSignIn = (college: College) => {
-    collegeService.setCollegeSession(college);
-    toast.success(`Logged in as ${college.name} Admin!`);
-    navigate(`/college/dashboard?college=${college.id}`);
   };
 
   const handleRegister = async (e: React.FormEvent) => {
@@ -154,7 +124,7 @@ const CollegeAuth = () => {
       });
 
       toast.success(`Institutional partnership registered for ${newCollege.name}! Welcome to Voke.`);
-      navigate(`/college/dashboard?college=${newCollege.id}`);
+      navigate("/college/dashboard");
     } catch (err: any) {
       toast.error(err.message || "Failed to register institution.");
     } finally {
