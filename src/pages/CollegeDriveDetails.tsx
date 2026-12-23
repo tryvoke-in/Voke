@@ -43,6 +43,7 @@ import { CollegePortalShell } from "@/components/college/CollegePortalShell";
 import { ScheduleInterviewModal } from "@/components/college/ScheduleInterviewModal";
 import { InterviewConversationTranscript } from "@/components/college/InterviewConversationTranscript";
 import { RecordedVideoPlayer } from "@/components/college/RecordedVideoPlayer";
+import { ThinkingProfile } from "@/components/college/ThinkingProfile";
 import { NonVerbalScorecard } from "@/components/vision/NonVerbalScorecard";
 
 const CollegeDriveDetails: React.FC = () => {
@@ -153,6 +154,7 @@ const CollegeDriveDetails: React.FC = () => {
     (drive.interviewUrl ? drive.interviewUrl.replace(/^https?:\/\/[^/]+/, currentOrigin) : null) ||
     `${currentOrigin}/college/assessment/${drive.id}?role=${encodeURIComponent(drive.targetRole)}`;
 
+  const isBusinessTrack = drive.interviewType === "business_thinking";
   const customQuestions: CollegeCustomQuestion[] =
     drive.customQuestions && drive.customQuestions.length > 0
       ? drive.customQuestions
@@ -383,8 +385,19 @@ const CollegeDriveDetails: React.FC = () => {
         </Table>
       </section>
 
+      {isBusinessTrack && (
+        <section className="mt-6 rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(40,33,26,0.03)] p-4 md:p-5">
+          <h2 className="text-base font-semibold">Questions are created by the AI</h2>
+          <p className="mt-2 max-w-[75ch] text-sm leading-relaxed text-muted-foreground">
+            Each student gets different guesstimates, business cases, business judgement and behavioural questions, with
+            follow-ups based on what they say. There are no correct answers: students are scored on structure, assumptions,
+            reasoning, business sense and adaptability.
+          </p>
+        </section>
+      )}
+
       {/* Uploaded Question Bank */}
-      <section className="mt-6 overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(40,33,26,0.03)]">
+      {!isBusinessTrack && <section className="mt-6 overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(40,33,26,0.03)]">
         <button
           type="button"
           aria-expanded={isQuestionsExpanded}
@@ -435,13 +448,13 @@ const CollegeDriveDetails: React.FC = () => {
             ))}
           </ol>
         )}
-      </section>
+      </section>}
 
       {/* Instructions */}
-      <section className="mt-6 rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(40,33,26,0.03)] p-4 md:p-5">
+      {drive.instructions && <section className="mt-6 rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(40,33,26,0.03)] p-4 md:p-5">
         <h2 className="text-base font-semibold">Drive Instructions</h2>
         <p className="mt-2 max-w-[75ch] leading-relaxed text-foreground/90">{drive.instructions}</p>
-      </section>
+      </section>}
 
       {/* Candidate AI Evaluation Report Modal */}
       {selectedCandidateForReport && liveReportCandidate && (
@@ -537,10 +550,12 @@ const CollegeDriveDetails: React.FC = () => {
                   <ArrowUpRight className="w-4 h-4" /> Placement Cell Assessment
                   Summary:
                 </span>
-                <p className="text-foreground/80 leading-relaxed pl-5 border-l-2 border-border ml-2">
+                <p className="text-foreground/80 leading-relaxed whitespace-pre-line pl-5 border-l-2 border-border ml-2">
                   {liveReportCandidate.feedback}
                 </p>
               </div>
+
+              <ThinkingProfile scores={liveReportCandidate.detailedScores?.thinking} />
 
               {/* Proctoring & Anti-Cheat Integrity Report */}
               {typeof liveReportCandidate.antiCheatViolations === "number" && (

@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { 
-  Calendar, Clock, Sparkles, Users, Award, Briefcase, Bot, Video, Code, Layers, 
+  Calendar, Clock, Lightbulb, Sparkles, Users, Award, Briefcase, Bot, Video, Code, Layers, 
   CheckCircle2, Plus, Trash2, BookOpen, ShieldCheck, FileText, UploadCloud, Check, HelpCircle, 
   ChevronDown, ChevronUp, FileSpreadsheet, Download, Code2, Filter, Mail, RefreshCw, Search, Pencil, ArrowUp, ArrowDown
 } from "lucide-react";
@@ -193,8 +193,9 @@ export const ScheduleInterviewModal = ({
   onDriveCreated,
   existingDrive
 }: ScheduleInterviewModalProps) => {
-  const [driveTrack, setDriveTrack] = useState<"technical" | "role_hiring" | "ambassador">(() => {
+  const [driveTrack, setDriveTrack] = useState<"technical" | "business" | "role_hiring" | "ambassador">(() => {
     if (existingDrive) {
+      if (existingDrive.interviewType === "business_thinking") return "business";
       if (existingDrive.interviewType === "campus_ambassador" || existingDrive.targetRole?.toLowerCase().includes("ambassador")) {
         return "ambassador";
       }
@@ -204,14 +205,26 @@ export const ScheduleInterviewModal = ({
     }
     return "technical";
   });
+  /** The AI writes the questions itself, so this track has no question bank. */
+  const isBusinessTrack = driveTrack === "business";
   const isSequentialProTrack = driveTrack === "ambassador" || driveTrack === "role_hiring";
   const [title, setTitle] = useState("Campus Placement Mock Drive 2025");
   const [targetRole, setTargetRole] = useState("Software Development Engineer (SDE-1)");
-  const [interviewType, setInterviewType] = useState<"technical_ai" | "video_interview" | "dsa_coding" | "system_design" | "behavioral_hr" | "campus_ambassador" | "role_hiring">("technical_ai");
+  const [interviewType, setInterviewType] = useState<"technical_ai" | "video_interview" | "dsa_coding" | "system_design" | "behavioral_hr" | "campus_ambassador" | "role_hiring" | "business_thinking">("technical_ai");
 
-  const handleTrackChange = (track: "technical" | "role_hiring" | "ambassador") => {
+  const handleTrackChange = (track: "technical" | "business" | "role_hiring" | "ambassador") => {
     setDriveTrack(track);
-    if (track === "ambassador") {
+    if (track === "business") {
+      setTitle("BBA Business Thinking Interview");
+      setTargetRole("BBA Student");
+      setInterviewType("business_thinking");
+      setDurationMinutes(20);
+      setPassingScore(60);
+      setPassingCriteriaDescription("Scored on how the student thinks: structure, assumptions, reasoning, business sense and adaptability.");
+      setInstructions("");
+      setIsBulkMode(false);
+      setIsAddingCustomQuestion(false);
+    } else if (track === "ambassador") {
       setTitle("Campus Ambassador Hiring Drive 2025");
       setTargetRole("Campus Ambassador");
       setInterviewType("campus_ambassador");
@@ -323,17 +336,18 @@ export const ScheduleInterviewModal = ({
         existingDrive.interviewType === "campus_ambassador" ||
         existingDrive.targetRole?.toLowerCase().includes("ambassador");
       const isExistingRoleHiring = (existingDrive.interviewType as string) === "role_hiring";
+      const isExistingBusiness = existingDrive.interviewType === "business_thinking";
       const isExistingSequential = isExistingAmbassador || isExistingRoleHiring;
 
       setTitle(existingDrive.title);
       if (existingDrive.targetRole) setTargetRole(existingDrive.targetRole);
       if (existingDrive.interviewType) setInterviewType(existingDrive.interviewType);
-      setDriveTrack(isExistingAmbassador ? "ambassador" : isExistingRoleHiring ? "role_hiring" : "technical");
+      setDriveTrack(isExistingBusiness ? "business" : isExistingAmbassador ? "ambassador" : isExistingRoleHiring ? "role_hiring" : "technical");
       if (existingDrive.scheduledDate) setScheduledDate(existingDrive.scheduledDate.split("T")[0]);
       if (existingDrive.deadlineDate) setDeadlineDate(existingDrive.deadlineDate.split("T")[0]);
       if (existingDrive.durationMinutes) setDurationMinutes(existingDrive.durationMinutes);
       if (existingDrive.passingScore) setPassingScore(existingDrive.passingScore);
-      if (existingDrive.instructions) setInstructions(existingDrive.instructions);
+      if (existingDrive.instructions || isExistingBusiness) setInstructions(existingDrive.instructions || "");
       const basePool = isExistingAmbassador
         ? AMBASSADOR_PRESET_QUESTIONS
         : isExistingRoleHiring
@@ -811,8 +825,12 @@ export const ScheduleInterviewModal = ({
       setIsAddingCustomQuestion(false);
     }
 
-    const finalQuestions = effectiveAvailable.filter(q => effectiveSelectedIds.includes(q.id));
-    if (finalQuestions.length === 0) {
+    const finalQuestions = isBusinessTrack ? [] : effectiveAvailable.filter(q => effectiveSelectedIds.includes(q.id));
+    if (isBusinessTrack && !(durationMinutes >= 10 && durationMinutes <= 90)) {
+      toast.error("Please set an interview length between 10 and 90 minutes.");
+      return;
+    }
+    if (finalQuestions.length === 0 && !isBusinessTrack) {
       toast.error("Please select at least one question for the assessment.");
       return;
     }
@@ -841,19 +859,19 @@ export const ScheduleInterviewModal = ({
         passingScore: Number(passingScore),
         passingCriteriaDescription: passingCriteriaDescription.trim(),
         customQuestions: finalQuestions,
-        customQuestionsOnly: true,
-        theoreticalQuestionCount: isSequentialProTrack ? finalQuestions.length : Number(theoreticalQuota),
-        codingQuestionCount: isSequentialProTrack ? 0 : Number(codingQuota),
-        questionCountLimit: isSequentialProTrack ? finalQuestions.length : Number(theoreticalQuota) + Number(codingQuota),
+        customQuestionsOnly: !isBusinessTrack,
+        theoreticalQuestionCount: isSequentialProTrack || isBusinessTrack ? finalQuestions.length : Number(theoreticalQuota),
+        codingQuestionCount: isSequentialProTrack || isBusinessTrack ? 0 : Number(codingQuota),
+        questionCountLimit: isSequentialProTrack || isBusinessTrack ? finalQuestions.length : Number(theoreticalQuota) + Number(codingQuota),
         instructions: instructions.trim(),
-        targetCompanies: companies,
+        targetCompanies: isBusinessTrack ? [] : companies,
         status: "active" as const
       };
 
       let resultDrive;
       if (existingDrive) {
         resultDrive = await collegeService.updateCollegeDriveAsync(existingDrive.id, driveData);
-        toast.success(`Drive updated & saved with ${finalQuestions.length} question${finalQuestions.length === 1 ? "" : "s"}!`);
+        toast.success(isBusinessTrack ? "Interview updated and saved." : `Drive updated & saved with ${finalQuestions.length} question${finalQuestions.length === 1 ? "" : "s"}!`);
       } else {
         resultDrive = await collegeService.scheduleCollegeDriveAsync({
           ...driveData,
@@ -861,7 +879,20 @@ export const ScheduleInterviewModal = ({
           completedCount: 0,
           avgScore: 0
         });
-        if (isSequentialProTrack) {
+        if (isBusinessTrack) {
+          toast.success(`Interview scheduled for ${finalEmails.length} student${finalEmails.length === 1 ? "" : "s"}.`, {
+            description: "It appears on their Voke dashboard. You can also share the link with them.",
+            action: {
+              label: "Copy Link",
+              onClick: () => {
+                if (resultDrive?.interviewUrl) {
+                  navigator.clipboard.writeText(resultDrive.interviewUrl);
+                  toast.info("Interview link copied to clipboard!");
+                }
+              }
+            }
+          });
+        } else if (isSequentialProTrack) {
           toast.success(`${title.trim()} created! Share the link with candidates.`, {
             description: `Open link-based Pro interview — anyone with the link can join directly.`,
             action: {
@@ -927,7 +958,7 @@ export const ScheduleInterviewModal = ({
             {existingDrive ? "Update Institutional Placement Drive" : "Schedule Institutional Placement Drive"}
           </DialogTitle>
           <DialogDescription className="text-muted-foreground text-xs mt-1">
-            Configure passing criteria, upload questions from Excel (.xlsx / .csv), and dispatch to candidates for <strong className="text-foreground">{college.name}</strong>.
+            {isBusinessTrack ? "Set the interview length, choose students and schedule the interview for " : "Configure passing criteria, upload questions from Excel (.xlsx / .csv), and dispatch to candidates for "}<strong className="text-foreground">{college.name}</strong>.
           </DialogDescription>
         </div>
 
@@ -945,10 +976,10 @@ export const ScheduleInterviewModal = ({
                     ? 'border-amber-500/40 text-amber-700 dark:text-amber-300 bg-amber-500/10'
                     : 'border-voke-500/40 text-voke-700 dark:text-voke-300 bg-voke-500/10'
               }`}>
-                {isSequentialProTrack ? "College Conversational Voice Studio (Open Link • No DSA Coding)" : "College Conversational + Coding Studio"}
+                {isBusinessTrack ? "Conversational Voice • AI writes the questions" : isSequentialProTrack ? "College Conversational Voice Studio (Open Link • No DSA Coding)" : "College Conversational + Coding Studio"}
               </Badge>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={() => handleTrackChange("technical")}
@@ -964,6 +995,24 @@ export const ScheduleInterviewModal = ({
                 </div>
                 <div className="text-[11px] text-muted-foreground mt-1">
                   SDE-1, CSE, Coding & Theoretical questions with adaptive AI voice & proctoring.
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleTrackChange("business")}
+                className={`p-3 rounded-xl border text-left transition-all ${
+                  isBusinessTrack
+                    ? "border-voke-500 bg-voke-500/10 dark:bg-voke-500/20 text-foreground"
+                    : "border-border bg-card/50 hover:bg-card text-muted-foreground"
+                }`}
+              >
+                <div className="font-semibold text-xs text-foreground flex items-center gap-1.5">
+                  <Lightbulb className="w-3.5 h-3.5 text-voke-600 dark:text-voke-400" />
+                  Business Thinking (BBA)
+                </div>
+                <div className="text-[11px] text-muted-foreground mt-1">
+                  Guesstimates, business cases and behavioural questions. No correct answers; the AI scores how students think.
                 </div>
               </button>
 
@@ -1035,7 +1084,32 @@ export const ScheduleInterviewModal = ({
             </div>
           </div>
 
+          {isBusinessTrack && (
+            <div className="p-4 rounded-xl bg-card border border-border space-y-3 shadow-sm">
+              <div>
+                <h4 className="text-sm font-bold text-foreground">Questions are created by the AI</h4>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Each student gets different open-ended questions, with follow-ups based on what they say. Students get a small hint when stuck, and feedback at the end.
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="businessFocus" className="text-xs font-semibold text-foreground">
+                  Anything the AI should focus on? (optional)
+                </Label>
+                <Textarea
+                  id="businessFocus"
+                  value={instructions}
+                  onChange={e => setInstructions(e.target.value)}
+                  maxLength={800}
+                  placeholder="e.g. Second-year students who have just finished marketing. Use retail and food examples."
+                  className="bg-background border-border text-foreground text-xs min-h-[70px]"
+                />
+              </div>
+            </div>
+          )}
+
           {/* Section 2: Question Selection & Excel Upload Box */}
+          {!isBusinessTrack && (
           <div className="p-4 rounded-xl bg-card border border-border space-y-3.5 shadow-sm">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-border/70 pb-3">
               <div className="flex items-center gap-2">
@@ -1456,9 +1530,10 @@ export const ScheduleInterviewModal = ({
               </div>
             )}
           </div>
+          )}
 
           {/* Section 2.5: Question Delivery Mode (Sequential for Open Link / Ambassador, Randomized Quota for Technical) */}
-          {isSequentialProTrack ? (
+          {isBusinessTrack ? null : isSequentialProTrack ? (
             <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-500/10 via-voke-500/5 to-transparent border border-emerald-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
               <div className="flex items-start sm:items-center gap-2.5">
                 <div className="w-8 h-8 rounded-lg bg-emerald-500/15 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
@@ -1885,7 +1960,19 @@ export const ScheduleInterviewModal = ({
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs text-foreground/80 font-medium">Duration</Label>
+                <Label className="text-xs text-foreground/80 font-medium">{isBusinessTrack ? "Length (minutes)" : "Duration"}</Label>
+                {isBusinessTrack ? (
+                  <Input
+                    type="number"
+                    min={10}
+                    max={90}
+                    value={durationMinutes || ""}
+                    onChange={e => setDurationMinutes(Number(e.target.value))}
+                    aria-label="Interview length in minutes"
+                    className="bg-card border-border text-foreground h-9 text-xs"
+                    required
+                  />
+                ) : (
                 <Select value={String(durationMinutes)} onValueChange={v => setDurationMinutes(Number(v))}>
                   <SelectTrigger className="bg-card border-border text-foreground h-9 text-xs">
                     <SelectValue />
@@ -1899,6 +1986,7 @@ export const ScheduleInterviewModal = ({
                     <SelectItem value="90">90 minutes</SelectItem>
                   </SelectContent>
                 </Select>
+                )}
               </div>
             </div>
           </div>
@@ -1917,7 +2005,7 @@ export const ScheduleInterviewModal = ({
               disabled={
                 isSubmitting ||
                 (!isSequentialProTrack && targetEmailsCount === 0) ||
-                (selectedQuestionsCount === 0 &&
+                (!isBusinessTrack && selectedQuestionsCount === 0 &&
                   !(isBulkMode && bulkQuestionsInput.trim().length > 5) &&
                   !(isAddingCustomQuestion && newQuestionText.trim().length > 0))
               }
@@ -1934,6 +2022,11 @@ export const ScheduleInterviewModal = ({
                 <>
                   <CheckCircle2 className="w-4 h-4 mr-2" />
                   {existingDrive ? "Update" : "Create"} Role Hiring Drive (Link-Based — Open to All)
+                </>
+              ) : isBusinessTrack && targetEmailsCount > 0 ? (
+                <>
+                  <CheckCircle2 className="w-4 h-4 mr-2" />
+                  {existingDrive ? "Update Interview" : `Schedule for ${targetEmailsCount} Student${targetEmailsCount !== 1 ? "s" : ""}`}
                 </>
               ) : targetEmailsCount === 0 ? (
                 "Select at least 1 student"

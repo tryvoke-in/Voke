@@ -21,6 +21,7 @@ import { CollegePortalShell, CollegePortalSection } from "@/components/college/C
 import { ScheduleInterviewModal } from "@/components/college/ScheduleInterviewModal";
 import { InterviewConversationTranscript } from "@/components/college/InterviewConversationTranscript";
 import { RecordedVideoPlayer } from "@/components/college/RecordedVideoPlayer";
+import { ThinkingProfile } from "@/components/college/ThinkingProfile";
 import { NonVerbalScorecard } from "@/components/vision/NonVerbalScorecard";
 import { toast } from "sonner";
 const formatCleanDate = (dateStr?: string) => {
@@ -829,7 +830,7 @@ const CollegeAdminDashboard = () => {
                     <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
                       <span>{drive.durationMinutes} mins</span>
                       <span>Benchmark: {drive.passingScore}%</span>
-                      <span>{drive.customQuestions?.length || 0} Questions Selected</span>
+                      <span>{drive.interviewType === "business_thinking" ? "Business Thinking • AI-made questions" : `${drive.customQuestions?.length || 0} Questions Selected`}</span>
                       <span>Window: {drive.scheduledDate} → {drive.deadlineDate}</span>
                     </p>
                     {drive.targetCompanies && drive.targetCompanies.length > 0 && (
@@ -1349,10 +1350,12 @@ const CollegeAdminDashboard = () => {
               {/* Feedback note */}
               <div className="p-3.5 rounded-xl bg-muted/40 dark:bg-muted/20 border border-border text-xs space-y-1">
                 <span className="font-semibold text-foreground block">Assessment Summary</span>
-                <p className="text-muted-foreground leading-relaxed">
+                <p className="text-muted-foreground leading-relaxed whitespace-pre-line">
                   {selectedCandidateForReport.candidate.feedback}
                 </p>
               </div>
+
+              <ThinkingProfile scores={selectedCandidateForReport.candidate.detailedScores?.thinking} />
 
               {/* Proctoring & Anti-Cheat Integrity Report */}
               {typeof selectedCandidateForReport.candidate.antiCheatViolations === "number" && (

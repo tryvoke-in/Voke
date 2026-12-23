@@ -321,7 +321,10 @@ export class StandardVoiceBrain implements IVoiceBrain {
         ).trim().split(/\s+/).filter(Boolean).length;
 
         const maxSafetyTurns = Math.max(targetQuestionCount * 2 + 6, 14);
-        const safetyValveHit = userTurnCount >= maxSafetyTurns || elapsedMinutes >= 30;
+        // College drives state their own length; everything else keeps the 30-minute limit.
+        const durationMatch = sysPrompt.match(/\[DURATION_MINUTES:(\d+)\]/);
+        const maxMinutes = durationMatch ? Math.max(5, parseInt(durationMatch[1], 10)) - 1 : 30;
+        const safetyValveHit = userTurnCount >= maxSafetyTurns || elapsedMinutes >= maxMinutes;
 
         let timeDirective = "";
         if (isOpenSequential) {

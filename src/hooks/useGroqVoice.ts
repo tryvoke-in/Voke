@@ -268,7 +268,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         }
 
         // ================= LOOP GUARD: never speak a question already asked =================
-        if (aiText && !aiText.includes('[INTERVIEW_COMPLETE]') && hasAskedQuestion(aiText)) {
+        if (aiText && !props?.brain?.managesRepeats && !aiText.includes('[INTERVIEW_COMPLETE]') && hasAskedQuestion(aiText)) {
             console.warn('[useGroqVoice] Duplicate question blocked:', aiText);
             const pool = fixedQuestionsRef.current;
             const unusedFromPool = pool?.find((q, i) => i > fixedQuestionIndexRef.current && !hasAskedQuestion(q));

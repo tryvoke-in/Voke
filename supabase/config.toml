@@ -42,3 +42,8 @@ entrypoint = "./functions/insert-locations/index.ts"
 [functions.college-portal]
 enabled = true
 verify_jwt = false
+
+# Interviews BBA students and scores their thinking. Checks the student's session in code.
+[functions.business-interview]
+enabled = true
+verify_jwt = false

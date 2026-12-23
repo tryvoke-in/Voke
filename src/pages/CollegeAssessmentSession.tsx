@@ -27,6 +27,9 @@ import { useInterviewVision } from "@/hooks/useInterviewVision";
 import { useAntiCheat } from "@/hooks/useAntiCheat";
 import { useTokenCounter } from "@/contexts/TokenContext";
 import { StandardVoiceBrain } from "@/services/voice/StandardVoiceBrain";
+import { BusinessThinkingBrain } from "@/services/voice/BusinessThinkingBrain";
+import type { IVoiceBrain } from "@/services/voice/VoiceBrainInterface";
+import { ThinkingProfile } from "@/components/college/ThinkingProfile";
 import { loadUserProfileContext } from "@/utils/profileContext";
 import { clearPendingAuthRedirect, savePendingAuthRedirect } from "@/utils/authRedirect";
 import { isDriveExpired } from "@/utils/interviewLedger";
@@ -38,7 +41,8 @@ import {
   CollegeCustomQuestion,
   CandidateQuestionAnswer,
   ScheduledDriveCandidate,
-  InterviewTranscriptEntry
+  InterviewTranscriptEntry,
+  ThinkingScore
 } from "@/services/collegeService";
 import { LiveStatus } from "@/types/voice";
 import { FinalVisionReport } from "@/types/vision";
@@ -56,6 +60,7 @@ function stripControlTags(text: string): string {
   return (text || "")
     .replace(/\[START_CODING\]/gi, "")
     .replace(/\[END_CODING\]/gi, "")
+    .replace(/\[TOPIC:[^\]]*\]/gi, "")
     .replace(/\[CODING_ROUND\]/gi, "")
     .replace(/\[INTERVIEW_COMPLETE\]/gi, "")
     .replace(/\[VERDICT:[^\]]*\]/gi, "")
@@ -129,6 +134,12 @@ export default function CollegeAssessmentSession() {
 
   // Voice Studio & Brain (Exact Pro conversational flow)
   const standardBrainRef = useRef(new StandardVoiceBrain());
+  const businessBrainRef = useRef<BusinessThinkingBrain | null>(null);
+  // The drive loads after the voice hook starts, so pick the interviewer on every turn.
+  const brainRef = useRef<IVoiceBrain>({
+    get managesRepeats() { return Boolean(businessBrainRef.current); },
+    generateNextQuestion: (...args) => (businessBrainRef.current || standardBrainRef.current).generateNextQuestion(...args),
+  });
   const { startTracking, stopTracking, resetCounter } = useTokenCounter();
   const {
     status,
@@ -146,7 +157,7 @@ export default function CollegeAssessmentSession() {
     setManualSubmitMode,
     speechRate,
     setSpeechRate
-  } = useGroqVoice({ brain: standardBrainRef.current });
+  } = useGroqVoice({ brain: brainRef.current });
 
   const isConnected = status === LiveStatus.CONNECTED;
 
@@ -170,19 +181,21 @@ export default function CollegeAssessmentSession() {
 
   // Track Detection (All College Tracks inside College Module)
   const isAmbassadorRole =
+    drive?.interviewType !== "business_thinking" && (
     (drive?.interviewType as string) === "campus_ambassador" ||
     (drive?.targetRole || "").toLowerCase().includes("ambassador") ||
     (drive?.title || "").toLowerCase().includes("ambassador") ||
     typeParam.toLowerCase().includes("ambassador") ||
-    roleParam.toLowerCase().includes("ambassador");
+    roleParam.toLowerCase().includes("ambassador"));
 
   const isRoleHiringDrive =
-    !isAmbassadorRole && (
+    drive?.interviewType !== "business_thinking" && !isAmbassadorRole && (
       (drive?.interviewType as string) === "role_hiring" ||
       typeParam.toLowerCase() === "role_hiring"
     );
 
   const isOpenSequentialTrack = isAmbassadorRole || isRoleHiringDrive;
+  const isBusinessTrack = drive?.interviewType === "business_thinking";
 
   // Camera & Compressed MediaRecorder
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -209,7 +222,12 @@ export default function CollegeAssessmentSession() {
   const [evaluatedAnswers, setEvaluatedAnswers] = useState<CandidateQuestionAnswer[]>([]);
   const [savedVisionReport, setSavedVisionReport] = useState<FinalVisionReport | null>(null);
   const [aiEvalError, setAiEvalError] = useState<string | null>(null);
+  const [thinkingScores, setThinkingScores] = useState<ThinkingScore[]>([]);
+  /** Set while scoring has failed and is waiting for the student to try again. */
+  const [retryScoring, setRetryScoring] = useState<(() => void) | null>(null);
   const [timeLeftSeconds, setTimeLeftSeconds] = useState(45 * 60);
+  const timeLeftRef = useRef(timeLeftSeconds);
+  timeLeftRef.current = timeLeftSeconds;
   const [showMandatoryFeedback, setShowMandatoryFeedback] = useState(false);
   const [hasCompletedFeedback, setHasCompletedFeedback] = useState(false);
 
@@ -592,7 +610,7 @@ export default function CollegeAssessmentSession() {
     if (lastMsg.role !== "assistant") return;
 
     const isCodingTrigger =
-      !isOpenSequentialTrack && (
+      !isOpenSequentialTrack && !isBusinessTrack && (
         lastMsg.text.includes("[START_CODING]") ||
         lastMsg.text.includes("[Coding Challenge") ||
         lastMsg.text.includes("[Coding Question")
@@ -631,7 +649,7 @@ export default function CollegeAssessmentSession() {
         );
       }
     }
-  }, [logs, interviewMode, isOpenSequentialTrack]);
+  }, [logs, interviewMode, isOpenSequentialTrack, isBusinessTrack]);
 
   // Enter key shortcut to submit spoken speech (identical to Pro Studio)
   useEffect(() => {
@@ -711,6 +729,22 @@ export default function CollegeAssessmentSession() {
       await startCamera();
     }
 
+    sessionStartTimeRef.current = Date.now();
+
+    if (isBusinessTrack) {
+      const totalSeconds = (drive.durationMinutes || 20) * 60;
+      setTimeLeftSeconds(totalSeconds);
+      businessBrainRef.current = new BusinessThinkingBrain(drive.id, studentName, () => totalSeconds - timeLeftRef.current);
+      setManualSubmitMode(true);
+      toast.info("Take your time to think. Press Enter or Send Speech when you finish each answer.", { duration: 9000 });
+      await connect({
+        // The unique start keeps an earlier, unfinished attempt from being mixed into this one.
+        systemPrompt: `${crypto.randomUUID()} business thinking interview`,
+        initialGreeting: `Hi ${studentName}, welcome to your interview with ${drive.collegeName}. We have about ${drive.durationMinutes || 20} minutes. There are no right or wrong answers today. I want to hear how you think, so think out loud and take your time. To start, could you tell me a little about yourself?`,
+      });
+      return;
+    }
+
     const planned = buildPlannedQuestions();
     const roleLabel = drive.targetRole || roleParam || "Placement Role";
 
@@ -719,6 +753,7 @@ export default function CollegeAssessmentSession() {
       const greeting = `Hi ${studentName}, thanks for joining the Campus Ambassador interview for ${drive.collegeName}! I'm excited to chat with you today. To kick things off — ${orderedQuestions[0]}`;
       const prompt = `You are a warm, sharp Campus Growth & Student Ambassador Lead conducting a realistic 1-on-1 voice interview (NOT a robotic Q&A survey) for ${studentName} at ${drive.collegeName}.
 [TARGET_QUESTIONS:${orderedQuestions.length}]
+[DURATION_MINUTES:${drive.durationMinutes || 30}]
 
 ORDERED QUESTION PLAN (Follow STRICTLY in exact sequence #1 -> #2 -> #3..., Question #1 was just asked in the greeting):
 ${orderedQuestions.map((q, i) => `${i + 1}. ${q}`).join("\n")}
@@ -742,6 +777,7 @@ HOW TO INTERVIEW LIKE A REAL HUMAN (EXACT PRO CONVERSATIONAL STYLE):
 [INTERVIEW_TRACK:ROLE_HIRING]
 [TARGET_ROLE:${roleLabel}]
 [TARGET_QUESTIONS:${orderedQuestions.length}]
+[DURATION_MINUTES:${drive.durationMinutes || 30}]
 ${drive.instructions ? `ROLE BRIEF & FOCUS: ${drive.instructions}\n` : ""}
 ORDERED QUESTION PLAN (Follow STRICTLY in exact sequence #1 -> #2 -> #3..., Question #1 was just asked in the greeting):
 ${orderedQuestions.map((q, i) => `${i + 1}. ${q}`).join("\n")}
@@ -766,6 +802,7 @@ HOW TO INTERVIEW LIKE A REAL HUMAN (EXACT PRO CONVERSATIONAL STYLE):
 [INTERVIEW_TRACK:COLLEGE_TECHNICAL]
 [TARGET_ROLE:${roleLabel}]
 [TARGET_QUESTIONS:${techPlanLines.length}]
+[DURATION_MINUTES:${drive.durationMinutes || 30}]
 ${drive.instructions ? `DRIVE INSTRUCTIONS: ${drive.instructions}\n` : ""}
 ${resumeContextText ? `CANDIDATE PROFILE/RESUME CONTEXT:\n${resumeContextText}\n` : ""}
 ORDERED QUESTION PLAN (Follow in sequence #1 -> #2 -> #3..., Question #1 was just asked in the greeting):
@@ -831,6 +868,34 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
     }
   };
 
+  /** Keeps trying until the interview is scored; a score is never guessed. */
+  const scoreBusinessInterview = async () => {
+    const messages = logs.map((l) => ({ role: l.role, content: l.text || "" }));
+    for (let attempt = 1; ; attempt++) {
+      const { data, error } = await supabase.functions
+        .invoke("business-interview", { body: { action: "evaluate", driveId: drive?.id, messages } })
+        .catch((err) => ({ data: null, error: err }));
+      if (!error && typeof data?.overallScore === "number") {
+        return data as {
+          overallScore: number;
+          dimensions: ThinkingScore[];
+          communication: number | null;
+          summary: string;
+          strengths: string[];
+          improvements: string[];
+          answers: CandidateQuestionAnswer[];
+        };
+      }
+      console.warn(`[CollegeAssessment] Scoring attempt ${attempt} failed:`, error);
+      if (attempt % 2 === 1) {
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+      } else {
+        await new Promise<void>((resolve) => setRetryScoring(() => resolve));
+        setRetryScoring(null);
+      }
+    }
+  };
+
   const handleEndAssessment = async (forceTerminate = false) => {
     if (isEndingRef.current || isEvaluatingFinal) return;
     if (!forceTerminate && logs.length === 0) {
@@ -880,7 +945,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
     const visionReport = getFinalVisionReport();
     if (visionReport) setSavedVisionReport(visionReport);
 
-    const planned = buildPlannedQuestions();
+    const planned = isBusinessTrack ? [] : buildPlannedQuestions();
     const structuredAnswers = buildConversationAnswers(logs, planned);
     const userResponses = logs
       .filter((l) => l.role === "user")
@@ -912,9 +977,27 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
       aiFeedback: "Evaluated from full conversational interview response.",
     }));
 
-    setEvaluationStage("Running load-balanced AI verbal & competency evaluation...");
+    let thinking: ThinkingScore[] | undefined;
+    setEvaluationStage(isBusinessTrack ? "Reading through how you worked out each answer..." : "Running load-balanced AI verbal & competency evaluation...");
 
-    try {
+    if (isBusinessTrack && userResponses.length > 0) {
+      const review = await scoreBusinessInterview();
+      const find = (label: string) => review.dimensions.find((d) => d.label === label)?.score ?? review.overallScore;
+      thinking = review.dimensions.map(({ label, score, note, quote }) => ({ label, score, note, quote }));
+      calculatedScore = review.overallScore;
+      evalMetrics = {
+        technical_accuracy: find("Reasoning"),
+        communication: review.communication ?? review.overallScore,
+        problem_solving: Math.round((find("Structure") + find("Reasoning")) / 2),
+      };
+      evalFeedback = [
+        review.summary,
+        review.strengths.length ? `What went well: ${review.strengths.join(" ")}` : "",
+        review.improvements.length ? `Work on next: ${review.improvements.join(" ")}` : "",
+      ].filter(Boolean).join("\n\n");
+      finalAnswers = review.answers;
+      setThinkingScores(thinking);
+    } else try {
       const formattedMessages = logs
         .map((l) => ({
           role: l.role,
@@ -1014,7 +1097,8 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
 
     const { score: finalCalculatedScore, passed } = finalizeAssessmentScore({
       rawScore: calculatedScore,
-      isSevereFailure,
+      // Admitting uncertainty is fine in a thinking interview; only silence counts as no attempt.
+      isSevereFailure: isBusinessTrack ? userResponses.length === 0 : isSevereFailure,
       antiCheatViolations,
       benchmark,
     });
@@ -1031,7 +1115,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
     const serializedTranscript: InterviewTranscriptEntry[] = logs.map((log, idx) => ({
       id: log.id || `college-turn-${idx}`,
       role: (log.role === "user" ? "user" : "assistant") as "user" | "assistant",
-      text: String(log.text || ""),
+      text: String(log.text || "").replace(/\[TOPIC:[^\]]*\]\s*/gi, ""),
       timestamp: log.timestamp instanceof Date
         ? log.timestamp.toISOString()
         : (log.timestamp ? String(log.timestamp) : new Date().toISOString()),
@@ -1057,6 +1141,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
           confidence: visionReport?.overallNonVerbalScore,
           communication: evalMetrics.communication,
           problemSolving: evalMetrics.problem_solving,
+          ...(thinking ? { thinking } : {}),
         },
         visionReport: visionReport || undefined,
         antiCheatViolations,
@@ -1280,8 +1365,15 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
             <div className="space-y-2">
               <h2 className="text-xl font-bold text-foreground">Analyzing & Saving Your Interview</h2>
               <p className="text-sm text-muted-foreground max-w-md mx-auto">
-                {evaluationStage || "Evaluating conversation transcript, non-verbal eye contact & uploading video..."}
+                {retryScoring
+                  ? "Your interview could not be scored just now. Your answers are safe on this page, so please keep it open and try again."
+                  : evaluationStage || "Evaluating conversation transcript, non-verbal eye contact & uploading video..."}
               </p>
+              {retryScoring && (
+                <Button onClick={retryScoring} className="mt-3 rounded-xl">
+                  <RefreshCw className="w-4 h-4 mr-2" /> Try again
+                </Button>
+              )}
             </div>
           </div>
         ) : isCompleted ? (
@@ -1348,6 +1440,8 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
               </div>
             )}
 
+            <ThinkingProfile scores={thinkingScores} />
+
             {savedVisionReport && <NonVerbalScorecard report={savedVisionReport} />}
 
             {!isOpenSequentialTrack && (
@@ -1355,9 +1449,9 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                 <CardHeader className="p-5 pb-3 border-b border-border">
                   <CardTitle className="text-sm font-bold flex items-center gap-2">
                     <FileText className="w-4 h-4 text-primary" />
-                    Conversation & Competency Review ({evaluatedAnswers.length} Exchanges)
+                    {isBusinessTrack ? `Your answers (${evaluatedAnswers.length} topics)` : `Conversation & Competency Review (${evaluatedAnswers.length} Exchanges)`}
                   </CardTitle>
-                  <CardDescription className="text-xs text-muted-foreground">
+                  <CardDescription className="text-xs text-muted-foreground whitespace-pre-line">
                     {finalFeedbackText}
                   </CardDescription>
                 </CardHeader>
@@ -1365,7 +1459,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                   {evaluatedAnswers.map((item, idx) => (
                     <div key={idx} className="p-4 rounded-xl bg-muted/30 border border-border/70 space-y-2 text-xs">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-primary">Turn {idx + 1}: {item.question}</span>
+                        <span className="font-bold text-primary">{isBusinessTrack ? "Topic" : "Turn"} {idx + 1}: {item.question}</span>
                         <Badge variant="outline" className="text-[10px] font-mono">
                           {item.score}%
                         </Badge>
@@ -1411,6 +1505,10 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                   <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 text-xs px-2.5 py-1">
                     {drive?.targetRole || roleParam} • Role Hiring Conversational Track
                   </Badge>
+                ) : isBusinessTrack ? (
+                  <Badge className="bg-primary/15 text-primary border-primary/30 text-xs px-2.5 py-1">
+                    Business Thinking • No right or wrong answers
+                  </Badge>
                 ) : (
                   <Badge className="bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30 text-xs px-2.5 py-1">
                     Technical Placement Track • Conversational + Live Code + Eye Tracking
@@ -1433,7 +1531,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                       ? "Campus Ambassador Lead"
                       : isRoleHiringDrive
                         ? `${drive?.targetRole || roleParam} Hiring Lead`
-                        : "AI Placement Interviewer"}
+                        : isBusinessTrack ? "AI Business Interviewer" : "AI Placement Interviewer"}
                   </span>
                 </div>
 
@@ -1568,7 +1666,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                 <>
                   {isAllQuestionsDone && (
                     <div className="px-4 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/40 backdrop-blur-xl text-emerald-700 dark:text-emerald-300 text-xs font-bold shadow-lg">
-                      All interview questions covered! Click the red End Interview button below to submit.
+                      {isBusinessTrack ? "Interview time is over." : "All interview questions covered!"} Click the red End Interview button below to submit.
                     </div>
                   )}
 
@@ -1648,7 +1746,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                       <span className="hidden sm:inline">{isCameraOn ? "Camera On" : "Camera Off"}</span>
                     </Button>
 
-                    {!isOpenSequentialTrack && (
+                    {!isOpenSequentialTrack && !isBusinessTrack && (
                       <Button
                         onClick={() => {
                           setInterviewMode("coding");

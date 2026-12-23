@@ -143,6 +143,14 @@ export interface CandidateQuestionAnswer {
   keyPointsMissed?: string[];
 }
 
+export interface ThinkingScore {
+  label: string;
+  /** Null when the interview gave no chance to show it. */
+  score: number | null;
+  note?: string;
+  quote?: string;
+}
+
 export interface ScheduledDriveCandidate {
   studentEmail: string;
   studentName: string;
@@ -159,6 +167,8 @@ export interface ScheduledDriveCandidate {
     communication?: number;
     problemSolving?: number;
     confidence?: number;
+    /** Business Thinking interviews only. */
+    thinking?: ThinkingScore[];
   };
   answers?: CandidateQuestionAnswer[];
   transcript?: InterviewTranscriptEntry[];
@@ -216,7 +226,7 @@ export interface CollegeScheduledDrive {
   collegeName: string;
   title: string;
   targetRole: string;
-  interviewType: "technical_ai" | "video_interview" | "dsa_coding" | "system_design" | "behavioral_hr" | "campus_ambassador" | "role_hiring";
+  interviewType: "technical_ai" | "video_interview" | "dsa_coding" | "system_design" | "behavioral_hr" | "campus_ambassador" | "role_hiring" | "business_thinking";
   targetAudience: "all" | "branch" | "selected_emails";
   targetBatch?: string;
   targetBranch?: string;
