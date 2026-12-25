@@ -71,7 +71,7 @@ export const CollegePortalShell = ({
         onClick={() => navigate("/")}
         className="flex h-16 shrink-0 items-center gap-2.5 border-b border-border px-5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       >
-        <img src="/images/voke_logo.png" alt="" className="h-8 w-8 object-contain" />
+        <img src="/images/voke_logo.png" alt="" className="h-11 w-11 shrink-0 object-contain" />
         <span className="min-w-0 leading-tight">
           <span className="block text-base font-bold tracking-tight">Voke</span>
           <span className="block truncate text-[11px] font-medium text-muted-foreground">

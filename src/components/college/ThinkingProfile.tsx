@@ -1,29 +1,45 @@
+import { Brain } from "lucide-react";
 import type { ThinkingScore } from "@/services/collegeService";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
+import { scoreColor } from "@/components/college/scoreStyle";
 
 /** How the student thought, area by area. Shown for Business Thinking interviews. */
 export function ThinkingProfile({ scores }: { scores?: ThinkingScore[] }) {
   if (!scores?.length) return null;
   return (
-    <section className="rounded-xl border border-border bg-card p-4 text-left">
-      <h3 className="text-sm font-semibold text-foreground">Thinking profile</h3>
-      <p className="mt-0.5 text-xs text-muted-foreground">
-        Scored on reasoning only. There are no correct answers, and English or accent does not affect the score.
-      </p>
-      <dl className="mt-3 space-y-3">
+    <Card className="bg-card dark:bg-card/30 backdrop-blur-xl border-border dark:border-border/50 shadow-sm">
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base flex items-center gap-2">
+          <Brain className="w-5 h-5 text-sky-700 dark:text-sky-500" />
+          Thinking Profile
+        </CardTitle>
+        <p className="text-xs text-muted-foreground leading-relaxed">
+          Scored on reasoning only. There are no correct answers, and English or accent does not affect the score.
+        </p>
+      </CardHeader>
+      <CardContent className="space-y-5">
         {scores.map((item) => (
-          <div key={item.label}>
-            <div className="flex items-baseline justify-between gap-3 text-sm">
-              <dt className="font-medium text-foreground">{item.label}</dt>
-              <dd className="font-semibold tabular-nums text-foreground">{item.score === null ? "Not seen" : `${item.score}%`}</dd>
+          <div key={item.label} className="space-y-2">
+            <div className="flex items-end justify-between gap-3">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{item.label}</span>
+              {item.score === null ? (
+                <span className="text-xs text-muted-foreground">Not seen</span>
+              ) : (
+                <span className="text-sm">
+                  <span className={`text-2xl font-bold ${scoreColor(item.score)}`}>{item.score}</span>
+                  <span className="text-xs text-muted-foreground">/100</span>
+                </span>
+              )}
             </div>
-            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">
-              <div className="h-full rounded-full bg-primary" style={{ width: `${item.score ?? 0}%` }} />
-            </div>
-            {item.note && <p className="mt-1 text-xs text-muted-foreground">{item.note}</p>}
-            {item.quote && <p className="mt-0.5 text-xs italic text-muted-foreground">From the interview: “{item.quote}”</p>}
+            <Progress value={item.score ?? 0} className="h-2 bg-muted" />
+            {item.note && <p className="text-sm text-muted-foreground leading-relaxed">{item.note}</p>}
+            {item.quote && (
+              <p className="border-l-2 border-border pl-3 text-xs italic text-muted-foreground">“{item.quote}”</p>
+            )}
           </div>
         ))}
-      </dl>
-    </section>
+      </CardContent>
+    </Card>
   );
 }
