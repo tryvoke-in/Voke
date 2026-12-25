@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { motion } from "framer-motion";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
-  Plus, Download, Search, Award, Sparkles, CheckCircle2, Clock, AlertCircle, Video, ShieldCheck, ArrowUpRight, RefreshCw, UserPlus, Copy, FileText, Trash2, Edit3, Users, Target, Mic, TrendingUp, Layers, CalendarClock
+  Plus, Download, Search, Award, Sparkles, CheckCircle2, Clock, AlertCircle, Video, ShieldCheck, ArrowUpRight, RefreshCw, UserPlus, Copy, FileText, Trash2, Edit3, Users, Target, Mic, TrendingUp, CalendarClock
 } from "lucide-react";
 import {
   College, CollegeStudent, CollegeScheduledDrive, CollegeAnalytics,
@@ -485,7 +486,6 @@ const CollegeAdminDashboard = () => {
     "Ready Rate": { icon: Target, card: "bg-sky-500/10 border-sky-500/25", chip: "bg-sky-500/20 text-sky-700 dark:text-sky-400", value: "text-sky-800 dark:text-sky-300" },
     "Mocks Conducted": { icon: Mic, card: "bg-blue-500/10 border-blue-500/25", chip: "bg-blue-500/20 text-blue-700 dark:text-blue-400", value: "text-blue-800 dark:text-blue-300" },
     "Avg AI Score": { icon: TrendingUp, card: "bg-amber-500/10 border-amber-500/25", chip: "bg-amber-500/20 text-amber-700 dark:text-amber-400", value: "text-amber-800 dark:text-amber-300" },
-    "Mock Drives": { icon: Layers, card: "bg-indigo-500/10 border-indigo-500/25", chip: "bg-indigo-500/20 text-indigo-700 dark:text-indigo-400", value: "text-indigo-800 dark:text-indigo-300" },
     "Active Drives": { icon: CalendarClock, card: "bg-emerald-500/10 border-emerald-500/25", chip: "bg-emerald-500/20 text-emerald-700 dark:text-emerald-400", value: "text-emerald-800 dark:text-emerald-300" },
   };
 
@@ -494,7 +494,6 @@ const CollegeAdminDashboard = () => {
     { label: "Ready Rate", value: `${analytics?.placementReadyPercentage || 0}%`, note: "Placement-ready students" },
     { label: "Mocks Conducted", value: analytics?.totalInterviewsTaken || 0, note: "AI technical & coding sessions" },
     { label: "Avg AI Score", value: `${analytics?.averageScore || 0}%`, note: "DSA, System Design & Articulation" },
-    { label: "Mock Drives", value: drives.length, note: "All drives created" },
     { label: "Active Drives", value: drives.filter(d => d.status === "active").length, note: "Scheduled placement rounds" }
   ];
 
@@ -529,7 +528,7 @@ const CollegeAdminDashboard = () => {
       {/* College overview */}
       <section
         aria-label="Key numbers"
-        className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6"
+        className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5"
       >
         {stats.map(stat => {
           const tone = STAT_TONES[stat.label];
@@ -573,13 +572,20 @@ const CollegeAdminDashboard = () => {
                     type="button"
                     aria-pressed={statusFilter === filter.id}
                     onClick={() => setStatusFilter(filter.id)}
-                    className={`h-9 whitespace-nowrap rounded-full px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    className={`relative h-9 whitespace-nowrap rounded-full px-3 text-sm transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                       statusFilter === filter.id
-                        ? "bg-primary font-semibold text-primary-foreground"
+                        ? "font-semibold text-primary-foreground"
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    {filter.label}
+                    {statusFilter === filter.id && (
+                      <motion.span
+                        layoutId="status-filter-pill"
+                        className="absolute inset-0 rounded-full bg-primary"
+                        transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                      />
+                    )}
+                    <span className="relative z-10">{filter.label}</span>
                   </button>
                 ))}
               </div>
