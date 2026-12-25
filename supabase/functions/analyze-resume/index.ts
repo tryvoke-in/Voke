@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { GROQ_MODEL, GROQ_REASONING } from "../_shared/groq-model.ts";
 
 const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
@@ -102,12 +103,14 @@ Provide honest, constructive, and highly specific feedback. Imagine you are deci
                     "Content-Type": "application/json",
                 },
                 body: JSON.stringify({
-                    model: "llama-3.3-70b-versatile",
+                    model: GROQ_MODEL,
+                    ...GROQ_REASONING,
                     messages: [
                         { role: "system", content: "You are an expert resume reviewer." },
                         { role: "user", content: analysisPrompt }
                     ],
                     temperature: 0.3,
+                    max_completion_tokens: 3000,
                     response_format: { type: "json_object" },
                 }),
             }

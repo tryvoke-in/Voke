@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { callGeminiPipeline } from "../_shared/gemini-pipeline.ts";
 import { requireUser, rateLimit, tooManyRequests, getAuthUser, clientIp } from "../_shared/auth.ts";
+import { GROQ_MODEL, GROQ_REASONING } from "../_shared/groq-model.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -195,9 +196,11 @@ Provide comprehensive feedback in JSON only:
                 "Content-Type": "application/json",
               },
               body: JSON.stringify({
-                model: "mixtral-8x7b-32768",
+                model: GROQ_MODEL,
+                ...GROQ_REASONING,
                 messages: [{ role: "user", content: systemPrompt }],
                 temperature: 0.3,
+                max_completion_tokens: 2000,
               }),
             });
             if (groqRes.ok) {

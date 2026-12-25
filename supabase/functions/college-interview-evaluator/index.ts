@@ -38,6 +38,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { callGroqWithRotation } from "../_shared/groq-key-pool.ts";
 import { callGeminiPipeline } from "../_shared/gemini-pipeline.ts";
+import { GROQ_MODEL } from "../_shared/groq-model.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -46,7 +47,6 @@ const corsHeaders = {
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
-const GROQ_MODEL = "llama-3.3-70b-versatile";
 const MAX_ANSWERS = 35;
 const MAX_TOTAL_CHARS = 120_000;
 const GROQ_TIMEOUT_MS = 50_000; // Edge function timeout is 60s — leave 10s buffer

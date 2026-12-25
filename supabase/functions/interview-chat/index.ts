@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { callGeminiPipeline, getGeminiApiKeys } from "../_shared/gemini-pipeline.ts";
 import { callGroqWithRotation, loadKeyPool } from "../_shared/groq-key-pool.ts";
 import { requireUser, rateLimit, tooManyRequests } from "../_shared/auth.ts";
+import { GROQ_MODEL } from "../_shared/groq-model.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -193,7 +194,7 @@ serve(async (req) => {
     // Fallback: Load-balanced Groq pool if all Gemini keys/models failed
     try {
       const groqRes = await callGroqWithRotation({
-        model: "llama-3.3-70b-versatile",
+        model: GROQ_MODEL,
         messages: [
           { role: "system", content: fullSystemPrompt },
           ...(body.messages || []).filter((m: any) => m.role !== 'system').slice(-24).map((m: any) => ({
@@ -202,14 +203,14 @@ serve(async (req) => {
           }))
         ],
         temperature: 0.7,
-        maxTokens: 350,
+        maxTokens: 1024,
       });
       if (groqRes.ok && groqRes.aiContent?.trim()) {
         const groqText = groqRes.aiContent.trim();
         return new Response(JSON.stringify({
           question: groqText,
           content: groqText,
-          apiLabel: `groq (llama-3.3-70b • key ${(groqRes.keyIndex ?? 0) + 1})`
+          apiLabel: `groq (${GROQ_MODEL} • key ${(groqRes.keyIndex ?? 0) + 1})`
         }), {
           headers: { ...corsHeaders, "Content-Type": "application/json" }
         });
