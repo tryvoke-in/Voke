@@ -549,12 +549,14 @@ const CollegeAdminDashboard = () => {
         })}
       </section>
 
-      <section className="mt-6 flex justify-end">
-        <Button onClick={openAddStudent} className="shrink-0 rounded-lg font-semibold">
-          <UserPlus />
-          Manually Add Students
-        </Button>
-      </section>
+      {activeTab === "students" && (
+        <section className="mt-6 flex justify-end">
+          <Button onClick={openAddStudent} className="shrink-0 rounded-lg font-semibold">
+            <UserPlus />
+            Manually Add Students
+          </Button>
+        </section>
+      )}
 
       {/* Registered students */}
       {activeTab === "students" && (

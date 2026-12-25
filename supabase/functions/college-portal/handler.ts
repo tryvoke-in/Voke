@@ -58,24 +58,6 @@ const PUBLIC_EMAIL_DOMAINS = new Set([
   "zoho.com", "protonmail.com", "proton.me", "yandex.com", "mail.com", "gmx.com", "rediffmail.com",
 ]);
 
-/**
- * Newton School's original built-in account. It never had a password, so it can
- * only be opened by a Voke admin. A registered college claiming the same domain wins.
- */
-const LEGACY_COLLEGE: Json = {
-  id: "college-nst",
-  name: "Newton School of Technology",
-  shortName: "NST",
-  slug: "newton-school-of-technology",
-  domains: ["nst.rishihood.edu.in", "rishihood.edu.in"],
-  adminEmail: "",
-  adminName: "Training & Placement Cell",
-  tier: "Enterprise Campus Partner",
-  contractPeriod: "2025 - 2026 Academic Year",
-  totalStudentSlots: 1000,
-  location: "Delhi NCR, India",
-};
-
 // ─── Small helpers ───────────────────────────────────────────────────────────
 
 const lower = (v: unknown) => String(v ?? "").toLowerCase().trim();
@@ -261,15 +243,14 @@ const publicCollege = (college: Json): Json => ({
 function ownsRow(college: Json, row: { collegeId?: unknown; collegeName?: unknown }, colleges: CollegeRow[]): boolean {
   const id = String(row.collegeId ?? "");
   if (id && id === college.id) return true;
-  if (id === LEGACY_COLLEGE.id || colleges.some((c) => c.college.id === id)) return false;
+  if (colleges.some((c) => c.college.id === id)) return false;
   if (!/^college-\d+$/.test(college.id)) return false;
   return !!row.collegeName && normalName(row.collegeName) === normalName(college.originalName || college.name);
 }
 
 /** The college a student email belongs to by domain. */
 function collegeForDomain(email: string, colleges: CollegeRow[]): Json | null {
-  return colleges.find((c) => emailInDomains(email, c.college.domains))?.college
-    || (emailInDomains(email, LEGACY_COLLEGE.domains) ? LEGACY_COLLEGE : null);
+  return colleges.find((c) => emailInDomains(email, c.college.domains))?.college || null;
 }
 
 async function assertDomainsAvailable(deps: Deps, domains: string[], collegeId: string, colleges: CollegeRow[], already: string[]) {
@@ -284,8 +265,8 @@ async function assertDomainsAvailable(deps: Deps, domains: string[], collegeId: 
   const user = await deps.getUser();
   if (user?.email && deps.isVokeAdmin(lower(user.email))) return;
   for (const domain of added) {
-    let taken = LEGACY_COLLEGE.domains.some((d: string) => overlaps(domain, d));
-    if (!taken) {
+    let taken = false;
+    {
       const { data, error } = await deps.db.from("waitlist").select("id").eq("status", STUDENT)
         .or(`email.like.%@${domain},email.like.%.${domain}`).limit(1);
       check(error, "check domain");
@@ -301,8 +282,7 @@ async function findCollegeByToken(deps: Deps, token: unknown): Promise<{ row: Co
   const collegeId = await readToken(deps, token);
   if (!collegeId) return null;
   const colleges = await loadColleges(deps.db);
-  const row = colleges.find((c) => c.college.id === collegeId)
-    || (collegeId === LEGACY_COLLEGE.id ? { rowId: null, college: LEGACY_COLLEGE } : null);
+  const row = colleges.find((c) => c.college.id === collegeId) || null;
   return row ? { row, colleges } : null;
 }
 
@@ -484,7 +464,7 @@ async function registerStudent(deps: Deps, input: Json) {
   const { byKey } = await loadStudentRows(deps.db, [email]);
   const { row, key } = studentSlot(byKey, email);
   const existing = parse(row?.phone_number) || {};
-  const college = (row && [...colleges.map((c) => c.college), LEGACY_COLLEGE]
+  const college = (row && colleges.map((c) => c.college)
     .find((c) => c.id === existing.collegeId || ownsRow(c, { collegeId: existing.collegeId, collegeName: row.college_name }, colleges)))
     || collegeForDomain(email, colleges);
   if (!college) return { student: null };
@@ -732,7 +712,7 @@ async function register(deps: Deps, input: Json) {
   if (colleges.some((c) => lower(c.college.adminEmail) === adminEmail)) {
     throw new ApiError(409, "This admin email already has a college account. Please sign in instead.");
   }
-  if (colleges.some((c) => normalName(c.college.name) === normalName(name)) || normalName(name) === normalName(LEGACY_COLLEGE.name)) {
+  if (colleges.some((c) => normalName(c.college.name) === normalName(name))) {
     throw new ApiError(409, "A college with this name is already registered. Please sign in, or contact the Voke team.");
   }
   const id = `college-${crypto.randomUUID()}`;
@@ -768,7 +748,7 @@ async function updateProfile(deps: Deps, row: CollegeRow, colleges: CollegeRow[]
   if (updates?.name !== undefined) {
     college.name = text(updates.name, 160);
     if (college.name.length < 2) throw new ApiError(400, "Please enter your organization name.");
-    const taken = [...colleges.filter((c) => c.college.id !== college.id).map((c) => c.college), LEGACY_COLLEGE];
+    const taken = colleges.filter((c) => c.college.id !== college.id).map((c) => c.college);
     if (taken.some((c) => normalName(c.name) === normalName(college.name))) {
       throw new ApiError(409, "Another college is already registered with this name.");
     }
@@ -804,7 +784,7 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
   switch (body?.action) {
     // Public
     case "directory":
-      return { colleges: [...(await loadColleges(db)).map((c) => publicCollege(c.college)), publicCollege(LEGACY_COLLEGE)] };
+      return { colleges: (await loadColleges(db)).map((c) => publicCollege(c.college)) };
     case "login":
       return login(deps, body);
     case "register":
@@ -825,10 +805,10 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
     // Voke admins
     case "admin_colleges":
       await requireVokeAdmin(deps);
-      return { colleges: [...(await loadColleges(db)).map((c) => withoutHash(c.college)), LEGACY_COLLEGE] };
+      return { colleges: (await loadColleges(db)).map((c) => withoutHash(c.college)) };
     case "admin_open": {
       await requireVokeAdmin(deps);
-      const college = [...(await loadColleges(db)).map((c) => c.college), LEGACY_COLLEGE].find((c) => c.id === body.collegeId);
+      const college = (await loadColleges(db)).map((c) => c.college).find((c) => c.id === body.collegeId);
       if (!college) throw new ApiError(404, "College not found.");
       return { college: withoutHash(college), token: await createToken(deps, college.id, true) };
     }
