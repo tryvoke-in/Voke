@@ -88,6 +88,7 @@ const CollegeAdminDashboard = () => {
   // Search & Filter
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [sortBy, setSortBy] = useState("default");
   const [selectedStudentEmails, setSelectedStudentEmails] = useState<string[]>([]);
 
   // Modals
@@ -447,7 +448,7 @@ const CollegeAdminDashboard = () => {
     setScheduleModalOpen(true);
   };
 
-  const filteredStudents = students.filter(s => {
+  const matchingStudents = students.filter(s => {
     const q = searchQuery.toLowerCase().trim();
     const matchesSearch =
       !q ||
@@ -463,6 +464,16 @@ const CollegeAdminDashboard = () => {
       (statusFilter === "needs_practice" && s.readinessStatus === "Needs Practice");
 
     return matchesSearch && matchesStatus;
+  });
+
+  const filteredStudents = [...matchingStudents].sort((a, b) => {
+    switch (sortBy) {
+      case "score_desc": return b.averageScore - a.averageScore;
+      case "score_asc": return a.averageScore - b.averageScore;
+      case "mocks_desc": return b.interviewsCompleted - a.interviewsCompleted;
+      case "name_asc": return a.fullName.localeCompare(b.fullName);
+      default: return 0;
+    }
   });
 
   if (loading || !currentCollege) {
@@ -589,6 +600,18 @@ const CollegeAdminDashboard = () => {
                   </button>
                 ))}
               </div>
+              <Select value={sortBy} onValueChange={setSortBy}>
+                <SelectTrigger aria-label="Sort students" className="h-9 w-full rounded-lg bg-background px-3 text-xs sm:w-40">
+                  <SelectValue placeholder="Sort by" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="default">Default order</SelectItem>
+                  <SelectItem value="score_desc">Highest score first</SelectItem>
+                  <SelectItem value="score_asc">Lowest score first</SelectItem>
+                  <SelectItem value="mocks_desc">Most mocks first</SelectItem>
+                  <SelectItem value="name_asc">Name A to Z</SelectItem>
+                </SelectContent>
+              </Select>
               <div className="relative sm:w-64">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
