@@ -11,10 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/use-toast";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Star, Send, CheckCircle, Sparkles, Loader2, ArrowLeft, ArrowRight, GraduationCap, ShieldAlert } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { Star, Send, Check, CheckCircle, Sparkles, Loader2, ArrowLeft, ArrowRight, GraduationCap, Lock } from "lucide-react";
+import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
 
 export interface FeedbackFormDialogProps {
@@ -31,6 +29,44 @@ export interface FeedbackFormDialogProps {
     driveId?: string;
   };
 }
+
+const STEPS = ["Experience", "Assessment", "Insights"];
+const RATING_WORDS = ["Tap a star to rate", "Needs a lot of work", "Below expectations", "Okay", "Very good and helpful", "Outstanding and realistic!"];
+
+type Choice = { value: string; label: string };
+
+/** One-tap answers in place of a dropdown. The stored value is unchanged. */
+const Choices = ({ question, options, isOn, onPick, multiple = false }: {
+  question: string;
+  options: Choice[];
+  isOn: (value: string) => boolean;
+  onPick: (value: string) => void;
+  multiple?: boolean;
+}) => (
+  <fieldset className="space-y-2.5">
+    <legend className="mb-2.5 text-sm font-semibold text-foreground">{question}</legend>
+    <div className="flex flex-wrap gap-2">
+      {options.map(({ value, label }) => (
+        <button
+          key={value}
+          type="button"
+          role={multiple ? "checkbox" : "radio"}
+          aria-checked={isOn(value)}
+          onClick={() => onPick(value)}
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0F6B38] focus-visible:ring-offset-2 focus-visible:ring-offset-card",
+            isOn(value)
+              ? "border-[#0F6B38] bg-[#0F6B38] text-white shadow-md shadow-[#0F6B38]/25"
+              : "border-border bg-background/60 text-foreground/80 hover:border-[#0F6B38]/50 hover:bg-[#0F6B38]/5"
+          )}
+        >
+          {isOn(value) && <Check className="h-3.5 w-3.5" />}
+          {label}
+        </button>
+      ))}
+    </div>
+  </fieldset>
+);
 
 export const FeedbackFormDialog = ({
   open,
@@ -343,11 +379,23 @@ export const FeedbackFormDialog = ({
     }
   };
 
+  const pick = (set: (value: string) => void, current: string) => ({
+    isOn: (value: string) => value === current,
+    onPick: set,
+  });
+  const shownRating = hoverRating || rating;
+  const writtenQuestions = [
+    { id: "liked", label: "What did you like the most?", placeholder: "e.g. Realistic voice, clear questions, instant feedback", value: liked, set: setLiked },
+    { id: "improvements", label: "What should we improve?", placeholder: "e.g. Hints, an answer timer, more follow-ups", value: improvements, set: setImprovements },
+    { id: "inputIssues", label: "Any mic, video or audio issues?", placeholder: "e.g. None, or mic delay on question 2", value: inputIssues, set: setInputIssues },
+    { id: "bugsFaced", label: "Any glitches or bugs?", placeholder: "e.g. None, or a button that did not respond", value: bugsFaced, set: setBugsFaced },
+  ];
+
   return (
     <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent 
+      <DialogContent
         className={cn(
-          "bg-gradient-to-b from-zinc-900 via-zinc-950 to-black border border-white/10 text-white max-w-xl md:max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl p-6 sm:p-8 shadow-2xl backdrop-blur-xl",
+          "flex max-h-[92vh] w-[calc(100%-1.5rem)] max-w-xl flex-col gap-0 overflow-hidden rounded-3xl border-border bg-card p-0 text-foreground shadow-2xl focus:outline-none focus-visible:outline-none sm:rounded-3xl [&>button]:z-20 [&>button]:text-white",
           compulsory && "[&>button]:hidden"
         )}
         onPointerDownOutside={(e) => {
@@ -361,395 +409,225 @@ export const FeedbackFormDialog = ({
           }
         }}
       >
-        <AnimatePresence mode="wait">
-          {!submitted ? (
-            <motion.div
-              key={`feedback-step-${step}`}
-              initial={{ opacity: 0, x: step === 1 ? 0 : 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.2 }}
-              className="space-y-6"
-            >
-              <DialogHeader>
-                <div className="mx-auto w-12 h-12 rounded-2xl bg-blue-600/10 border border-blue-500/20 flex items-center justify-center mb-2">
-                  {collegeContext ? (
-                    <GraduationCap className="w-6 h-6 text-blue-400 animate-pulse" />
-                  ) : (
-                    <Sparkles className="w-6 h-6 text-sky-400 animate-pulse" />
-                  )}
+        {!submitted ? (
+          <>
+            {/* Header */}
+            <div className="relative shrink-0 overflow-hidden bg-gradient-to-br from-[#0B4F2A] via-[#0F6B38] to-[#15935A] px-6 pb-5 pt-6 text-white sm:px-8">
+              <div className="pointer-events-none absolute -right-10 -top-16 h-44 w-44 rounded-full bg-white/10" />
+              <div className="pointer-events-none absolute -bottom-20 right-24 h-36 w-36 rounded-full bg-white/[0.07]" />
+              <DialogHeader className="relative flex-row items-center gap-4 space-y-0 text-left">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/15 ring-1 ring-white/25">
+                  {collegeContext ? <GraduationCap className="h-6 w-6" /> : <Sparkles className="h-6 w-6" />}
                 </div>
-                <DialogTitle className="text-xl sm:text-2xl font-bold text-center bg-clip-text text-transparent bg-gradient-to-r from-white via-white/90 to-white/70">
-                  {collegeContext?.collegeName
-                    ? `${collegeContext.collegeName} Interview Feedback`
-                    : "Help Us Improve Voke"}
-                </DialogTitle>
-                <DialogDescription className="text-zinc-400 text-xs text-center">
-                  {collegeContext
-                    ? `Step ${step} of 3 • Mandatory placement interview feedback for ${collegeContext.driveTitle || collegeContext.collegeName || "your assessment"}. Submission required.`
-                    : `Step ${step} of 3 • Sharing feedback unlocks 2 bonus mock interviews for free!`}
-                </DialogDescription>
+                <div className="min-w-0 space-y-1">
+                  <DialogTitle className="text-xl font-bold leading-tight sm:text-2xl">
+                    {collegeContext ? "How was your interview?" : "Help us improve Voke"}
+                  </DialogTitle>
+                  <DialogDescription className="text-xs leading-relaxed text-white/80">
+                    {collegeContext
+                      ? [collegeContext.collegeName, collegeContext.driveTitle].filter(Boolean).join(" · ") || "Your assessment"
+                      : "Share your feedback and unlock 2 bonus mock interviews."}
+                  </DialogDescription>
+                </div>
               </DialogHeader>
 
-              {compulsory && (
-                <div className="flex items-center justify-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/25 text-amber-300 text-[11px] font-medium w-fit mx-auto text-center">
-                  <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-                  <span>{compulsoryNotice || "Mandatory Feedback • Submission required to view evaluation results"}</span>
-                </div>
+              {/* Progress */}
+              <ol className="relative mt-5 grid grid-cols-3 gap-2">
+                {STEPS.map((label, i) => (
+                  <li key={label} aria-current={step === i + 1 ? "step" : undefined}>
+                    <div className="h-1.5 overflow-hidden rounded-full bg-white/20">
+                      <div className={cn("h-full rounded-full bg-white transition-all duration-500", step > i ? "w-full" : "w-0")} />
+                    </div>
+                    <span className={cn("mt-1.5 block text-[11px] font-semibold", step === i + 1 ? "text-white" : "text-white/60")}>
+                      {i + 1}. {label}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+
+            {/* Questions */}
+            <motion.div
+              key={step}
+              initial={{ opacity: 0, x: 16 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: 0.2 }}
+              className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-6 sm:px-8"
+            >
+              {step === 1 && (
+                <>
+                  <div className="rounded-2xl border border-amber-500/25 bg-gradient-to-b from-amber-400/10 to-transparent px-4 py-4 text-center">
+                    <p className="text-sm font-semibold">Your overall experience</p>
+                    <div className="my-2 flex items-center justify-center gap-1 sm:gap-2">
+                      {[1, 2, 3, 4, 5].map((star) => (
+                        <button
+                          key={star}
+                          type="button"
+                          aria-label={`${star} star${star > 1 ? "s" : ""}`}
+                          aria-pressed={rating === star}
+                          onClick={() => setRating(star)}
+                          onMouseEnter={() => setHoverRating(star)}
+                          onMouseLeave={() => setHoverRating(0)}
+                          className="rounded-lg p-1 transition-transform hover:scale-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                        >
+                          <Star
+                            className={cn(
+                              "h-10 w-10 transition-colors",
+                              star <= shownRating ? "fill-amber-400 text-amber-400" : "fill-muted text-muted-foreground/30"
+                            )}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-xs font-medium text-muted-foreground">{RATING_WORDS[shownRating]}</p>
+                  </div>
+
+                  <Choices
+                    question="How did the platform perform?"
+                    options={[
+                      { value: "Excellent (Smooth, no lag)", label: "Smooth, no lag" },
+                      { value: "Good (Minor hiccups but usable)", label: "Minor hiccups" },
+                      { value: "Average (Slow loading/latency issues)", label: "Slow at times" },
+                      { value: "Poor (Glitchy/Unusable)", label: "Glitchy" },
+                    ]}
+                    {...pick(setTechnicalPerformance, technicalPerformance)}
+                  />
+                  <Choices
+                    question="How difficult was the interview?"
+                    options={[
+                      { value: "Too Easy", label: "Too easy" },
+                      { value: "Just Right / Realistic", label: "Just right" },
+                      { value: "Too Hard / Stressful", label: "Too hard" },
+                    ]}
+                    {...pick(setDifficultyLevel, difficultyLevel)}
+                  />
+                  <Choices
+                    question="Would you recommend Voke to classmates and colleagues?"
+                    options={[
+                      { value: "Definitely", label: "Definitely" },
+                      { value: "Maybe", label: "Maybe" },
+                      { value: "No", label: "Not yet" },
+                    ]}
+                    {...pick(setRecommended, recommended)}
+                  />
+                </>
               )}
 
-              {/* Step Progress Bar */}
-              <div className="flex items-center justify-center gap-2 py-1">
-                {[
-                  { num: 1, label: "Experience" },
-                  { num: 2, label: "Assessment" },
-                  { num: 3, label: "Insights" }
-                ].map(({ num, label }) => (
-                  <div
-                    key={num}
-                    className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-medium transition-all duration-300 ${
-                      step === num 
-                        ? "bg-blue-600/20 border border-blue-500/40 text-blue-400 shadow-xs" 
-                        : step > num
-                        ? "bg-emerald-500/10 border border-emerald-500/30 text-emerald-400"
-                        : "bg-white/[0.03] border border-white/5 text-zinc-500"
-                    }`}
-                  >
-                    <span className="w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-bold bg-current/20">
-                      {num}
-                    </span>
-                    <span>{label}</span>
-                  </div>
-                ))}
-              </div>
+              {step === 2 && (
+                <>
+                  <Choices
+                    multiple
+                    question="Which interview modes did you practice today?"
+                    options={[
+                      { value: "Video-based Interview", label: "Video interview" },
+                      { value: "Voice-based Interview", label: "Voice interview" },
+                      { value: "Coding Assessment", label: "Coding" },
+                    ]}
+                    isOn={(mode) => modesPracticed.includes(mode)}
+                    onPick={(mode) => handleModeChange(mode, !modesPracticed.includes(mode))}
+                  />
+                  <Choices
+                    question="How helpful was the AI feedback and score?"
+                    options={[
+                      { value: "Extremely helpful (Actionable insights)", label: "Very helpful" },
+                      { value: "Somewhat helpful (Good to know, but needed more depth)", label: "Somewhat helpful" },
+                      { value: "Not helpful (Too vague or inaccurate)", label: "Not helpful" },
+                    ]}
+                    {...pick(setFeedbackHelpfulness, feedbackHelpfulness)}
+                  />
+                  <Choices
+                    question="Which part was most valuable?"
+                    options={[
+                      { value: "Technical Accuracy / Answer Content", label: "Answer content" },
+                      { value: "Communication & Tone Analysis", label: "Communication and tone" },
+                      { value: "Body Language & Eye Contact", label: "Body language" },
+                      { value: "Confidence & Pacing Metrics", label: "Confidence and pacing" },
+                    ]}
+                    {...pick(setValuableFeedbackPart, valuableFeedbackPart)}
+                  />
+                </>
+              )}
 
-              <div className="space-y-4">
-                {/* === STEP 1: Ratings & Performance === */}
-                {step === 1 && (
-                  <div className="space-y-4">
-                    {/* Star Rating */}
-                    <div className="space-y-2 text-center p-4 rounded-2xl bg-white/[0.03] border border-white/5">
-                      <Label className="text-zinc-300 text-xs font-bold uppercase tracking-wider block">
-                        Your Overall Experience *
-                      </Label>
-                      <div className="flex items-center justify-center gap-2 py-1">
-                        {[1, 2, 3, 4, 5].map((star) => (
-                          <button
-                            key={star}
-                            type="button"
-                            onClick={() => setRating(star)}
-                            onMouseEnter={() => setHoverRating(star)}
-                            onMouseLeave={() => setHoverRating(0)}
-                            className="p-1 hover:scale-125 transition-transform focus:outline-none cursor-pointer"
-                          >
-                            <Star
-                              className={`w-9 h-9 sm:w-10 sm:h-10 transition-colors ${
-                                star <= (hoverRating || rating)
-                                  ? "fill-amber-400 text-amber-400 drop-shadow-[0_0_12px_rgba(251,191,36,0.5)]"
-                                  : "text-zinc-700 hover:text-zinc-500"
-                              }`}
-                            />
-                          </button>
-                        ))}
-                      </div>
-                      <p className="text-xs font-medium text-amber-400/90 h-4">
-                        {(hoverRating || rating) === 1 && "Needs Significant Improvement"}
-                        {(hoverRating || rating) === 2 && "Below Expectations"}
-                        {(hoverRating || rating) === 3 && "Average / Acceptable"}
-                        {(hoverRating || rating) === 4 && "Very Good & Helpful"}
-                        {(hoverRating || rating) === 5 && "Outstanding & Realistic Experience! ⭐"}
-                      </p>
+              {step === 3 && (
+                <div className="space-y-4">
+                  <p className="text-xs text-muted-foreground">These are optional. A line or two helps a lot.</p>
+                  {writtenQuestions.map(({ id, label, placeholder, value, set }) => (
+                    <div key={id} className="space-y-1.5">
+                      <Label htmlFor={id} className="text-sm font-semibold">{label}</Label>
+                      <Textarea
+                        id={id}
+                        placeholder={placeholder}
+                        value={value}
+                        onChange={(e) => set(e.target.value)}
+                        className="min-h-[64px] resize-none rounded-2xl border-border bg-background/60 text-sm focus-visible:ring-[#0F6B38]"
+                      />
                     </div>
+                  ))}
+                </div>
+              )}
+            </motion.div>
 
-                    {/* 2-Column Selectors */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      {/* Technical Performance */}
-                      <div className="space-y-1.5">
-                        <Label className="text-zinc-300 text-xs font-semibold">
-                          Platform Technical Performance *
-                        </Label>
-                        <Select value={technicalPerformance} onValueChange={setTechnicalPerformance}>
-                          <SelectTrigger className="bg-zinc-900/80 border-white/10 text-white rounded-xl focus:ring-blue-500 h-10 text-xs">
-                            <SelectValue placeholder="Select performance rating..." />
-                          </SelectTrigger>
-                          <SelectContent className="bg-zinc-900 border-white/10 text-white rounded-xl">
-                            <SelectItem value="Excellent (Smooth, no lag)">Excellent (Smooth, no lag)</SelectItem>
-                            <SelectItem value="Good (Minor hiccups but usable)">Good (Minor hiccups but usable)</SelectItem>
-                            <SelectItem value="Average (Slow loading/latency issues)">Average (Slow loading/latency issues)</SelectItem>
-                            <SelectItem value="Poor (Glitchy/Unusable)">Poor (Glitchy/Unusable)</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-
-                      {/* Difficulty Level */}
-                      <div className="space-y-1.5">
-                        <Label className="text-zinc-300 text-xs font-semibold">
-                          Interview Difficulty Level *
-                        </Label>
-                        <Select value={difficultyLevel} onValueChange={setDifficultyLevel}>
-                          <SelectTrigger className="bg-zinc-900/80 border-white/10 text-white rounded-xl focus:ring-blue-500 h-10 text-xs">
-                            <SelectValue placeholder="Select difficulty level..." />
-                          </SelectTrigger>
-                          <SelectContent className="bg-zinc-900 border-white/10 text-white rounded-xl">
-                            <SelectItem value="Too Easy">Too Easy</SelectItem>
-                            <SelectItem value="Just Right / Realistic">Just Right / Realistic</SelectItem>
-                            <SelectItem value="Too Hard / Stressful">Too Hard / Stressful</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-
-                      {/* Recommend Voke */}
-                      <div className="space-y-1.5 sm:col-span-2">
-                        <Label className="text-zinc-300 text-xs font-semibold">
-                          Would you recommend Voke to classmates & colleagues? *
-                        </Label>
-                        <Select value={recommended} onValueChange={setRecommended}>
-                          <SelectTrigger className="bg-zinc-900/80 border-white/10 text-white rounded-xl focus:ring-blue-500 h-10 text-xs">
-                            <SelectValue placeholder="Select recommendation..." />
-                          </SelectTrigger>
-                          <SelectContent className="bg-zinc-900 border-white/10 text-white rounded-xl">
-                            <SelectItem value="Definitely">Definitely — Highly recommended</SelectItem>
-                            <SelectItem value="Maybe">Maybe — Needs minor refinements</SelectItem>
-                            <SelectItem value="No">No — Not at this time</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* === STEP 2: Modes & Quality === */}
-                {step === 2 && (
-                  <div className="space-y-4">
-                    {/* Interview Modes checklist */}
-                    <div className="space-y-2">
-                      <Label className="text-zinc-300 text-xs font-semibold block mb-1">
-                        Which interview modes did you practice today? *
-                      </Label>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-zinc-900/40 p-3 rounded-xl border border-white/5">
-                        {[
-                          "Video-based Interview",
-                          "Voice-based Interview",
-                          "Coding Assessment",
-                        ].map((mode) => (
-                          <div key={mode} className="flex items-center gap-2.5 p-2 rounded-lg hover:bg-white/[0.02]">
-                            <Checkbox
-                              id={`mode-${mode}`}
-                              checked={modesPracticed.includes(mode)}
-                              onCheckedChange={(checked) => handleModeChange(mode, !!checked)}
-                              className="border-white/20 data-[state=checked]:bg-blue-600 data-[state=checked]:border-blue-600 text-white rounded"
-                            />
-                            <Label
-                              htmlFor={`mode-${mode}`}
-                              className="text-zinc-300 text-xs cursor-pointer select-none font-medium"
-                            >
-                              {mode}
-                            </Label>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      {/* Feedback Helpfulness */}
-                      <div className="space-y-1.5">
-                        <Label className="text-zinc-300 text-xs font-semibold">
-                          How helpful was the AI feedback and score? *
-                        </Label>
-                        <Select value={feedbackHelpfulness} onValueChange={setFeedbackHelpfulness}>
-                          <SelectTrigger className="bg-zinc-900/80 border-white/10 text-white rounded-xl focus:ring-blue-500 h-10 text-xs">
-                            <SelectValue placeholder="Select helpfulness..." />
-                          </SelectTrigger>
-                          <SelectContent className="bg-zinc-900 border-white/10 text-white rounded-xl">
-                            <SelectItem value="Extremely helpful (Actionable insights)">Extremely helpful (Actionable insights)</SelectItem>
-                            <SelectItem value="Somewhat helpful (Good to know, but needed more depth)">Somewhat helpful (Good to know, but needed more depth)</SelectItem>
-                            <SelectItem value="Not helpful (Too vague or inaccurate)">Not helpful (Too vague or inaccurate)</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-
-                      {/* Valuable feedback part */}
-                      <div className="space-y-1.5">
-                        <Label className="text-zinc-300 text-xs font-semibold">
-                          Which part was most valuable? *
-                        </Label>
-                        <Select value={valuableFeedbackPart} onValueChange={setValuableFeedbackPart}>
-                          <SelectTrigger className="bg-zinc-900/80 border-white/10 text-white rounded-xl focus:ring-blue-500 h-10 text-xs">
-                            <SelectValue placeholder="Select feedback part..." />
-                          </SelectTrigger>
-                          <SelectContent className="bg-zinc-900 border-white/10 text-white rounded-xl">
-                            <SelectItem value="Technical Accuracy / Answer Content">Technical Accuracy / Answer Content</SelectItem>
-                            <SelectItem value="Communication & Tone Analysis">Communication & Tone Analysis</SelectItem>
-                            <SelectItem value="Body Language & Eye Contact">Body Language & Eye Contact</SelectItem>
-                            <SelectItem value="Confidence & Pacing Metrics">Confidence & Pacing Metrics</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* === STEP 3: Detailed Written Insights === */}
-                {step === 3 && (
-                  <div className="space-y-3.5">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                      {/* Liked most */}
-                      <div className="space-y-1.5">
-                        <Label htmlFor="liked" className="text-zinc-300 text-xs font-semibold flex items-center justify-between">
-                          <span>What did you like the most? *</span>
-                        </Label>
-                        <Textarea
-                          id="liked"
-                          placeholder="e.g. Realistic voice interaction, clear coding challenge, instant feedback..."
-                          value={liked}
-                          onChange={(e) => setLiked(e.target.value)}
-                          className="bg-zinc-900/70 border-white/10 text-white focus-visible:ring-blue-500 rounded-xl resize-none h-20 text-xs"
-                        />
-                      </div>
-
-                      {/* Improvements */}
-                      <div className="space-y-1.5">
-                        <Label htmlFor="improvements" className="text-zinc-300 text-xs font-semibold flex items-center justify-between">
-                          <span>Suggested Improvements *</span>
-                        </Label>
-                        <Textarea
-                          id="improvements"
-                          placeholder="e.g. More dynamic programming questions, hints option, answer timer..."
-                          value={improvements}
-                          onChange={(e) => setImprovements(e.target.value)}
-                          className="bg-zinc-900/70 border-white/10 text-white focus-visible:ring-blue-500 rounded-xl resize-none h-20 text-xs"
-                        />
-                      </div>
-
-                      {/* Input Issues */}
-                      <div className="space-y-1.5">
-                        <Label htmlFor="inputIssues" className="text-zinc-300 text-xs font-semibold flex items-center justify-between">
-                          <span>Mic, Video, or Audio Issues *</span>
-                        </Label>
-                        <Textarea
-                          id="inputIssues"
-                          placeholder="e.g. None, or mic delay on question 2, camera lag..."
-                          value={inputIssues}
-                          onChange={(e) => setInputIssues(e.target.value)}
-                          className="bg-zinc-900/70 border-white/10 text-white focus-visible:ring-blue-500 rounded-xl resize-none h-20 text-xs"
-                        />
-                      </div>
-
-                      {/* Bugs Faced */}
-                      <div className="space-y-1.5">
-                        <Label htmlFor="bugsFaced" className="text-zinc-300 text-xs font-semibold flex items-center justify-between">
-                          <span>Product Glitches or Bugs *</span>
-                        </Label>
-                        <Textarea
-                          id="bugsFaced"
-                          placeholder="e.g. None, or editor font sizing, button alignment..."
-                          value={bugsFaced}
-                          onChange={(e) => setBugsFaced(e.target.value)}
-                          className="bg-zinc-900/70 border-white/10 text-white focus-visible:ring-blue-500 rounded-xl resize-none h-20 text-xs"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Footer Buttons */}
-              <div className="flex gap-3 pt-3 border-t border-white/10">
+            {/* Footer */}
+            <div className="shrink-0 border-t border-border/70 bg-card px-6 py-4 sm:px-8">
+              <div className="flex gap-3">
                 {step > 1 && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={prevStep}
-                    className="flex-1 text-zinc-400 hover:text-white hover:bg-white/5 rounded-xl h-11 border border-white/5 flex items-center justify-center gap-1.5 cursor-pointer text-xs font-semibold"
-                  >
-                    <ArrowLeft className="w-3.5 h-3.5" />
+                  <Button type="button" variant="outline" onClick={prevStep} className="h-12 gap-1.5 rounded-2xl px-5 font-semibold">
+                    <ArrowLeft className="h-4 w-4" />
                     Back
                   </Button>
                 )}
-
-                {step < 3 ? (
-                  <Button
-                    type="button"
-                    onClick={nextStep}
-                    className="flex-1 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-semibold rounded-xl h-11 shadow-lg shadow-blue-500/20 flex items-center justify-center gap-1.5 cursor-pointer text-xs"
-                  >
-                    Continue
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </Button>
-                ) : (
-                  <Button
-                    onClick={handleSubmit}
-                    disabled={isSubmitting}
-                    className="flex-1 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-semibold rounded-xl h-11 shadow-lg shadow-blue-500/20 flex items-center justify-center gap-1.5 cursor-pointer text-xs"
-                  >
-                    {isSubmitting ? (
-                      <Loader2 className="w-5 h-5 animate-spin" />
-                    ) : (
-                      <>
-                        {collegeContext ? "Submit Mandatory Feedback & View Results" : "Submit & Unlock"}
-                        <Send className="w-3.5 h-3.5" />
-                      </>
-                    )}
-                  </Button>
-                )}
+                <Button
+                  type="button"
+                  onClick={step < 3 ? nextStep : handleSubmit}
+                  disabled={isSubmitting}
+                  className="h-12 flex-1 gap-2 rounded-2xl bg-[#0F6B38] font-semibold text-white shadow-lg shadow-[#0F6B38]/25 hover:bg-[#0B5A2F]"
+                >
+                  {isSubmitting ? (
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                  ) : step < 3 ? (
+                    <>Continue <ArrowRight className="h-4 w-4" /></>
+                  ) : (
+                    <>{collegeContext ? "Submit and view results" : "Submit and unlock"} <Send className="h-4 w-4" /></>
+                  )}
+                </Button>
               </div>
-            </motion.div>
-          ) : (
-            <motion.div
-              key="feedback-success"
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              transition={{ type: "spring", duration: 0.4 }}
-              className="text-center py-6 space-y-6"
-            >
-              <div className="mx-auto w-16 h-16 bg-emerald-500/10 border border-emerald-500/20 rounded-full flex items-center justify-center text-emerald-400">
-                <CheckCircle className="w-10 h-10" />
-              </div>
-
-              <div className="space-y-2">
-                <h3 className="text-2xl font-bold">Feedback Submitted!</h3>
-                <p className="text-zinc-400 text-sm leading-relaxed px-4">
-                  {collegeContext
-                    ? "Thank you for completing your institutional placement feedback. Your interview evaluation is now finalized."
-                    : "Thank you for helping us make Voke better! Your insights are incredibly valuable."}
+              {compulsory && (
+                <p className="mt-3 flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground">
+                  <Lock className="h-3 w-3 shrink-0" />
+                  {compulsoryNotice || "Submit this to see your evaluation results"}
                 </p>
-              </div>
-
-              {collegeContext ? (
-                <div className="bg-blue-500/10 border border-blue-500/20 rounded-2xl p-4 mx-4">
-                  <p className="text-blue-300 font-bold text-base flex items-center justify-center gap-2">
-                    <Sparkles className="w-5 h-5 fill-blue-300" />
-                    Interview Feedback Recorded
-                  </p>
-                  <p className="text-zinc-400 text-xs mt-1">
-                    Your assessment feedback and performance scorecard have been synchronized to {collegeContext.collegeName || "your college placement cell"}.
-                  </p>
-                </div>
-              ) : (
-                <div className="bg-sky-500/10 border border-sky-500/20 rounded-2xl p-4 mx-4">
-                  <p className="text-sky-300 font-bold text-lg flex items-center justify-center gap-2">
-                    <Sparkles className="w-5 h-5 fill-sky-300" />
-                    +2 Free Mock Interviews
-                  </p>
-                  <p className="text-zinc-500 text-xs mt-1">
-                    You can now practice two more sessions of any interview type.
-                  </p>
-                </div>
               )}
-
-              <Button
-                onClick={() => {
-                  if (onSuccess) onSuccess();
-                  onOpenChange(false);
-                }}
-                className="w-full bg-white hover:bg-zinc-200 text-black font-semibold rounded-xl h-11 transition-all duration-300 cursor-pointer"
-              >
-                {collegeContext ? "View Interview Scorecard & Results →" : "Awesome, Let's Go"}
-              </Button>
-            </motion.div>
-          )}
-        </AnimatePresence>
+            </div>
+          </>
+        ) : (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ type: "spring", duration: 0.4 }}
+            className="space-y-5 overflow-y-auto px-6 py-10 text-center sm:px-8"
+          >
+            <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-[#0F6B38]/10 text-[#0F6B38] ring-8 ring-[#0F6B38]/5 dark:text-emerald-400">
+              <CheckCircle className="h-10 w-10" />
+            </div>
+            <div className="space-y-2">
+              <DialogTitle className="text-2xl font-bold">Thank you!</DialogTitle>
+              <DialogDescription className="text-sm leading-relaxed">
+                {collegeContext
+                  ? `Your feedback is saved and your scorecard has been shared with ${collegeContext.collegeName || "your college placement cell"}.`
+                  : "Your feedback helps us make Voke better. You have 2 free mock interviews waiting."}
+              </DialogDescription>
+            </div>
+            <Button
+              onClick={() => {
+                if (onSuccess) onSuccess();
+                onOpenChange(false);
+              }}
+              className="h-12 w-full rounded-2xl bg-[#0F6B38] font-semibold text-white hover:bg-[#0B5A2F]"
+            >
+              {collegeContext ? "View my results" : "Let's go"}
+            </Button>
+          </motion.div>
+        )}
       </DialogContent>
     </Dialog>
   );
