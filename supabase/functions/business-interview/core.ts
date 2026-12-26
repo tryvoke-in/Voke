@@ -47,31 +47,21 @@ const KIND_BRIEF: Record<TopicKind, string> = {
   resume:
     "a question about something from their own background: a project, skill, achievement, course, college role or activity, or an internship or job only if they have one. Name the specific item and ask what they did, where they used it, how it went or a choice they made. Never ask about experience they do not have",
   guesstimate:
-    "a guesstimate: estimating a quantity nobody could simply know or look up, which has to be reasoned out from assumptions. Ask for one clear quantity with a clear place and time period",
+    "a guesstimate: estimating a quantity nobody could simply know or look up, which has to be reasoned out from assumptions, as in a consulting or analyst interview. Ask how many, how much or how big a yearly market is, about ONE quantity, with a clear place, in one or two plain sentences. Add a time period only for things that are sold, used or earned, never when counting how many exist or are needed. Do not hint at how to break it down",
   case:
-    "a short business case: a small, realistic situation with a decision to make or a problem to diagnose, where several approaches are sensible. Give one or two concrete facts, then ask how they would think it through",
+    "a short business case: a small, realistic situation with a decision to make or a problem to diagnose, where several approaches are sensible, as in a consulting or analyst interview. Put them in a role, such as the manager or owner, give one or two concrete facts with simple numbers, then ask how they would think it through",
   basics:
     "a business judgement question using an everyday marketing, finance, operations or people idea. Ask what they would do and why. Never ask for a definition, formula, framework name or fact",
   hr:
     "a behavioural question about a real choice they made or would make, so that you hear how they decide. No trick questions and nothing about religion, caste, politics, health, family plans or income",
 };
 
-const THEMES: Record<TopicKind, string[]> = {
+const THEMES: Record<Exclude<TopicKind, "guesstimate" | "case">, string[]> = {
   intro: ["themselves"],
   resume: [
     "a project of theirs, or an internship or job if one is listed",
     "a skill they list: ask where they actually used it or how they learnt it",
     "an achievement, position of responsibility, club or college activity",
-  ],
-  guesstimate: [
-    "street food and tea stalls", "auto-rickshaws and cabs", "wedding season", "college canteens", "mobile recharges", "laundry and dry cleaning",
-    "a railway station", "gyms and fitness", "school supplies", "food delivery riders", "cricket gear", "salons and barbers", "bottled water",
-    "festival sweets", "petrol pumps", "cinema snacks", "housing society services", "stationery and printing shops", "second-hand phones", "airport shops",
-  ],
-  case: [
-    "a neighbourhood cafe", "a coaching institute", "a clothing boutique", "a grocery delivery app", "a small hotel in a tourist town", "a gym chain",
-    "a dairy brand", "a bus operator", "a stationery maker", "a salon franchise", "a home-baker going full time", "a sports academy",
-    "a bookshop facing online rivals", "a regional snack brand", "an electric scooter rental", "a co-working space",
   ],
   basics: [
     "pricing a new product", "choosing where to advertise on a small budget", "managing stock before a festival", "keeping customers coming back",
@@ -82,6 +72,58 @@ const THEMES: Record<TopicKind, string[]> = {
     "a disagreement in a team", "a decision made with little information", "changing their mind", "a plan that went wrong", "choosing between two good options",
     "convincing someone", "taking the lead without a title", "managing limited time",
   ],
+};
+
+/**
+ * Guesstimates and cases, grouped by the kind of thinking they need. A student's
+ * second one always comes from a different group, so it is not the same puzzle again.
+ */
+const LONG_THEMES: Record<"guesstimate" | "case", Record<string, string[]>> = {
+  guesstimate: {
+    "how much people use or buy": [
+      "plates of momos sold in Delhi on a Saturday", "packets of instant noodles eaten in Indian hostels in a month", "litres of packaged water sold at a big railway station in a day",
+      "biryanis delivered in Hyderabad on a Sunday", "kilos of sweets sold in Jaipur in Diwali week", "tubes of toothpaste used in Pune in a year",
+      "auto-rickshaw rides taken in Lucknow on a weekday", "cricket balls used in Mumbai in a year", "online grocery orders placed in Bengaluru in a day",
+    ],
+    "how many are needed to serve everyone": [
+      "ATMs needed in Indore", "salons and barber shops in Nagpur", "petrol pumps needed in Chandigarh", "dentists needed in Kochi", "delivery riders needed in Pune on a Friday night",
+      "security staff needed at a large airport in a day", "street lights in Bhopal", "tea stalls in Kolkata", "electric scooter charging points needed in Ahmedabad",
+    ],
+    "people reaching a stage of life": [
+      "weddings held in Rajasthan in a year", "students who start college in Maharashtra each year", "people who get their first job in India in a year", "school bags sold in India in a year",
+      "wedding photographers working in Punjab", "new bank accounts opened by students in India in a year", "baby strollers sold in Delhi in a year",
+    ],
+    "things people own and replace": [
+      "smartphones sold in Karnataka in a year", "refrigerators sold in India in a year", "two-wheeler tyres replaced in Chennai in a year", "laptops sold to college students in India in a year",
+      "air conditioners sold in Delhi in one summer", "pairs of school shoes sold in Uttar Pradesh in a year", "white cars on the road in Gurugram", "pressure cookers sold in India in a year",
+    ],
+    "money earned by one business": [
+      "a day's sales at a busy cafe inside a metro station", "a month's sales at a college canteen", "a weekend's earnings of one multiplex screen", "a year's earnings of a neighbourhood gym",
+      "a day's sales at a highway dhaba", "a month's earnings of an auto-rickshaw driver in Mumbai", "one evening's sales at a stadium food counter during a cricket match",
+    ],
+  },
+  case: {
+    "finding out why a number has moved": [
+      "a mobile cover brand whose profit keeps falling while sales hold steady", "an online shop where both buyers and sellers are growing but revenue is falling", "a shopping app where many people fill a cart but fewer pay",
+      "a gym whose new sign-ups are fine but whose members leave after two months", "a food delivery app whose orders dropped in just one city", "a coaching institute with many enquiries but few admissions",
+    ],
+    "deciding where or whether to expand": [
+      "a fried chicken chain choosing its first shop in a small city", "a hotel group choosing the town for its next hotel", "a phone brand deciding whether to open a store in a very crowded mall",
+      "a regional snack brand that can enter only one new state", "a salon franchise choosing between two areas of the same city", "an electric scooter company deciding whether to enter a hill town",
+    ],
+    "using stock, people or space better": [
+      "a restaurant throwing away thirty kilos of cooked rice on some days of the week", "a bakery that sells out by noon on some days and wastes half its bread on others", "a bus operator with full buses in the morning and empty ones in the afternoon",
+      "a dairy brand whose milk spoils before it reaches small shops", "a hotel that is full in winter and empty in the monsoon", "a co-working space with empty desks but no free meeting rooms",
+    ],
+    "growing customers or earnings": [
+      "a music app that wants people to listen longer", "a mobile game that many people play but few spend money in", "a telecom company moving free users to a paid plan",
+      "a video streaming service with popular free shows that must now pay its actors", "a bookshop losing readers to online sellers", "a home baker who wants to double orders without hiring",
+    ],
+    "judging whether something worked": [
+      "a streaming service that gave everyone a thirty-day free trial", "a clothing store that ran a big discount weekend", "a college fest sponsor deciding whether to pay again next year",
+      "a grocery app that made delivery free for a month", "a cafe that started a loyalty card", "an online shop that redesigned its product page",
+    ],
+  },
 };
 
 /** Used only when every AI provider is unavailable, so an interview never stalls. */
@@ -172,6 +214,13 @@ function pick(list: string[], seed: string, n: number): string {
   return order[n % order.length].item;
 }
 
+/** The nth guesstimate or case for this student, each from a different group. */
+function pickLong(kind: "guesstimate" | "case", seed: string, n: number): string {
+  const groups = Object.keys(LONG_THEMES[kind]);
+  const group = pick(groups, `${seed}|${kind}`, n);
+  return `${pick(LONG_THEMES[kind][group], seed, Math.floor(n / groups.length))} (${group})`;
+}
+
 const WANTS_TO_MOVE_ON = /\b(skip (this|it|that)|next question|move on|different question|another question|pass on this)\b/i;
 
 export function planStep(topics: Topic[], ctx: InterviewContext): Step {
@@ -186,7 +235,8 @@ export function planStep(topics: Topic[], ctx: InterviewContext): Step {
   const nth = started.filter((t) => t.kind === next).length;
   // Experience is asked about in a set order, internship first; other themes differ per student.
   const theme = next === "resume"
-    ? `${THEMES.resume[nth % THEMES.resume.length]}. If they have nothing like that, use something else they do have` : pick(THEMES[next], ctx.seed, nth);
+    ? `${THEMES.resume[nth % THEMES.resume.length]}. If they have nothing like that, use something else they do have`
+    : next === "guesstimate" || next === "case" ? pickLong(next, ctx.seed, nth) : pick(THEMES[next], ctx.seed, nth);
   if (!current) return { mode: "advance", next, theme };
 
   const lastReply = [...current.turns].reverse().find((t) => t.role === "user")?.content || "";
@@ -210,7 +260,8 @@ const TURN_SCHEMA = {
 
 export function buildTurnPrompt(topics: Topic[], step: Step, ctx: InterviewContext): string {
   const current = topics[topics.length - 1];
-  const newTopic = `Leave the current topic with a short, neutral bridge and open a NEW topic: ${KIND_BRIEF[step.next]}. Build it around this theme: ${step.theme}. Invent your own specific question; do not name the type of question.`;
+  const newTopic = `Leave the current topic with a short, neutral bridge and open a NEW topic: ${KIND_BRIEF[step.next]}. Build it around this theme: ${step.theme}. ${LONG_KINDS.includes(step.next)
+    ? "Keep to that subject and word the question yourself; the part in brackets is a note for you, so never say it." : "Invent your own specific question."} Do not name the type of question.`;
   const probe = `Stay on the current topic (${KIND_LABEL[current?.kind || "intro"].toLowerCase()}) and ask ONE follow-up about something specific they just said.`;
   const task: Record<StepMode, string> = {
     probe: `${probe} Set "new_topic" to false.`,
@@ -232,7 +283,7 @@ HOW TO FOLLOW UP
 - React to what they actually said. Good follow-ups: how they broke the problem down, where a number came from, what they left out, what changes if an assumption is wrong, whether the result feels sensible, what they would choose and give up.
 - If their own numbers or statements do not fit together, ask them to walk you through that part again. Do not say what is wrong.
 - If they are stuck or say they do not know, encourage them and give ONE small hint about where to begin, such as a group of people to start from. Never give an answer, an estimate, a list of steps or a full approach.
-- If they ask for facts, let them assume something reasonable. If they ask you to repeat, say the question again in simpler words.
+- If they ask what the question includes, settle it in a few words that fit that question, then ask where they would begin. If they ask for facts, let them assume something reasonable. If they ask you to repeat, say the question again in simpler words.
 
 NEVER
 - Never say or suggest that an answer is right, wrong, good or bad, and never give a score, a "real" figure or your own answer. Neutral reactions such as "Okay, so you started with households" are fine.

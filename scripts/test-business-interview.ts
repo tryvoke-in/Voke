@@ -35,4 +35,19 @@ check('an experience question is asked even if the AI is down', offline.text.sta
 const before = [[], ['resume', 'guesstimate'], ['resume', 'guesstimate', 'resume', 'case', 'guesstimate']];
 const asked = before.map((list) => planStep(readTopics(list.map((k) => ({ role: 'assistant', content: `[TOPIC:${k}] Q?` }))), ctx));
 check('project, then skill, then achievement', asked[0].theme.startsWith('a project') && asked[1].theme.startsWith('a skill') && asked[2].theme.startsWith('an achievement'), asked.map((s) => s.theme).join(' | '));
+
+// Guesstimates and cases across 500 students.
+const after = (list: string[], seed: string) => planStep(readTopics(list.map((k) => ({ role: 'assistant', content: `[TOPIC:${k}] Q?` }))), { ...ctx, seed });
+const group = (theme: string) => /\(([^)]+)\)$/.exec(theme)?.[1];
+const firsts = new Set<string>(), cases = new Set<string>();
+let sameGroup = 0;
+for (let i = 0; i < 500; i++) {
+  const one = after(['resume'], `student-${i}`), two = after(['resume', 'guesstimate', 'resume', 'case'], `student-${i}`);
+  firsts.add(one.theme); cases.add(after(['resume', 'guesstimate', 'resume'], `student-${i}`).theme);
+  if (one.next !== 'guesstimate' || two.next !== 'guesstimate' || !group(one.theme) || group(one.theme) === group(two.theme)) sameGroup++;
+}
+check("a student's two guesstimates need different thinking", sameGroup === 0, String(sameGroup));
+check('classmates get many different guesstimates and cases', firsts.size >= 35 && cases.size >= 25, `${firsts.size}, ${cases.size}`);
+const long = buildTurnPrompt(topics, { ...after(['resume'], 's'), mode: 'advance' }, ctx);
+check('the interviewer is given the subject and told to hide the note', long.includes('Keep to that subject') && long.includes('never say it') && long.includes('settle it in a few words'));
 console.log(fail ? `${fail} failed` : 'business interview tests passed');
