@@ -184,6 +184,22 @@ const OPEN_ROLE_HIRING_PRESET_QUESTIONS: CollegeCustomQuestion[] = [
 
 const EMPTY_EMAILS: string[] = [];
 
+type Step = "type" | "details" | "questions" | "students";
+
+const STEP_COPY: Record<Step, { label: string; heading: string; help: string }> = {
+  type: { label: "Type", heading: "What kind of interview is this?", help: "Pick one. Everything after this adjusts to it." },
+  details: { label: "Details", heading: "Name it and choose the dates", help: "Sensible values are already filled in. Change only what you need." },
+  questions: { label: "Questions", heading: "Choose the questions", help: "Ticked questions are used. Upload your own, or keep the ready-made set." },
+  students: { label: "Students", heading: "Who should take it?", help: "They will see it on their Voke dashboard." },
+};
+
+const TRACKS = [
+  { id: "technical", title: "Technical", desc: "Coding and theory questions for software roles", Icon: Code2 },
+  { id: "business", title: "Business Thinking (BBA)", desc: "Guesstimates and business cases. The AI writes the questions", Icon: Lightbulb },
+  { id: "role_hiring", title: "Open role hiring", desc: "For any job or internship. Anyone with the link can join", Icon: Briefcase },
+  { id: "ambassador", title: "Campus ambassador", desc: "Leadership and outreach. Anyone with the link can join", Icon: Users },
+] as const;
+
 export const ScheduleInterviewModal = ({
   isOpen,
   onClose,
@@ -316,6 +332,10 @@ export const ScheduleInterviewModal = ({
   const [bulkQuestionsInput, setBulkQuestionsInput] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const [step, setStep] = useState<Step>("type");
+  /** Furthest step reached, so earlier answers can be revisited freely. */
+  const [reached, setReached] = useState(0);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const initializedOpenKeyRef = useRef<string | null>(null);
 
@@ -330,6 +350,9 @@ export const ScheduleInterviewModal = ({
       return;
     }
     initializedOpenKeyRef.current = openKey;
+    // An existing drive already has a type, so editing starts at its details with every step open.
+    setStep(existingDrive ? "details" : "type");
+    setReached(existingDrive ? 3 : 0);
 
     if (existingDrive) {
       const isExistingAmbassador =
@@ -944,141 +967,147 @@ export const ScheduleInterviewModal = ({
   const selectedTheoreticalCount = availableQuestions.filter(q => selectedQuestionIds.includes(q.id) && (q.type === "theoretical" || !q.type || q.type === "technical" || q.type === "system_design" || q.type === "behavioral")).length;
   const selectedCodingCount = availableQuestions.filter(q => selectedQuestionIds.includes(q.id) && q.type === "coding").length;
 
+  const steps: Step[] = isBusinessTrack ? ["type", "details", "students"] : ["type", "details", "questions", "students"];
+  const stepIndex = Math.max(0, steps.indexOf(step));
+  const isLastStep = stepIndex === steps.length - 1;
+
+  const stepProblem = (which: Step): string | null => {
+    if (which === "details") {
+      if (!title.trim()) return "Give the interview a name.";
+      if (!targetRole.trim()) return "Enter the role students are interviewing for.";
+      if (isBusinessTrack && !(durationMinutes >= 10 && durationMinutes <= 90)) return "Set an interview length between 10 and 90 minutes.";
+      if (!(passingScore >= 50 && passingScore <= 100)) return "Set a pass mark between 50 and 100.";
+      if (scheduledDate && deadlineDate && deadlineDate < scheduledDate) return "The last day must be on or after the first day.";
+    }
+    if (which === "questions" && selectedQuestionsCount === 0 && !bulkQuestionsInput.trim() && !newQuestionText.trim()) {
+      return "Tick at least one question.";
+    }
+    return null;
+  };
+
+  const goTo = (index: number) => {
+    setStep(steps[index]);
+    setReached(r => Math.max(r, index));
+    bodyRef.current?.scrollTo({ top: 0 });
+  };
+
+  /** Enter and the main button move forward; only the last step saves. */
+  const handleStepSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const checking = isLastStep ? steps : [steps[stepIndex]];
+    for (const which of checking) {
+      const problem = stepProblem(which);
+      if (problem) {
+        toast.error(problem);
+        goTo(steps.indexOf(which));
+        return;
+      }
+    }
+    if (!isLastStep) goTo(stepIndex + 1);
+    else void handleSubmit(e);
+  };
+
   return (
     <Dialog open={isOpen} onOpenChange={open => !open && onClose()}>
-      <DialogContent className="college-portal max-w-4xl w-[95vw] max-h-[92vh] overflow-y-auto bg-card border-border text-foreground shadow-2xl p-0 rounded-2xl">
-        <div className="min-w-0 p-6 border-b border-border">
-          <div className="flex items-center gap-2 mb-1.5">
-            <Badge className="bg-muted text-voke-700 dark:text-voke-300 border-border text-xs px-2.5 py-0.5 font-semibold">
-              <Sparkles className="w-3 h-3 mr-1" />
-              {college.shortName || "College"} Placement Assessment Builder
-            </Badge>
-          </div>
-          <DialogTitle className="text-lg font-bold tracking-tight text-foreground flex items-center gap-2">
-            {existingDrive ? "Update Institutional Placement Drive" : "Schedule Institutional Placement Drive"}
+      <DialogContent className="college-portal flex flex-col gap-0 left-0 top-0 translate-x-0 translate-y-0 w-screen max-w-none h-[100dvh] sm:rounded-none rounded-none border-0 p-0 bg-background text-foreground data-[state=open]:animate-none data-[state=closed]:animate-none">
+        <header className="shrink-0 border-b border-border px-4 sm:px-8 py-3 pr-14">
+          <DialogTitle className="text-base font-bold text-foreground">
+            {existingDrive ? "Edit interview" : "Schedule an interview"}
           </DialogTitle>
-          <DialogDescription className="text-muted-foreground text-xs mt-1">
-            {isBusinessTrack ? "Set the interview length, choose students and schedule the interview for " : "Configure passing criteria, upload questions from Excel (.xlsx / .csv), and dispatch to candidates for "}<strong className="text-foreground">{college.name}</strong>.
-          </DialogDescription>
-        </div>
+          <DialogDescription className="text-xs text-muted-foreground">{college.name}</DialogDescription>
+        </header>
 
-        <form onSubmit={handleSubmit} className="min-w-0 p-6 space-y-6">
-          {/* Section 0: Drive Track Selection */}
-          <div className="space-y-3 bg-muted/40 dark:bg-muted/20 p-4 rounded-xl border border-border/70">
-            <div className="flex items-center justify-between">
-              <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Interview Track & Engine
-              </Label>
-              <Badge variant="outline" className={`text-[10px] ${
-                driveTrack === 'ambassador'
-                  ? 'border-purple-500/40 text-purple-700 dark:text-purple-300 bg-purple-500/10'
-                  : driveTrack === 'role_hiring'
-                    ? 'border-amber-500/40 text-amber-700 dark:text-amber-300 bg-amber-500/10'
-                    : 'border-voke-500/40 text-voke-700 dark:text-voke-300 bg-voke-500/10'
-              }`}>
-                {isBusinessTrack ? "Conversational Voice • AI writes the questions" : isSequentialProTrack ? "College Conversational Voice Studio (Open Link • No DSA Coding)" : "College Conversational + Coding Studio"}
-              </Badge>
+        <nav aria-label="Steps" className="shrink-0 border-b border-border px-4 sm:px-8 py-3">
+          <ol className="mx-auto flex max-w-3xl items-center gap-2">
+            {steps.map((s, i) => {
+              const done = i < stepIndex;
+              return (
+                <li key={s} className="flex flex-1 items-center gap-2 last:flex-none">
+                  <button
+                    type="button"
+                    disabled={i > reached}
+                    onClick={() => goTo(i)}
+                    aria-current={i === stepIndex ? "step" : undefined}
+                    className="flex items-center gap-2 disabled:cursor-not-allowed"
+                  >
+                    <span className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${
+                      i === stepIndex || done ? "bg-voke-600 text-white" : "bg-muted text-muted-foreground"
+                    }`}>
+                      {done ? <Check className="h-4 w-4" /> : i + 1}
+                    </span>
+                    <span className={`hidden sm:inline text-sm ${i === stepIndex ? "font-bold text-foreground" : "text-muted-foreground"}`}>
+                      {STEP_COPY[s].label}
+                    </span>
+                  </button>
+                  {i < steps.length - 1 && <span className={`h-px flex-1 ${done ? "bg-voke-600" : "bg-border"}`} />}
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
+
+        <form noValidate onSubmit={handleStepSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-8 py-8">
+          <div className="mx-auto w-full max-w-3xl min-w-0 space-y-6">
+            <div>
+              <h2 className="text-2xl font-bold tracking-tight text-foreground">{STEP_COPY[steps[stepIndex]].heading}</h2>
+              <p className="mt-1 text-sm text-muted-foreground">{STEP_COPY[steps[stepIndex]].help}</p>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => handleTrackChange("technical")}
-                className={`p-3 rounded-xl border text-left transition-all ${
-                  driveTrack === "technical"
-                    ? "border-voke-500 bg-voke-500/10 dark:bg-voke-500/20 text-foreground"
-                    : "border-border bg-card/50 hover:bg-card text-muted-foreground"
-                }`}
-              >
-                <div className="font-semibold text-xs text-foreground flex items-center gap-1.5">
-                  <Code2 className="w-3.5 h-3.5 text-voke-600 dark:text-voke-400" />
-                  Technical Placement Drive
-                </div>
-                <div className="text-[11px] text-muted-foreground mt-1">
-                  SDE-1, CSE, Coding & Theoretical questions with adaptive AI voice & proctoring.
-                </div>
-              </button>
 
-              <button
-                type="button"
-                onClick={() => handleTrackChange("business")}
-                className={`p-3 rounded-xl border text-left transition-all ${
-                  isBusinessTrack
-                    ? "border-voke-500 bg-voke-500/10 dark:bg-voke-500/20 text-foreground"
-                    : "border-border bg-card/50 hover:bg-card text-muted-foreground"
-                }`}
-              >
-                <div className="font-semibold text-xs text-foreground flex items-center gap-1.5">
-                  <Lightbulb className="w-3.5 h-3.5 text-voke-600 dark:text-voke-400" />
-                  Business Thinking (BBA)
-                </div>
-                <div className="text-[11px] text-muted-foreground mt-1">
-                  Guesstimates, business cases and behavioural questions. No correct answers; the AI scores how students think.
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleTrackChange("role_hiring")}
-                className={`p-3 rounded-xl border text-left transition-all ${
-                  driveTrack === "role_hiring"
-                    ? "border-amber-500 bg-amber-500/10 dark:bg-amber-500/20 text-foreground"
-                    : "border-border bg-card/50 hover:bg-card text-muted-foreground"
-                }`}
-              >
-                <div className="font-semibold text-xs text-foreground flex items-center gap-1.5">
-                  <Briefcase className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                  Open Role Hiring (Link-Based)
-                </div>
-                <div className="text-[11px] text-muted-foreground mt-1">
-                  Open link hiring for any role or campaign (Unstop / Internships / Jobs) in the College Voice Studio.
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleTrackChange("ambassador")}
-                className={`p-3 rounded-xl border text-left transition-all ${
-                  driveTrack === "ambassador"
-                    ? "border-purple-500 bg-purple-500/10 dark:bg-purple-500/20 text-foreground"
-                    : "border-border bg-card/50 hover:bg-card text-muted-foreground"
-                }`}
-              >
-                <div className="font-semibold text-xs text-foreground flex items-center gap-1.5">
-                  <Users className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-                  Campus Ambassador Drive
-                </div>
-                <div className="text-[11px] text-muted-foreground mt-1">
-                  Conversational College Voice AI without coding. Evaluates leadership, outreach & persuasion.
-                </div>
-              </button>
+          {step === "type" && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {TRACKS.map(({ id, title: name, desc, Icon }) => {
+                const chosen = driveTrack === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={chosen}
+                    onClick={() => { if (!chosen) handleTrackChange(id); }}
+                    className={`flex items-start gap-4 rounded-2xl border-2 p-5 text-left transition-colors ${
+                      chosen ? "border-voke-600 bg-voke-500/10" : "border-border bg-card hover:border-voke-500/50"
+                    }`}
+                  >
+                    <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${chosen ? "bg-voke-600 text-white" : "bg-muted text-voke-700 dark:text-voke-300"}`}>
+                      <Icon className="h-5 w-5" />
+                    </span>
+                    <span>
+                      <span className="block text-base font-bold text-foreground">{name}</span>
+                      <span className="mt-1 block text-sm text-muted-foreground">{desc}</span>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-          </div>
+          )}
 
+          {step === "details" && (
+          <div className="space-y-5">
           {/* Section 1: Drive Title & Target Role */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-muted/40 dark:bg-muted/20 p-4 rounded-xl border border-border/70">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label htmlFor="title" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Drive / Assessment Title
+              <Label htmlFor="title" className="text-xs text-foreground/80 font-medium">
+                Interview name
               </Label>
               <Input
                 id="title"
                 value={title}
                 onChange={e => setTitle(e.target.value)}
                 placeholder="e.g. Campus Placement Mock Drive 2025"
-                className="bg-card border-border text-foreground placeholder:text-muted-foreground focus:border-voke-500 text-sm h-10"
+                className="bg-card border-border text-foreground placeholder:text-muted-foreground focus:border-voke-500 text-sm h-11"
                 required
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="targetRole" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Target Role / Designation
+              <Label htmlFor="targetRole" className="text-xs text-foreground/80 font-medium">
+                Role
               </Label>
               <Input
                 id="targetRole"
                 value={targetRole}
                 onChange={e => setTargetRole(e.target.value)}
                 placeholder={driveTrack === "role_hiring" ? "e.g. UI/UX Intern, React Developer, Content Lead, Marketing Intern" : "e.g. Software Development Engineer (SDE-1) or Campus Ambassador"}
-                className="bg-card border-border text-foreground placeholder:text-muted-foreground focus:border-voke-500 text-sm h-10"
+                className="bg-card border-border text-foreground placeholder:text-muted-foreground focus:border-voke-500 text-sm h-11"
                 required
               />
             </div>
@@ -1108,6 +1137,84 @@ export const ScheduleInterviewModal = ({
             </div>
           )}
 
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="space-y-1">
+                <Label className="text-xs text-foreground/80 font-medium">First day</Label>
+                <Input
+                  type="date"
+                  value={scheduledDate}
+                  onChange={e => setScheduledDate(e.target.value)}
+                  className="bg-card border-border text-foreground h-11 text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs text-foreground/80 font-medium">Last day</Label>
+                <Input
+                  type="date"
+                  value={deadlineDate}
+                  onChange={e => setDeadlineDate(e.target.value)}
+                  className="bg-card border-border text-foreground h-11 text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs text-foreground/80 font-medium">{isBusinessTrack ? "Length (minutes)" : "Length"}</Label>
+                {isBusinessTrack ? (
+                  <Input
+                    type="number"
+                    min={10}
+                    max={90}
+                    value={durationMinutes || ""}
+                    onChange={e => setDurationMinutes(Number(e.target.value))}
+                    aria-label="Interview length in minutes"
+                    className="bg-card border-border text-foreground h-11 text-sm"
+                    required
+                  />
+                ) : (
+                <Select value={String(durationMinutes)} onValueChange={v => setDurationMinutes(Number(v))}>
+                  <SelectTrigger className="bg-card border-border text-foreground h-11 text-sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="bg-popover border-border text-foreground text-xs">
+                    <SelectItem value="15">15 minutes</SelectItem>
+                    <SelectItem value="20">20 minutes</SelectItem>
+                    <SelectItem value="30">30 minutes</SelectItem>
+                    <SelectItem value="45">45 minutes</SelectItem>
+                    <SelectItem value="60">60 minutes</SelectItem>
+                    <SelectItem value="90">90 minutes</SelectItem>
+                  </SelectContent>
+                </Select>
+                )}
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="passingScore" className="text-xs text-foreground/80 font-medium">Pass mark (%)</Label>
+              <Input
+                id="passingScore"
+                type="number"
+                min="50"
+                max="100"
+                value={passingScore || ""}
+                onChange={e => setPassingScore(Number(e.target.value))}
+                className="bg-card border-border text-foreground h-11 text-sm sm:w-40"
+              />
+              <p className="text-xs text-muted-foreground">Students scoring this or higher are marked as selected.</p>
+            </div>
+            <details className="rounded-xl border border-border bg-card p-4">
+              <summary className="cursor-pointer text-sm font-semibold text-foreground">More options</summary>
+              <div className="mt-3 space-y-1.5">
+                <Label htmlFor="criteria" className="text-xs text-foreground/80 font-medium">Note about how students pass</Label>
+                <Input
+                  id="criteria"
+                  value={passingCriteriaDescription}
+                  onChange={e => setPassingCriteriaDescription(e.target.value)}
+                  className="bg-background border-border text-foreground text-sm h-11"
+                />
+              </div>
+            </details>
+          </div>
+          )}
+
+          <div className={step === "questions" ? "space-y-6" : "hidden"}>
           {/* Section 2: Question Selection & Excel Upload Box */}
           {!isBusinessTrack && (
           <div className="p-4 rounded-xl bg-card border border-border space-y-3.5 shadow-sm">
@@ -1122,7 +1229,7 @@ export const ScheduleInterviewModal = ({
                   className="flex items-center gap-2 hover:opacity-80 transition-opacity"
                 >
                   <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                    Question Bank & Excel Upload
+                    Questions
                   </h4>
                   <Badge className="bg-muted text-voke-700 dark:text-voke-300 border-border text-[10px] tabular-nums font-medium">
                     {selectedQuestionsCount} Selected ({selectedTheoreticalCount} Theory, {selectedCodingCount} Coding)
@@ -1541,7 +1648,7 @@ export const ScheduleInterviewModal = ({
                 </div>
                 <div>
                   <h4 className="text-sm font-bold text-foreground">
-                    Fixed Sequential Order (No Randomization)
+                    Everyone gets the same questions, in this order
                   </h4>
                   <p className="text-[11px] text-muted-foreground">
                     Every candidate is asked all {selectedQuestionsCount} selected question{selectedQuestionsCount !== 1 ? "s" : ""} strictly in your exact #1 → #2 → #3 sequence above. Use Up/Down in the Question Bank to reorder.
@@ -1562,10 +1669,10 @@ export const ScheduleInterviewModal = ({
                   </div>
                   <div>
                     <h4 className="text-sm font-bold text-foreground flex items-center gap-2">
-                      Randomized Question Quota per Student (Anti-Cheating)
+                      How many questions each student gets
                     </h4>
                     <p className="text-[11px] text-muted-foreground">
-                      Each student gets a randomized subset drawn from your master {selectedQuestionsCount}-question bank.
+                      Picked at random from the {selectedQuestionsCount} you ticked, so students get different sets.
                     </p>
                   </div>
                 </div>
@@ -1632,57 +1739,20 @@ export const ScheduleInterviewModal = ({
               </div>
             </div>
           )}
-
-          {/* Section 3: Passing Criteria & Benchmark */}
-          <div className="p-4 rounded-xl bg-card border border-border space-y-3 shadow-xs">
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-emerald-500/15 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
-                <ShieldCheck className="w-4 h-4" />
-              </div>
-              <div>
-                <h4 className="text-sm font-bold text-foreground flex items-center gap-2">
-                  Passing Criteria & Selection Threshold
-                </h4>
-                <p className="text-[11px] text-muted-foreground">
-                  Students achieving this benchmark will be automatically marked as <strong>SELECTED</strong>.
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
-              <div className="space-y-1">
-                <Label className="text-xs text-foreground font-semibold">Minimum Passing Score (%)</Label>
-                <div className="flex items-center gap-2">
-                  <Input
-                    type="number"
-                    min="50"
-                    max="100"
-                    value={passingScore}
-                    onChange={e => setPassingScore(Number(e.target.value))}
-                    className="bg-card border-border text-foreground font-bold h-9 text-xs"
-                    required
-                  />
-                  <span className="text-xs text-emerald-600 dark:text-emerald-400 font-bold">%</span>
-                </div>
-              </div>
-
-              <div className="md:col-span-2 space-y-1">
-                <Label className="text-xs text-foreground/80 font-medium">Passing Criteria Description</Label>
-                <Input
-                  value={passingCriteriaDescription}
-                  onChange={e => setPassingCriteriaDescription(e.target.value)}
-                  placeholder="e.g. Candidate must score >= 75% across custom questions to qualify."
-                  className="bg-card border-border text-foreground text-xs h-9"
-                />
-              </div>
-            </div>
           </div>
 
+          {step === "students" && (
+          <div className="space-y-4">
+            {isSequentialProTrack && (
+              <p className="rounded-xl border border-border bg-muted/40 p-4 text-sm text-foreground">
+                Anyone with the link can join, so choosing students here is optional.
+              </p>
+            )}
           {/* Section 4: Target Candidates & Scheduling Dates */}
-          <div className="space-y-4 bg-muted/40 dark:bg-muted/20 p-4 rounded-xl border border-border/60">
+          <div className="space-y-4">
             <div className="space-y-2">
               <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-                <span>Target Candidates</span>
+                <span>Students</span>
                 <span className="text-voke-600 dark:text-voke-400 font-normal lowercase">({targetEmailsCount} candidate{targetEmailsCount !== 1 ? "s" : ""} targeted)</span>
               </Label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -1690,7 +1760,7 @@ export const ScheduleInterviewModal = ({
                   { id: "selected_emails", label: "Select Students", desc: "Pick individual students" },
                   { id: "all", label: "All Students", desc: `All ${students.length} registered` },
                   { id: "branch", label: "By Branch", desc: "Filtered department" },
-                  { id: "paste_emails", label: "Google Form", desc: "Paste emails/CSV" }
+                  { id: "paste_emails", label: "Paste emails", desc: "From a form or sheet" }
                 ].map(opt => (
                   <button
                     key={opt.id}
@@ -1839,7 +1909,7 @@ export const ScheduleInterviewModal = ({
                       <div className="py-6 text-center text-xs text-muted-foreground space-y-1">
                         <Users className="w-6 h-6 mx-auto text-muted-foreground/60 mb-1" />
                         <p className="font-medium text-foreground">No students registered in college roster yet.</p>
-                        <p className="text-[11px]">Enroll students in the Roster tab or switch to "Google Form" to paste candidate emails.</p>
+                        <p className="text-[11px]">Enroll students in the Roster tab or choose "Paste emails" to add candidate emails.</p>
                       </div>
                     ) : filteredRosterStudents.length === 0 ? (
                       <div className="py-6 text-center text-xs text-muted-foreground">
@@ -1938,105 +2008,42 @@ export const ScheduleInterviewModal = ({
                 </div>
               )}
             </div>
-
-            {/* Dates & Duration */}
-            <div className="grid grid-cols-3 gap-3">
-              <div className="space-y-1">
-                <Label className="text-xs text-foreground/80 font-medium">Start Date</Label>
-                <Input
-                  type="date"
-                  value={scheduledDate}
-                  onChange={e => setScheduledDate(e.target.value)}
-                  className="bg-card border-border text-foreground h-9 text-xs"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs text-foreground/80 font-medium">Deadline</Label>
-                <Input
-                  type="date"
-                  value={deadlineDate}
-                  onChange={e => setDeadlineDate(e.target.value)}
-                  className="bg-card border-border text-foreground h-9 text-xs"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs text-foreground/80 font-medium">{isBusinessTrack ? "Length (minutes)" : "Duration"}</Label>
-                {isBusinessTrack ? (
-                  <Input
-                    type="number"
-                    min={10}
-                    max={90}
-                    value={durationMinutes || ""}
-                    onChange={e => setDurationMinutes(Number(e.target.value))}
-                    aria-label="Interview length in minutes"
-                    className="bg-card border-border text-foreground h-9 text-xs"
-                    required
-                  />
-                ) : (
-                <Select value={String(durationMinutes)} onValueChange={v => setDurationMinutes(Number(v))}>
-                  <SelectTrigger className="bg-card border-border text-foreground h-9 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="bg-popover border-border text-foreground text-xs">
-                    <SelectItem value="15">15 minutes</SelectItem>
-                    <SelectItem value="20">20 minutes</SelectItem>
-                    <SelectItem value="30">30 minutes</SelectItem>
-                    <SelectItem value="45">45 minutes</SelectItem>
-                    <SelectItem value="60">60 minutes</SelectItem>
-                    <SelectItem value="90">90 minutes</SelectItem>
-                  </SelectContent>
-                </Select>
-                )}
-              </div>
+          </div>
+            <div className="rounded-xl border border-voke-500/30 bg-voke-500/5 p-4 text-sm text-foreground">
+              <strong>{title.trim() || "Untitled interview"}</strong>
+              <span className="text-muted-foreground">
+                {" "}· {durationMinutes} minutes · pass mark {passingScore}% · {scheduledDate} to {deadlineDate}
+                {isBusinessTrack ? " · questions written by the AI" : ` · ${selectedQuestionsCount} question${selectedQuestionsCount !== 1 ? "s" : ""}`}
+              </span>
             </div>
           </div>
+          )}
+          </div>
+          </div>
 
-          <DialogFooter className="pt-4 border-t border-border flex items-center justify-between gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onClose}
-              className="border-border text-foreground hover:bg-muted"
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              disabled={
-                isSubmitting ||
-                (!isSequentialProTrack && targetEmailsCount === 0) ||
-                (!isBusinessTrack && selectedQuestionsCount === 0 &&
-                  !(isBulkMode && bulkQuestionsInput.trim().length > 5) &&
-                  !(isAddingCustomQuestion && newQuestionText.trim().length > 0))
-              }
-              className="bg-primary hover:bg-primary/90 text-white font-semibold px-6 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {isSubmitting ? (
-                existingDrive ? "Updating Drive..." : "Scheduling Drive..."
-              ) : driveTrack === 'ambassador' ? (
-                <>
-                  <CheckCircle2 className="w-4 h-4 mr-2" />
-                  {existingDrive ? "Update" : "Create"} Ambassador Drive (Link-Based — Open to All)
-                </>
-              ) : driveTrack === 'role_hiring' ? (
-                <>
-                  <CheckCircle2 className="w-4 h-4 mr-2" />
-                  {existingDrive ? "Update" : "Create"} Role Hiring Drive (Link-Based — Open to All)
-                </>
-              ) : isBusinessTrack && targetEmailsCount > 0 ? (
-                <>
-                  <CheckCircle2 className="w-4 h-4 mr-2" />
-                  {existingDrive ? "Update Interview" : `Schedule for ${targetEmailsCount} Student${targetEmailsCount !== 1 ? "s" : ""}`}
-                </>
-              ) : targetEmailsCount === 0 ? (
-                "Select at least 1 student"
-              ) : (
-                <>
-                  <CheckCircle2 className="w-4 h-4 mr-2" />
-                  {existingDrive ? "Update" : "Dispatch"} Assessment ({selectedQuestionsCount} Question{selectedQuestionsCount !== 1 ? "s" : ""}: {selectedTheoreticalCount} Theory, {selectedCodingCount} Code) {existingDrive ? "" : `to ${targetEmailsCount} Student${targetEmailsCount !== 1 ? "s" : ""}`}
-                </>
-              )}
-            </Button>
+          <DialogFooter className="shrink-0 border-t border-border px-4 sm:px-8 py-3">
+            <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => (stepIndex === 0 ? onClose() : goTo(stepIndex - 1))}
+                className="border-border text-foreground hover:bg-muted h-11 px-5"
+              >
+                {stepIndex === 0 ? "Cancel" : "Back"}
+              </Button>
+              <Button
+                type="submit"
+                disabled={isSubmitting || (isLastStep && !isSequentialProTrack && targetEmailsCount === 0)}
+                className="bg-primary hover:bg-primary/90 text-white font-semibold h-11 px-8 disabled:opacity-50"
+              >
+                {!isLastStep ? "Continue"
+                  : isSubmitting ? "Saving..."
+                  : existingDrive ? "Save changes"
+                  : isSequentialProTrack ? "Create interview link"
+                  : targetEmailsCount === 0 ? "Choose at least 1 student"
+                  : `Schedule for ${targetEmailsCount} student${targetEmailsCount !== 1 ? "s" : ""}`}
+              </Button>
+            </div>
           </DialogFooter>
         </form>
       </DialogContent>
