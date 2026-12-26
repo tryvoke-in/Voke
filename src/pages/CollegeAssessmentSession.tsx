@@ -254,6 +254,11 @@ export default function CollegeAssessmentSession() {
   // Browser Proctoring & Anti-Cheat Engine (Tab switch, DevTools, copy-paste, 3-strike terminate)
   const { violationCount: antiCheatViolations, isTerminated: isAntiCheatTerminated, AntiCheatOverlay } = useAntiCheat({
     isActive: isConnected && !isCompleted && !loading && !alreadyCompletedRecord,
+    watchFocus: true,
+    isCameraLive: () => {
+      const track = mediaStreamRef.current?.getVideoTracks()[0];
+      return !!track && track.readyState === "live" && track.enabled;
+    },
     onTerminate: () => {
       console.warn("[CollegeAssessment] Assessment terminated by AntiCheat (3 strikes exceeded)");
       if (typeof window !== "undefined" && "speechSynthesis" in window) {

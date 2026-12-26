@@ -2,6 +2,8 @@ import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { ShieldAlert, AlertTriangle, AlertOctagon, ExternalLink, ShieldCheck } from 'lucide-react';
 import { clearPendingAuthRedirect } from '@/utils/authRedirect';
 
+export type ViolationType = 'TAB_SWITCH' | 'COPY_PASTE' | 'INSPECT' | 'CAMERA_OFF';
+
 export interface AntiCheatHookReturn {
   violationCount: number;
   isTerminated: boolean;
@@ -12,10 +14,14 @@ export interface AntiCheatOptions {
   onTerminate?: () => void;
   disabled?: boolean;
   isActive?: boolean;
+  /** Also count leaving the window for another app, which does not hide the tab. */
+  watchFocus?: boolean;
+  /** Return false while the camera is off; each time it goes off is recorded once. */
+  isCameraLive?: () => boolean;
 }
 
 interface AntiCheatOverlayContentProps {
-  activeViolationType: 'TAB_SWITCH' | 'COPY_PASTE' | 'INSPECT' | null;
+  activeViolationType: ViolationType | null;
   isTerminated: boolean;
   violationCount: number;
   onDismiss: () => void;
@@ -51,7 +57,7 @@ const AntiCheatOverlayContent: React.FC<AntiCheatOverlayContentProps> = React.me
               Repeated Proctoring Violations (3 Strikes Exceeded)
             </p>
             <p className="text-xs text-rose-200/90 leading-relaxed">
-              You switched browser tabs or navigated away from the interview screen 3 times. As per institutional integrity guidelines, your assessment session has been immediately disqualified and terminated.
+              You switched tabs or apps, or navigated away from the interview screen 3 times. As per institutional integrity guidelines, your assessment session has been immediately disqualified and terminated.
             </p>
           </div>
           <button
@@ -82,7 +88,9 @@ const AntiCheatOverlayContent: React.FC<AntiCheatOverlayContentProps> = React.me
                 ? 'Copying, pasting, or right-clicking is disabled.'
                 : activeViolationType === 'INSPECT'
                 ? 'Developer tools and inspecting elements are forbidden.'
-                : 'Tab switching is forbidden during the interview.'}
+                : activeViolationType === 'CAMERA_OFF'
+                ? 'Your camera is off. Turn it on to continue.'
+                : 'Leaving the interview screen is forbidden.'}
             </span>
             <span className={`px-3 py-1 rounded-full text-xs font-bold font-mono border ${
               violationCount >= 2
@@ -97,7 +105,7 @@ const AntiCheatOverlayContent: React.FC<AntiCheatOverlayContentProps> = React.me
         <p className="text-zinc-400 text-xs mb-6 leading-relaxed">
           {violationCount >= 2
             ? 'Leaving the interview tab one more time will permanently terminate and disqualify your session!'
-            : 'This proctoring incident has been recorded. Switching browser tabs will result in disqualification.'}
+            : 'This proctoring incident has been recorded. Repeatedly leaving the interview screen ends the session.'}
         </p>
 
         <button
@@ -114,7 +122,7 @@ const AntiCheatOverlayContent: React.FC<AntiCheatOverlayContentProps> = React.me
 
 export function useAntiCheat(options?: AntiCheatOptions): AntiCheatHookReturn {
   const [violationCount, setViolationCount] = useState(0);
-  const [activeViolationType, setActiveViolationType] = useState<'TAB_SWITCH' | 'COPY_PASTE' | 'INSPECT' | null>(null);
+  const [activeViolationType, setActiveViolationType] = useState<ViolationType | null>(null);
   const [isTerminated, setIsTerminated] = useState(false);
 
   // Keep options in a stable ref so event listeners don't churn on component re-renders
@@ -150,7 +158,7 @@ export function useAntiCheat(options?: AntiCheatOptions): AntiCheatHookReturn {
   }, []);
 
   const lastViolationTimeRef = useRef<number>(0);
-  const activeViolationTypeRef = useRef<'TAB_SWITCH' | 'COPY_PASTE' | 'INSPECT' | null>(null);
+  const activeViolationTypeRef = useRef<ViolationType | null>(null);
   const hasNotifiedTerminateRef = useRef<boolean>(false);
   activeViolationTypeRef.current = activeViolationType;
 
@@ -169,22 +177,22 @@ export function useAntiCheat(options?: AntiCheatOptions): AntiCheatHookReturn {
     }
   }, [isTerminated]);
 
-  const handleViolation = useCallback((type: 'TAB_SWITCH' | 'COPY_PASTE' | 'INSPECT', sourceDetail?: string) => {
+  const handleViolation = useCallback((type: ViolationType, sourceDetail?: string) => {
     if (isProctoringDisabled || isTerminated || optionsRef.current?.isActive === false) {
-      return;
+      return false;
     }
 
     // Never stack or loop a second popup while the warning is already visible
     if (activeViolationTypeRef.current !== null) {
-      return;
+      return false;
     }
 
     const now = Date.now();
     // Cooldown of 3000ms so a single tab switch fires strictly once
     if (type === 'TAB_SWITCH' && now - lastViolationTimeRef.current < 3000) {
-      return;
+      return false;
     }
-    lastViolationTimeRef.current = now;
+    if (type === 'TAB_SWITCH') lastViolationTimeRef.current = now;
 
     console.warn(`[AntiCheat] Violation detected: ${type} ${sourceDetail ? `(${sourceDetail})` : ''}`);
 
@@ -199,8 +207,52 @@ export function useAntiCheat(options?: AntiCheatOptions): AntiCheatHookReturn {
       return newCount;
     });
 
+    activeViolationTypeRef.current = type;
     setActiveViolationType(type);
+    return true;
   }, [isProctoringDisabled, isTerminated]);
+
+  // Switching to another app or window leaves the tab "visible", so watch focus too.
+  useEffect(() => {
+    if (isProctoringDisabled || !isActive || !options?.watchFocus) return;
+    // Not armed straight away: microphone and camera permission prompts take focus at the start.
+    const armedAt = Date.now() + 5000;
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    const onBlur = () => {
+      clearTimeout(pending);
+      if (Date.now() < armedAt) return;
+      // A moment's grace, so a passing notification or a click into the address bar is not a strike.
+      pending = setTimeout(() => {
+        if (!document.hasFocus()) handleViolation('TAB_SWITCH', 'window lost focus');
+      }, 1500);
+    };
+    const onFocus = () => clearTimeout(pending);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearTimeout(pending);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [handleViolation, isProctoringDisabled, isActive, options?.watchFocus]);
+
+  // The camera has to stay on. Two misses in a row, so a camera that is still starting is not counted.
+  const cameraMissesRef = useRef(0);
+  const cameraReportedRef = useRef(false);
+  useEffect(() => {
+    if (isProctoringDisabled || !isActive) return;
+    cameraMissesRef.current = 0;
+    const timer = setInterval(() => {
+      const live = optionsRef.current?.isCameraLive?.() ?? true;
+      if (live) {
+        cameraMissesRef.current = 0;
+        cameraReportedRef.current = false;
+      } else if (++cameraMissesRef.current >= 2 && !cameraReportedRef.current) {
+        cameraReportedRef.current = handleViolation('CAMERA_OFF') === true;
+      }
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [handleViolation, isProctoringDisabled, isActive]);
 
   const dismissWarning = useCallback(() => {
     setActiveViolationType(null);
