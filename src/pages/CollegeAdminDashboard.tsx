@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
+import HumanInterviews from "@/components/college/HumanInterviews";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,6 +24,7 @@ import { ScheduleInterviewModal } from "@/components/college/ScheduleInterviewMo
 import { InterviewConversationTranscript } from "@/components/college/InterviewConversationTranscript";
 import { RecordedVideoPlayer } from "@/components/college/RecordedVideoPlayer";
 import { ThinkingProfile } from "@/components/college/ThinkingProfile";
+import { ProctoringReview } from "@/components/college/ProctoringReview";
 import { NonVerbalScorecard } from "@/components/vision/NonVerbalScorecard";
 import { toast } from "sonner";
 const formatCleanDate = (dateStr?: string) => {
@@ -54,6 +56,7 @@ type DashboardTab = Exclude<CollegePortalSection, "profile">;
 const SECTION_TITLES: Record<DashboardTab, string> = {
   students: "Registered Students",
   drives: "Scheduled Interviews",
+  interviews: "Human Interviews",
   analytics: "Placement Analytics"
 };
 
@@ -76,7 +79,7 @@ const CollegeAdminDashboard = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab");
-  const activeTab: DashboardTab = requestedTab === "drives" || requestedTab === "analytics" ? requestedTab : "students";
+  const activeTab: DashboardTab = requestedTab === "drives" || requestedTab === "interviews" || requestedTab === "analytics" ? requestedTab : "students";
   const [college, setCollege] = useState<College | null>(() => collegeService.getCollegeSession());
   const currentCollege = college;
   const [savedView] = useState(() => collegeService.readDashboardView());
@@ -796,6 +799,8 @@ const CollegeAdminDashboard = () => {
           )}
         </section>
       )}
+
+      {activeTab === "interviews" && <HumanInterviews />}
 
       {/* Scheduled placement drives */}
       {activeTab === "drives" && (
@@ -1558,10 +1563,10 @@ const CollegeAdminDashboard = () => {
                   <div className="p-4 rounded-xl bg-card border border-border/70 flex flex-col justify-between shadow-2xs">
                     <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Assessments</span>
                     <div className="font-extrabold text-3xl tabular-nums text-foreground my-1">
-                      {studentReportData?.interviewsCompleted || selectedStudentForReport.interviewsCompleted || 1}
+                      {studentReportData?.interviewsCompleted || selectedStudentForReport.interviewsCompleted || 0}
                     </div>
                     <span className="text-[10px] text-muted-foreground">
-                      Avg {studentReportData?.durationMinutes || 25} min duration
+                      {studentReportData?.durationMinutes ? `Latest took ${studentReportData.durationMinutes} min` : "Interviews finished"}
                     </span>
                   </div>
 
@@ -1592,7 +1597,7 @@ const CollegeAdminDashboard = () => {
                     AI Evaluation Summary
                   </div>
                   <p className="text-sm text-foreground/90 leading-relaxed font-normal">
-                    {studentReportData?.feedbackSummary || "Candidate demonstrated solid foundational understanding with good problem-solving instincts. Suggested improvement in time-complexity optimization and edge-case handling."}
+                    {studentReportData?.feedbackSummary || "No feedback yet. It appears here after the student finishes an interview."}
                   </p>
                 </div>
 
@@ -1607,6 +1612,7 @@ const CollegeAdminDashboard = () => {
                     answers: d.answers,
                     visionReport: d.visionReport,
                     antiCheatViolations: d.antiCheatViolations,
+                    proctoring: d.proctoring,
                   }));
 
                   const extraSessions = (studentReportData?.interviewSessions || [])
@@ -1627,6 +1633,7 @@ const CollegeAdminDashboard = () => {
                       answers: undefined,
                       visionReport: undefined,
                       antiCheatViolations: undefined,
+                      proctoring: undefined,
                     }));
 
                   const allInterviews = [...driveItems, ...extraSessions];
@@ -1637,11 +1644,8 @@ const CollegeAdminDashboard = () => {
                     activeItem?.videoUrl ||
                     studentReportData?.driveEvaluations?.find(d => !!d.videoUrl)?.videoUrl ||
                     studentReportData?.interviewSessions?.find(s => !!s.videoUrl)?.videoUrl;
-                  const latestVision = activeItem?.visionReport || studentReportData?.driveEvaluations?.find(d => !!d.visionReport)?.visionReport;
-                  const latestViolations =
-                    typeof activeItem?.antiCheatViolations === "number"
-                      ? activeItem.antiCheatViolations
-                      : studentReportData?.driveEvaluations?.find(d => typeof d.antiCheatViolations === "number")?.antiCheatViolations;
+                  const latestVision = activeItem?.visionReport;
+                  const latestViolations = activeItem?.antiCheatViolations;
                   const matchedFallbackSessTx = studentReportData?.interviewSessions?.find(
                     s => (latestVideoUrl && s.videoUrl === latestVideoUrl) || (Array.isArray(s.transcript) && s.transcript.length > 0)
                   )?.transcript;
@@ -1672,23 +1676,7 @@ const CollegeAdminDashboard = () => {
                         </div>
                       )}
 
-                      {typeof latestViolations === "number" && (
-                        <div className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${
-                          latestViolations === 0
-                            ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
-                            : "bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300"
-                        }`}>
-                          <span className="font-semibold flex items-center gap-2">
-                            <ShieldCheck className="w-4 h-4" />
-                            Proctoring &amp; Tab-Focus Integrity
-                          </span>
-                          <span className="tabular-nums font-bold">
-                            {latestViolations === 0
-                              ? "Clean (0 Tab-Switch Violations)"
-                              : `${latestViolations} Violation${latestViolations > 1 ? "s" : ""} Flagged`}
-                          </span>
-                        </div>
-                      )}
+                      <ProctoringReview proctoring={activeItem?.proctoring} antiCheatViolations={latestViolations} />
 
                       {latestVideoUrl ? (
                         <RecordedVideoPlayer
@@ -1727,7 +1715,7 @@ const CollegeAdminDashboard = () => {
                 })()}
 
                 {/* 3. Strengths & Focus Areas */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {(!!studentReportData?.strengths.length || !!studentReportData?.weaknesses.length) && <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {/* Key Strengths */}
                   <div className="p-4 rounded-xl bg-card border border-border/70 space-y-3">
                     <div className="flex items-center gap-2 text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">
@@ -1735,11 +1723,7 @@ const CollegeAdminDashboard = () => {
                       Key Strengths
                     </div>
                     <ul className="space-y-2">
-                      {(studentReportData?.strengths || [
-                        "Strong grasp of core data structures and algorithmic complexity",
-                        "Clear, structured technical communication",
-                        "Effective trade-off analysis during solution design"
-                      ]).map((st, i) => (
+                      {(studentReportData?.strengths || []).map((st, i) => (
                         <li key={i} className="text-xs text-foreground/85 flex items-start gap-2 leading-relaxed">
                           <span className="text-emerald-600 dark:text-emerald-400 font-bold mt-0.5">•</span>
                           <span>{st}</span>
@@ -1755,11 +1739,7 @@ const CollegeAdminDashboard = () => {
                       Focus Areas
                     </div>
                     <ul className="space-y-2">
-                      {(studentReportData?.weaknesses || [
-                        "Deepen edge-case coverage in concurrent scenarios",
-                        "Validate assumptions with explicit test cases earlier",
-                        "Practice distributed system caching and consistency trade-offs"
-                      ]).map((wk, i) => (
+                      {(studentReportData?.weaknesses || []).map((wk, i) => (
                         <li key={i} className="text-xs text-foreground/85 flex items-start gap-2 leading-relaxed">
                           <span className="text-amber-600 dark:text-amber-400 font-bold mt-0.5">•</span>
                           <span>{wk}</span>
@@ -1767,10 +1747,10 @@ const CollegeAdminDashboard = () => {
                       ))}
                     </ul>
                   </div>
-                </div>
+                </div>}
 
                 {/* 4. Core Competencies */}
-                <div className="p-5 rounded-xl bg-card border border-border/70 space-y-4">
+                {!!studentReportData && Object.values(studentReportData.detailedScores).some((v) => typeof v === "number") && <div className="p-5 rounded-xl bg-card border border-border/70 space-y-4">
                   <div className="flex items-center justify-between">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
                       <Award className="w-4 h-4 text-voke-500" />
@@ -1780,13 +1760,11 @@ const CollegeAdminDashboard = () => {
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     {[
-                      { name: "Technical Depth", score: studentReportData?.detailedScores.technicalAccuracy || 84 },
-                      { name: "Data Structures & Algorithms", score: studentReportData?.detailedScores.dsa || 82 },
-                      { name: "Communication", score: studentReportData?.detailedScores.communication || 88 },
-                      { name: "System Design", score: studentReportData?.detailedScores.systemDesign || 78 },
-                      { name: "Confidence & Delivery", score: studentReportData?.detailedScores.confidence || 85 },
-                      { name: "Problem Solving", score: studentReportData?.detailedScores.problemSolving || 80 },
-                    ].map(comp => (
+                      { name: "Technical accuracy", score: studentReportData.detailedScores.technicalAccuracy },
+                      { name: "Problem solving", score: studentReportData.detailedScores.problemSolving },
+                      { name: "Communication", score: studentReportData.detailedScores.communication },
+                      { name: "Body language", score: studentReportData.detailedScores.bodyLanguage },
+                    ].filter((comp) => typeof comp.score === "number").map(comp => (
                       <div key={comp.name} className="space-y-1.5 p-3 rounded-lg bg-muted/30 border border-border/40">
                         <div className="flex justify-between items-center text-xs">
                           <span className="text-foreground/90 font-medium">{comp.name}</span>
@@ -1798,7 +1776,7 @@ const CollegeAdminDashboard = () => {
                       </div>
                     ))}
                   </div>
-                </div>
+                </div>}
 
                 {/* 5. 6Q Intelligence Matrix */}
                 {studentReportData?.sixQScore && (
@@ -1812,12 +1790,12 @@ const CollegeAdminDashboard = () => {
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
                       {[
-                        { code: "IQ", title: "Intellectual", score: studentReportData.sixQScore.iq || 82, desc: "Algorithmic Logic" },
-                        { code: "EQ", title: "Emotional", score: studentReportData.sixQScore.eq || 86, desc: "Communication" },
-                        { code: "CQ", title: "Coding", score: studentReportData.sixQScore.cq || 80, desc: "Syntax & Quality" },
-                        { code: "AQ", title: "Adversity", score: studentReportData.sixQScore.aq || 84, desc: "Adaptability" },
-                        { code: "SQ", title: "System", score: studentReportData.sixQScore.sq || 78, desc: "Scalability" },
-                        { code: "MQ", title: "Mindset", score: studentReportData.sixQScore.mq || 88, desc: "Growth & Grit" },
+                        { code: "IQ", title: "Intellectual", score: studentReportData.sixQScore.iq, desc: "Algorithmic Logic" },
+                        { code: "EQ", title: "Emotional", score: studentReportData.sixQScore.eq, desc: "Communication" },
+                        { code: "CQ", title: "Coding", score: studentReportData.sixQScore.cq, desc: "Syntax & Quality" },
+                        { code: "AQ", title: "Adversity", score: studentReportData.sixQScore.aq, desc: "Adaptability" },
+                        { code: "SQ", title: "System", score: studentReportData.sixQScore.sq, desc: "Scalability" },
+                        { code: "MQ", title: "Mindset", score: studentReportData.sixQScore.mq, desc: "Growth & Grit" },
                       ].map(q => (
                         <div key={q.code} className="p-3 rounded-lg bg-muted/30 border border-border/40 text-center space-y-1">
                           <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">{q.code} • {q.title}</div>
@@ -1895,7 +1873,9 @@ const CollegeAdminDashboard = () => {
                                 ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30"
                                 : "bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30"
                             }`}>
-                              {evalItem.selectionVerdict}
+                              {evalItem.proctoring?.review === "pending"
+                                ? "NEEDS REVIEW"
+                                : evalItem.proctoring?.review === "disqualified" ? "DISQUALIFIED" : evalItem.selectionVerdict}
                             </Badge>
                           </div>
                         </div>

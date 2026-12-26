@@ -12,7 +12,15 @@
  * Everything the handler needs is passed in, so it can be tested without Deno.
  */
 
+import { ApiError } from "./errors.ts";
+import * as interviews from "./interviews.ts";
+import * as room from "./room.ts";
+import type { Ai } from "./ai.ts";
+import type { Mail } from "./notify.ts";
+
 export interface Deps {
+  ai: Ai;
+  mail: Mail;
   /** Service-role Supabase client. */
   db: any;
   /** Secret used to sign college session tokens. */
@@ -25,11 +33,7 @@ export interface Deps {
   ip: string;
 }
 
-export class ApiError extends Error {
-  constructor(public status: number, message: string, public code?: string) {
-    super(message);
-  }
-}
+export { ApiError };
 
 type Json = Record<string, any>;
 interface CollegeRow {
@@ -56,7 +60,12 @@ const EMAIL = /^[^\s@,;()"'%*\\]+@[^\s@,;()"'%*\\]+\.[^\s@,;()"'%*\\]+$/;
 const PUBLIC_EMAIL_DOMAINS = new Set([
   "gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "icloud.com", "aol.com",
   "zoho.com", "protonmail.com", "proton.me", "yandex.com", "mail.com", "gmx.com", "rediffmail.com",
+  "googlemail.com", "live.com", "live.in", "msn.com", "ymail.com", "yahoo.in", "yahoo.co.in", "yahoo.co.uk",
+  "hotmail.co.uk", "outlook.in", "me.com", "mac.com", "pm.me", "zohomail.in", "zohomail.com", "rediff.com",
 ]);
+/** Endings such as ac.in belong to many colleges, so no single college can hold one. */
+const SHARED_SUFFIX = /^(ac|edu|co|com|org|net|gov|gen|firm|ind|res|nic|mil|sch)\.[a-z]{2}$/;
+const isSharedDomain = (domain: string) => PUBLIC_EMAIL_DOMAINS.has(domain) || SHARED_SUFFIX.test(domain);
 
 // ─── Small helpers ───────────────────────────────────────────────────────────
 
@@ -108,7 +117,7 @@ function cleanDomains(value: unknown, already: string[] = []): string[] {
   const domains = list.map((d) => lower(d).replace(/^@/, "")).filter(Boolean);
   const bad = domains.find((d) => !DOMAIN.test(d) && !already.map(lower).includes(d));
   if (bad) throw new ApiError(400, `"${bad}" is not a valid email domain. Use a form like college.edu.in.`);
-  return Array.from(new Set(domains.filter((d) => !PUBLIC_EMAIL_DOMAINS.has(d)))).slice(0, 20);
+  return Array.from(new Set(domains.filter((d) => !isSharedDomain(d)))).slice(0, 20);
 }
 
 function emailInDomains(email: string, domains: unknown): boolean {
@@ -116,7 +125,7 @@ function emailInDomains(email: string, domains: unknown): boolean {
   if (!domain || PUBLIC_EMAIL_DOMAINS.has(domain) || !Array.isArray(domains)) return false;
   return domains.some((raw) => {
     const d = lower(raw).replace(/^@/, "");
-    return !!d && (domain === d || domain.endsWith(`.${d}`));
+    return !!d && !isSharedDomain(d) && (domain === d || domain.endsWith(`.${d}`));
   });
 }
 
@@ -196,6 +205,18 @@ async function fetchAll(build: () => any, what: string): Promise<any[]> {
   }
 }
 
+/** Voke accounts on these email domains, whether or not they have a student row yet. */
+async function loadDomainAccounts(db: any, domains: string[]): Promise<Json[]> {
+  if (domains.length === 0) return [];
+  const accounts: Json[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await db.rpc("college_domain_accounts", { p_domains: domains }).range(from, from + PAGE - 1);
+    check(error, "load domain accounts");
+    accounts.push(...(data || []));
+    if (!data || data.length < PAGE) return accounts;
+  }
+}
+
 async function loadColleges(db: any): Promise<CollegeRow[]> {
   const rows = await fetchAll(
     () => db.from("waitlist").select("id, email, phone_number").eq("status", REGISTRATION), "load colleges",
@@ -253,26 +274,13 @@ function collegeForDomain(email: string, colleges: CollegeRow[]): Json | null {
   return colleges.find((c) => emailInDomains(email, c.college.domains))?.college || null;
 }
 
-async function assertDomainsAvailable(deps: Deps, domains: string[], collegeId: string, colleges: CollegeRow[], already: string[]) {
+function assertDomainsAvailable(domains: string[], collegeId: string, colleges: CollegeRow[], already: string[]) {
   const added = domains.filter((d) => !already.map(lower).includes(d));
   if (added.length === 0) return;
   const overlaps = (a: string, b: string) => a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`);
   for (const domain of added) {
     const other = colleges.find((c) => c.college.id !== collegeId && (c.college.domains || []).some((d: string) => overlaps(domain, lower(d))));
     if (other) throw new ApiError(409, `The domain ${domain} is already used by another college on Voke.`);
-  }
-  // Claiming a domain reveals its students, so domains already in use need a Voke admin.
-  const user = await deps.getUser();
-  if (user?.email && deps.isVokeAdmin(lower(user.email))) return;
-  for (const domain of added) {
-    let taken = false;
-    {
-      const { data, error } = await deps.db.from("waitlist").select("id").eq("status", STUDENT)
-        .or(`email.like.%@${domain},email.like.%.${domain}`).limit(1);
-      check(error, "check domain");
-      taken = !!data?.length;
-    }
-    if (taken) throw new ApiError(409, `Students from ${domain} are already on Voke. Please ask the Voke team to link this domain to your college.`);
   }
 }
 
@@ -342,13 +350,17 @@ async function loadCollegeStudents(deps: Deps, college: Json, colleges: CollegeR
   ]);
   const removed = new Set(removedRows.map((r) => lower(parse(r.phone_number)?.email || String(r.email).split("#removed#")[0])));
   const students: Json[] = [];
+  const listed = new Set<string>();
   for (const row of rows) {
     const student = parse(row.phone_number) || {};
     const email = lower(student.email || String(row.email).split("#student")[0]);
     if (!email.includes("@")) continue;
+    listed.add(email);
     const enrolled = ownsRow(college, { collegeId: student.collegeId, collegeName: row.college_name }, colleges);
-    const byDomain = !enrolled && student.enrollmentType !== "manual" && collegeForDomain(email, colleges)?.id === college.id;
-    if ((!enrolled && !byDomain) || (removed.has(email) && student.enrollmentType !== "manual")) continue;
+    // A college's own entry holds a student only while that college exists.
+    const heldByOther = student.enrollmentType === "manual" && colleges.some((c) => c.college.id === student.collegeId);
+    const byDomain = !enrolled && !heldByOther && collegeForDomain(email, colleges)?.id === college.id;
+    if ((!enrolled && !byDomain) || (removed.has(email) && !(enrolled && student.enrollmentType === "manual"))) continue;
     removed.delete(email);
     students.push({
       ...student,
@@ -356,6 +368,29 @@ async function loadCollegeStudents(deps: Deps, college: Json, colleges: CollegeR
       collegeId: college.id,
       collegeName: college.name,
       registeredAt: student.registeredAt || String(row.created_at || "").split("T")[0],
+    });
+  }
+  // People on the college's domain who signed up but have no student row yet.
+  const domains = (Array.isArray(college.domains) ? college.domains : [])
+    .map((d: unknown) => lower(d).replace(/^@/, "")).filter((d: string) => DOMAIN.test(d) && !isSharedDomain(d));
+  for (const account of await loadDomainAccounts(deps.db, domains)) {
+    const email = lower(account.email);
+    if (listed.has(email) || removed.has(email) || collegeForDomain(email, colleges)?.id !== college.id) continue;
+    listed.add(email);
+    students.push({
+      id: `acct-${email}`,
+      email,
+      fullName: text(account.full_name, 120) || nameFromEmail(email),
+      branch: "",
+      batch: "",
+      targetRole: "",
+      interviewsCompleted: 0,
+      averageScore: 0,
+      readinessStatus: "Needs Practice",
+      enrollmentType: "domain_mapped",
+      collegeId: college.id,
+      collegeName: college.name,
+      registeredAt: String(account.created_at || "").split("T")[0],
     });
   }
   return { students, removed: Array.from(removed) };
@@ -647,6 +682,8 @@ const RESULT_FIELDS = [
   "studentName", "durationMinutes", "feedback", "detailedScores", "answers", "transcript", "visionReport", "antiCheatViolations",
 ];
 
+const passMark = (drive: Json): number => Number(drive.passingScore) || 75;
+
 async function submitResult(deps: Deps, driveId: unknown, input: Json) {
   const id = requireDriveId(driveId);
   const email = await requireStudent(deps);
@@ -666,7 +703,9 @@ async function submitResult(deps: Deps, driveId: unknown, input: Json) {
   } else {
     const score = Number(input.score);
     if (!Number.isFinite(score) || score < 0 || score > 100) throw new ApiError(400, "Invalid interview score.");
-    const isPassed = input.isPassed !== false && score >= (Number(drive.passingScore) || 75);
+    // Three proctoring warnings end an interview, but only a person can disqualify the student.
+    const underReview = input.proctoring?.endedByWarnings === true;
+    const isPassed = !underReview && input.isPassed !== false && score >= passMark(drive);
     result = { driveId: id };
     for (const field of RESULT_FIELDS) if (input[field] !== undefined) result[field] = input[field];
     result = {
@@ -677,11 +716,37 @@ async function submitResult(deps: Deps, driveId: unknown, input: Json) {
       score: Math.round(score),
       scorePending: false,
       isPassed,
-      selectionVerdict: isPassed ? "SELECTED" : "NOT_SELECTED",
+      selectionVerdict: underReview ? "PENDING" : isPassed ? "SELECTED" : "NOT_SELECTED",
       completedAt: new Date().toISOString(),
+      ...(input.proctoring && typeof input.proctoring === "object"
+        ? { proctoring: { ...input.proctoring, review: underReview ? "pending" : "none" } }
+        : {}),
       ...(videoUrl ? { videoUrl } : {}),
     };
   }
+  await upsertRow(deps.db, { email: key, college_name: drive.collegeName || "", phone_number: JSON.stringify(result), status: RESULT });
+  return { result };
+}
+
+/** The college decides on an interview that ended after three proctoring warnings. */
+async function reviewResult(deps: Deps, college: Json, colleges: CollegeRow[], body: Json) {
+  const id = requireDriveId(body.driveId);
+  const { decision } = body;
+  if (decision !== "cleared" && decision !== "disqualified") throw new ApiError(400, "Please choose a decision.");
+  const drive = parse((await loadRow(deps.db, driveKey(id), DRIVE))?.phone_number);
+  if (!drive || !ownsRow(college, drive, colleges)) throw new ApiError(404, "Interview drive not found.");
+  const key = resultKey(id, lower(body.studentEmail));
+  const existing = parse((await loadRow(deps.db, key, RESULT))?.phone_number);
+  if (!existing) throw new ApiError(404, "Interview result not found.");
+  if (!existing.proctoring?.endedByWarnings) throw new ApiError(400, "This interview does not need a review.");
+
+  const isPassed = decision === "cleared" && Number(existing.score) >= passMark(drive);
+  const result = {
+    ...existing,
+    isPassed,
+    selectionVerdict: isPassed ? "SELECTED" : "NOT_SELECTED",
+    proctoring: { ...existing.proctoring, review: decision, reviewedAt: new Date().toISOString() },
+  };
   await upsertRow(deps.db, { email: key, college_name: drive.collegeName || "", phone_number: JSON.stringify(result), status: RESULT });
   return { result };
 }
@@ -728,7 +793,7 @@ async function register(deps: Deps, input: Json) {
     throw new ApiError(409, "A college with this name is already registered. Please sign in, or contact the Voke team.");
   }
   const id = `college-${crypto.randomUUID()}`;
-  await assertDomainsAvailable(deps, domains, id, colleges, []);
+  assertDomainsAvailable(domains, id, colleges, []);
 
   const college: Json = {
     id,
@@ -773,7 +838,7 @@ async function updateProfile(deps: Deps, row: CollegeRow, colleges: CollegeRow[]
   }
   if (updates?.domains !== undefined) {
     college.domains = cleanDomains(updates.domains, row.college.domains || []);
-    await assertDomainsAvailable(deps, college.domains, college.id, colleges, row.college.domains || []);
+    assertDomainsAvailable(college.domains, college.id, colleges, row.college.domains || []);
   }
   if (updates?.adminName !== undefined) college.adminName = text(updates.adminName, 120);
   if (updates?.location !== undefined) college.location = text(updates.location, 160);
@@ -790,6 +855,52 @@ async function updateProfile(deps: Deps, row: CollegeRow, colleges: CollegeRow[]
 }
 
 // ─── Entry point ─────────────────────────────────────────────────────────────
+
+/** A college's students: its email domains, or anyone it added to its roster. */
+async function mayBookInterview(deps: Deps, email: string, collegeId: string): Promise<boolean> {
+  const colleges = await loadColleges(deps.db);
+  const college = colleges.find((c) => c.college.id === collegeId)?.college;
+  if (!college) return false;
+  if (emailInDomains(email, college.domains)) return true;
+  const { byKey } = await loadStudentRows(deps.db, [email]);
+  return [email, studentAltKey(email)].some((key) => {
+    const row = byKey.get(key);
+    return row?.status === STUDENT && ownsRow(college, parse(row.phone_number) || {}, colleges);
+  });
+}
+
+async function studentInterview(deps: Deps, body: Json): Promise<Json> {
+  const email = await requireStudent(deps);
+  if (!(await deps.allow(`interview:${email}`, 60, 300))) {
+    throw new ApiError(429, "Too many requests. Please wait a few minutes and try again.");
+  }
+  const mayBook = (collegeId: string) => mayBookInterview(deps, email, collegeId);
+  if (body.action === "interview_book") return interviews.bookSlot(deps.db, deps.mail, body, email, body.name, mayBook);
+  if (body.action === "interview_cancel") return interviews.cancelBooking(deps.db, deps.mail, body.planId, email, mayBook);
+  return interviews.viewPlan(deps.db, body.planId, email, mayBook);
+}
+
+/** Room actions accept the interviewer's private key, the candidate's sign-in, or the college session. */
+async function roomRequest(deps: Deps, body: Json): Promise<Json> {
+  const user = await deps.getUser();
+  const caller = { email: lower(user?.email), collegeId: await readToken(deps, body.token) };
+  const bucket = `room:${String(body.slotId).slice(0, 40)}:${caller.email || deps.ip}`;
+  if (!(await deps.allow(bucket, 120, 300))) throw new ApiError(429, "Too many requests. Please wait a moment.");
+  switch (body.action) {
+    case "room_consent": return room.setConsent(deps.db, body, caller);
+    case "room_audio": return room.addAudio(deps.db, deps.ai, body, caller);
+    case "room_report": return room.writeReport(deps.db, deps.ai, body, caller);
+    case "room_save": {
+      const saved = await room.saveReport(deps.db, body, caller);
+      if (saved.released) {
+        await deps.mail.send(saved.studentEmail, "Your interview feedback is ready", ["Sign in to see your feedback and result."],
+          `https://www.tryvoke.in/college/interview-room/${saved.slotId}`);
+      }
+      return { saved: true };
+    }
+    default: return room.roomInfo(deps.db, body, caller);
+  }
+}
 
 export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json> {
   const { db } = deps;
@@ -814,6 +925,18 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
     case "get_drive":
       return getDrive(deps, body.token, body.driveId);
 
+    case "room_info":
+    case "room_consent":
+    case "room_audio":
+    case "room_report":
+    case "room_save":
+      return roomRequest(deps, body);
+
+    case "interview_view":
+    case "interview_book":
+    case "interview_cancel":
+      return studentInterview(deps, body);
+
     // Voke admins
     case "admin_colleges":
       await requireVokeAdmin(deps);
@@ -835,7 +958,7 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
   }
 
   // College admins
-  const collegeActions = ["session", "students", "save_students", "remove_students", "drives", "results", "save_drive", "delete_drive", "update_profile"];
+  const collegeActions = ["session", "students", "save_students", "remove_students", "drives", "results", "review_result", "save_drive", "delete_drive", "update_profile", "interview_plans", "create_interview_plan", "delete_interview_plan", "decide_interview_slot"];
   if (!collegeActions.includes(body?.action)) throw new ApiError(400, "Unknown action.");
   const { row, colleges } = await requireCollege(deps, body.token);
   const { college } = row;
@@ -852,10 +975,20 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
       return listDrives(deps, college, colleges);
     case "results":
       return listResults(deps, college, colleges, body.offset);
+    case "review_result":
+      return reviewResult(deps, college, colleges, body);
     case "save_drive":
       return saveDrive(deps, college, colleges, body.drive);
     case "delete_drive":
       return deleteDrive(deps, college, colleges, body.driveId);
+    case "interview_plans":
+      return interviews.listPlans(db, college.id);
+    case "create_interview_plan":
+      return interviews.createPlan(db, college, body.plan);
+    case "delete_interview_plan":
+      return interviews.deletePlan(db, deps.mail, college.id, body.planId);
+    case "decide_interview_slot":
+      return interviews.decideSlot(db, deps.mail, college.id, body);
     default:
       return updateProfile(deps, row, colleges, body.updates);
   }

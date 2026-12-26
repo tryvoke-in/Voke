@@ -144,12 +144,7 @@ const VoiceAssistant: React.FC = () => {
     getFinalVisionReport
   } = useInterviewVision({
     videoRef: activeVisionVideoRef,
-    isActive: isCameraOn && status === LiveStatus.CONNECTED,
-    config: {
-      enableReadingDetection: true,
-      enablePostureAlerts: true,
-      targetFPS: 7
-    }
+    isActive: isCameraOn && status === LiveStatus.CONNECTED
   });
 
   // Browser Proctoring & Anti-Cheat Engine (Tab switch, window blur, DevTools, copy-paste)

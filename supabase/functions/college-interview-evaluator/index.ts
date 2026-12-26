@@ -1,44 +1,18 @@
 /**
- * College Interview Evaluator — Supabase Edge Function
+ * College Interview Evaluator
  *
- * PURPOSE: Batch-evaluate ALL student answers at the END of a college placement
- * interview in one single AI call. Called once per student (not per question).
+ * Scores a whole college interview in one AI call when it ends. The rules and
+ * checks are in core.ts. Requires a signed-in student.
  *
- * LOAD BALANCER: Uses Upstash Redis + 5-key Groq pool (least-connection algorithm)
- * to handle 75 concurrent students during campus drives without hitting rate limits.
- *
- * AUTH: Requires valid Supabase JWT (student must be logged in).
- *
- * REQUEST BODY:
- * {
- *   answers: Array<{ questionId, question, studentAnswer, type?, difficulty? }>,
- *   driveInfo: { targetRole, collegeName, passingScore, driveTitle? }
- * }
- *
- * RESPONSE:
- * {
- *   overallScore: number,           // 0-100
- *   verdict: "SELECTED" | "NOT_SELECTED",
- *   overallFeedback: string,
- *   strengths: string[],
- *   improvements: string[],
- *   perAnswerScores: Array<{
- *     questionId: string,
- *     score: number,
- *     aiFeedback: string
- *   }>,
- *   metrics: {
- *     technical_accuracy: number,
- *     communication: number,
- *     problem_solving: number
- *   }
- * }
+ * Request:  { answers: [{ questionId, question, studentAnswer }], submittedCode?, driveInfo }
+ * Response: Evaluation in core.ts, or 503 when no AI could score it.
  */
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { callGroqWithRotation } from "../_shared/groq-key-pool.ts";
 import { callGeminiPipeline } from "../_shared/gemini-pipeline.ts";
 import { GROQ_MODEL } from "../_shared/groq-model.ts";
+import { type AnswerInput, CODE_ID, type DriveInfo, evaluate, EVALUATION_SCHEMA } from "./core.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -46,45 +20,34 @@ const corsHeaders = {
 };
 
 // ─── Constants ────────────────────────────────────────────────────────────────
-const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
-const MAX_ANSWERS = 35;
+const MAX_ANSWERS = 60;
 const MAX_TOTAL_CHARS = 120_000;
-const GROQ_TIMEOUT_MS = 50_000; // Edge function timeout is 60s — leave 10s buffer
 
-// ─── Types ────────────────────────────────────────────────────────────────────
-interface AnswerInput {
-  questionId: string;
-  question: string;
-  studentAnswer: string;
-  type?: string;
-  difficulty?: string;
+async function callGroq(system: string, user: string): Promise<string> {
+  const res = await callGroqWithRotation({
+    model: GROQ_MODEL,
+    messages: [{ role: "system", content: system }, { role: "user", content: user }],
+    temperature: 0,
+    // Room for feedback on every answer of a long interview.
+    maxTokens: 8192,
+    responseFormatJson: true,
+    timeoutMs: 25_000,
+  });
+  if (!res.ok || !res.aiContent) throw new Error(`Groq: ${res.errors.join("; ")}`);
+  return res.aiContent;
 }
 
-interface DriveInfo {
-  targetRole: string;
-  collegeName: string;
-  passingScore: number;
-  driveTitle?: string;
-}
-
-interface PerAnswerScore {
-  questionId: string;
-  score: number;
-  aiFeedback: string;
-}
-
-interface EvalResult {
-  overallScore: number;
-  verdict: "SELECTED" | "NOT_SELECTED";
-  overallFeedback: string;
-  strengths: string[];
-  improvements: string[];
-  perAnswerScores: PerAnswerScore[];
-  metrics: {
-    technical_accuracy: number;
-    communication: number;
-    problem_solving: number;
-  };
+async function callGemini(system: string, user: string): Promise<string> {
+  const res = await callGeminiPipeline({
+    geminiContents: [{ role: "user", parts: [{ text: user }] }],
+    systemPrompt: system,
+    responseSchema: EVALUATION_SCHEMA,
+    temperature: 0,
+    wallBudgetMs: 30_000,
+    perRequestTimeoutMs: 20_000,
+  });
+  if (!res.ok || !res.aiContent) throw new Error(res.errorText || "Gemini did not answer");
+  return res.aiContent;
 }
 
 // ─── Main Handler ─────────────────────────────────────────────────────────────
@@ -125,11 +88,13 @@ Deno.serve(async (req: Request) => {
   // ── Parse & Validate Request Body ────────────────────────────────────────
   let answers: AnswerInput[];
   let driveInfo: DriveInfo;
+  let submittedCode = "";
 
   try {
     const body = await req.json();
     answers = body.answers;
     driveInfo = body.driveInfo;
+    submittedCode = String(body.submittedCode || "").slice(0, 8000);
   } catch {
     return errorResponse(400, "Invalid JSON body");
   }
@@ -155,207 +120,33 @@ Deno.serve(async (req: Request) => {
     return errorResponse(400, `Total content exceeds ${MAX_TOTAL_CHARS} character limit`);
   }
 
-  // ── Sanitize answers ─────────────────────────────────────────────────────
-  const sanitizedAnswers = answers.map((a, idx) => ({
+  const exchanges = answers.map((a, idx) => ({
     questionId: String(a.questionId || `q${idx}`).slice(0, 100),
     question: String(a.question || "").slice(0, 2000),
     studentAnswer: String(a.studentAnswer || "").slice(0, 5000),
-    type: String(a.type || "behavioral").slice(0, 50),
-    difficulty: String(a.difficulty || "Medium").slice(0, 20),
   }));
-
-  // ── Load Balancer: Rotate across Groq pool, then fail over to Gemini ─────
-  let evalResult: EvalResult;
-  let usedProvider = "";
+  if (submittedCode.trim()) {
+    exchanges.push({ questionId: CODE_ID, question: "Code submitted for the coding question", studentAnswer: submittedCode });
+  }
+  const drive: DriveInfo = {
+    targetRole: String(driveInfo.targetRole).slice(0, 200),
+    collegeName: String(driveInfo.collegeName).slice(0, 200),
+    passingScore: Number(driveInfo.passingScore) || 75,
+  };
 
   try {
-    const systemPrompt = buildSystemPrompt(driveInfo);
-    const userPrompt = buildUserPrompt(sanitizedAnswers, driveInfo);
-
-    const groqRes = await callGroqWithRotation({
-      model: GROQ_MODEL,
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userPrompt },
-      ],
-      temperature: 0.25,
-      maxTokens: 4096,
-      responseFormatJson: true,
-      timeoutMs: GROQ_TIMEOUT_MS,
+    const result = await evaluate(exchanges, drive, [callGroq, callGemini]);
+    console.log(`[college-interview-evaluator] Scored ${exchanges.length} exchanges for user ${user.id}: ${result.overallScore}`);
+    return new Response(JSON.stringify(result), {
+      status: 200,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
-
-    if (groqRes.ok && groqRes.aiContent) {
-      evalResult = parseGroqResponse(groqRes.aiContent, sanitizedAnswers, driveInfo.passingScore);
-      usedProvider = `groq_key_${groqRes.keyIndex ?? 0}`;
-    } else {
-      console.warn("[college-interview-evaluator] Groq pool exhausted/failed, failing over to Gemini pipeline:", groqRes.errors);
-      const geminiRes = await callGeminiPipeline({
-        geminiContents: [{ role: "user", parts: [{ text: userPrompt }] }],
-        systemPrompt,
-        temperature: 0.25,
-        wallBudgetMs: 32000,
-        perRequestTimeoutMs: 18000,
-      });
-      if (geminiRes.ok && geminiRes.aiContent) {
-        evalResult = parseGroqResponse(geminiRes.aiContent, sanitizedAnswers, driveInfo.passingScore);
-        usedProvider = `gemini:${geminiRes.modelName || "flash"}`;
-      } else {
-        throw new Error(`All Groq & Gemini keys failed: ${geminiRes.errorText}`);
-      }
-    }
-  } catch (err: any) {
-    console.error("[college-interview-evaluator] All AI providers failed:", err.message);
+  } catch (err) {
+    console.error("[college-interview-evaluator] Could not score:", (err as Error).message);
     // A score is never guessed; the student can try again.
     return errorResponse(503, "Scoring is not available right now. Please try again.");
   }
-
-  // ── Return Result ─────────────────────────────────────────────────────────
-  console.log(
-    `[college-interview-evaluator] Success for user ${user.id}: ` +
-    `score=${evalResult.overallScore}, provider=${usedProvider}`
-  );
-
-  return new Response(JSON.stringify(evalResult), {
-    status: 200,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
 });
-
-// ─── Prompt Builders ──────────────────────────────────────────────────────────
-
-function buildSystemPrompt(driveInfo: DriveInfo): string {
-  return `You are an expert institutional placement interviewer for ${driveInfo.collegeName}.
-You are evaluating a student for the role of ${driveInfo.targetRole}.
-The institutional passing benchmark is ${driveInfo.passingScore}%.
-
-Your task: Evaluate ALL answers provided in a single comprehensive batch evaluation.
-
-SCORING RULES:
-- Be evidence-based. Quote or reference specific parts of the student's answers.
-- Use the FULL 0-100 range based on merit. Avoid clustering everyone at 70-80.
-- A concise but precise answer can score higher than a long rambling one.
-- Empty or very short answers (< 10 words) must score below 40.
-- Coding answers: evaluate both correctness of approach AND code quality if code is present.
-
-MANDATORY OUTPUT FORMAT (pure JSON, no markdown, no code fences):
-{
-  "overallScore": number (0-100, weighted average),
-  "verdict": "SELECTED" or "NOT_SELECTED",
-  "overallFeedback": "3-4 sentence holistic assessment quoting specific answers",
-  "strengths": ["strength 1 with evidence", "strength 2", "strength 3"],
-  "improvements": ["area 1 with specific example", "area 2", "area 3"],
-  "perAnswerScores": [
-    {
-      "questionId": "string",
-      "score": number (0-100),
-      "aiFeedback": "1-2 sentence evidence-based feedback"
-    }
-  ],
-  "metrics": {
-    "technical_accuracy": number (0-100),
-    "communication": number (0-100),
-    "problem_solving": number (0-100)
-  }
-}
-
-The verdict must be "SELECTED" if overallScore >= ${driveInfo.passingScore}, else "NOT_SELECTED".`;
-}
-
-function buildUserPrompt(answers: AnswerInput[], driveInfo: DriveInfo): string {
-  const lines = answers.map((a, idx) =>
-    `--- Question ${idx + 1} [ID: ${a.questionId}] [Type: ${a.type}] [Difficulty: ${a.difficulty}] ---
-QUESTION: ${a.question}
-STUDENT ANSWER: ${a.studentAnswer || "(No answer provided)"}`
-  );
-
-  return `PLACEMENT DRIVE: ${driveInfo.driveTitle || driveInfo.targetRole} at ${driveInfo.collegeName}
-ROLE APPLIED FOR: ${driveInfo.targetRole}
-PASSING BENCHMARK: ${driveInfo.passingScore}%
-TOTAL QUESTIONS: ${answers.length}
-
-${lines.join("\n\n")}
-
-Please evaluate all ${answers.length} answers comprehensively and return the JSON scorecard.`;
-}
-
-// ─── Response Parsers ─────────────────────────────────────────────────────────
-
-function parseGroqResponse(
-  rawContent: string,
-  answers: AnswerInput[],
-  passingScore: number
-): EvalResult {
-  // Clean any accidental markdown fences
-  const cleaned = rawContent.replace(/```json\s*/gi, "").replace(/```\s*/gi, "").trim();
-
-  let parsed: any;
-  try {
-    parsed = JSON.parse(cleaned);
-  } catch {
-    // Try extracting JSON object from mixed content
-    const start = cleaned.indexOf("{");
-    const end = cleaned.lastIndexOf("}");
-    if (start === -1 || end === -1) throw new Error("No JSON found in Groq response");
-    parsed = JSON.parse(cleaned.substring(start, end + 1));
-  }
-
-  const rawOverall = Number(parsed.overallScore);
-  if (parsed.overallScore == null || !Number.isFinite(rawOverall)) throw new Error("The AI reply had no overall score");
-  const overallScore = clamp(rawOverall, 0, 100);
-
-  // Ensure perAnswerScores covers all questions
-  const perAnswerMap = new Map<string, PerAnswerScore>();
-  if (Array.isArray(parsed.perAnswerScores)) {
-    for (const item of parsed.perAnswerScores) {
-      if (item.questionId) {
-        const rawItemScore = Number(item.score);
-        perAnswerMap.set(String(item.questionId), {
-          questionId: String(item.questionId),
-          score: clamp(Number.isFinite(rawItemScore) ? rawItemScore : overallScore, 0, 100),
-          aiFeedback: String(item.aiFeedback || "Evaluated by AI."),
-        });
-      }
-    }
-  }
-
-  // Fill in any missing answers with default scores
-  const perAnswerScores: PerAnswerScore[] = answers.map((a) => {
-    return (
-      perAnswerMap.get(a.questionId) || {
-        questionId: a.questionId,
-        score: overallScore,
-        aiFeedback: "Score estimated based on overall performance.",
-      }
-    );
-  });
-
-  return {
-    overallScore,
-    verdict: overallScore >= passingScore ? "SELECTED" : "NOT_SELECTED",
-    overallFeedback: String(parsed.overallFeedback || "Evaluation completed."),
-    strengths: toStringArray(parsed.strengths, 3),
-    improvements: toStringArray(parsed.improvements, 3),
-    perAnswerScores,
-    metrics: {
-      technical_accuracy: clamp(Number.isFinite(Number(parsed.metrics?.technical_accuracy)) ? Number(parsed.metrics?.technical_accuracy) : overallScore, 0, 100),
-      communication: clamp(Number.isFinite(Number(parsed.metrics?.communication)) ? Number(parsed.metrics?.communication) : overallScore, 0, 100),
-      problem_solving: clamp(Number.isFinite(Number(parsed.metrics?.problem_solving)) ? Number(parsed.metrics?.problem_solving) : overallScore, 0, 100),
-    },
-  };
-}
-
-// ─── Utilities ────────────────────────────────────────────────────────────────
-
-function clamp(n: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, n));
-}
-
-function toStringArray(val: unknown, defaultLen: number): string[] {
-  if (Array.isArray(val) && val.length > 0) {
-    return val.slice(0, 6).map((v) => String(v));
-  }
-  return Array.from({ length: defaultLen }, (_, i) => `Point ${i + 1}`);
-}
 
 function errorResponse(status: number, message: string): Response {
   return new Response(JSON.stringify({ error: message }), {

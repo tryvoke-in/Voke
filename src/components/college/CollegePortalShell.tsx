@@ -9,7 +9,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { College, collegeService } from "@/services/collegeService";
 import { cn } from "@/lib/utils";
 
-export type CollegePortalSection = "students" | "drives" | "analytics" | "profile";
+export type CollegePortalSection = "students" | "drives" | "interviews" | "analytics" | "profile";
 
 interface CollegePortalShellProps {
   college: College | null;
@@ -25,6 +25,7 @@ interface CollegePortalShellProps {
 const NAV_ITEMS = [
   { id: "students", label: "Registered Students", icon: Users },
   { id: "drives", label: "Scheduled Interviews", icon: Calendar },
+  { id: "interviews", label: "Human Interviews", icon: Users },
   { id: "analytics", label: "Placement Analytics", icon: BarChart3 },
   { id: "profile", label: "College Profile", icon: Building2 },
 ] as const;
