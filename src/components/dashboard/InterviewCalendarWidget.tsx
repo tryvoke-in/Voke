@@ -443,19 +443,7 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
           {/* SECTION 1: SCHEDULED INTERVIEWS (Rendered ONLY if items exist) */}
           {interviewEvents.length > 0 && (
             <div className="space-y-3">
-              <div className="flex items-center justify-end">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => handleOpenAddDialog("interview")}
-                  className="h-7 px-2 text-[11px] text-[#0F6B38] dark:text-emerald-400 hover:text-[#0B572D] font-semibold cursor-pointer gap-1"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span className="hidden sm:inline">Add Interview</span>
-                </Button>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              <div className="flex flex-wrap gap-3">
                 {interviewEvents.map((evt) => {
                   const conf = EVENT_TYPE_CONFIG[evt.type] || EVENT_TYPE_CONFIG.interview;
                   const isAdminControlled = evt.source === "admin" || evt.isCollegeDrive;
@@ -466,7 +454,7 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
                       key={evt.id}
                       onClick={() => handleOpenEditDialog(evt)}
                       className={cn(
-                        "p-4 rounded-xl sm:rounded-2xl border transition-all duration-200 flex flex-col justify-between space-y-3 group relative shadow-xs",
+                        "w-full sm:w-[320px] p-3 rounded-xl border transition-all duration-200 flex flex-col justify-between space-y-2 group relative shadow-xs",
                         isAdminControlled
                           ? "bg-[#EDE9E1]/50 dark:bg-[#BDB8AD]/5 border-[#EDE9E1]/70 hover:border-[#CCC7BC]/80 dark:border-[#CCC7BC]/5 dark:hover:border-[#CCC7BC]/50"
                           : "bg-background/80 dark:bg-background/50 hover:bg-background border-border/60 hover:border-border cursor-pointer"
@@ -493,8 +481,8 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
                       </div>
 
                       {/* Title & Company & Role */}
-                      <div className="space-y-1.5">
-                        <h5 className="text-xs sm:text-sm font-bold text-foreground leading-snug group-hover:text-primary transition-colors line-clamp-2">
+                      <div className="space-y-1">
+                        <h5 className="text-[13px] font-bold text-foreground leading-snug group-hover:text-primary transition-colors line-clamp-2">
                           {evt.title}
                         </h5>
                         {evt.company && (
@@ -513,7 +501,7 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
 
                       {/* Details tags */}
                       {isAdminControlled && (
-                        <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        <div className="flex flex-wrap gap-1.5">
                           {evt.durationMinutes && (
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#E3DFD6] dark:bg-gray-900/90 text-foreground/80">
                               {evt.durationMinutes} Mins
@@ -606,7 +594,7 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
                               rel="noopener noreferrer"
                               onClick={(e) => e.stopPropagation()}
                               className={cn(
-                                "inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold tracking-tight transition-all duration-200 cursor-pointer shadow-xs",
+                                "inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-semibold tracking-tight transition-all duration-200 cursor-pointer shadow-xs",
                                 isAdminControlled
                                   ? "bg-[#0F6B38] hover:bg-[#0B572D] text-white hover:shadow-sm hover:shadow-[#0F6B38]/25 active:scale-[0.98]"
                                   : "bg-[#EAF3ED] hover:bg-[#0F6B38] text-[#0F6B38] hover:text-white border border-[#CFDDD2] active:scale-[0.98]"
@@ -625,6 +613,17 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
                     </div>
                   );
                 })}
+              <div className="ml-auto self-start">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => handleOpenAddDialog("interview")}
+                  className="h-7 px-2 text-[11px] text-[#0F6B38] dark:text-emerald-400 hover:text-[#0B572D] font-semibold cursor-pointer gap-1"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span className="hidden sm:inline">Add Interview</span>
+                </Button>
+              </div>
               </div>
             </div>
           )}
