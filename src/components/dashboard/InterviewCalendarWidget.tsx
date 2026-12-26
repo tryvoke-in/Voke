@@ -3,7 +3,7 @@ import {
   Calendar as CalendarIcon, Clock, Plus, Trash2, Edit3, 
   CheckCircle2, Circle, ExternalLink, Building2, Briefcase, 
   AlertCircle, ChevronDown, ChevronUp, Sparkles, 
-  Code2, Target, Search, Check, Bell, GraduationCap, Play, ShieldCheck
+  Code2, Target, Search, Check, Bell, Play, ShieldCheck
 } from "lucide-react";
 import { 
   format, addDays, parseISO, isToday, isTomorrow, 
@@ -95,7 +95,6 @@ interface InterviewCalendarWidgetProps {
 
 export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = ({ userEmail }) => {
   const [events, setEvents] = useState<CalendarEvent[]>([]);
-  const [matchedCollegeName, setMatchedCollegeName] = useState<string>("");
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [formData, setFormData] = useState<{
@@ -188,14 +187,13 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
 
     // Merge student's assigned college placement drives strictly if eligible
     if (activeEmail) {
-      const [student, studentDrives] = await Promise.all([
+      const [, studentDrives] = await Promise.all([
         collegeService.recordStudentRegistrationAsync({ email: activeEmail }).catch(() => null),
         collegeService.getStudentDrivesAsync(activeEmail).catch((err) => {
           console.warn("Could not load college interviews:", err);
           return [];
         })
       ]);
-      setMatchedCollegeName(student?.collegeName || "");
       const driveEvents: CalendarEvent[] = [];
 
       for (const drive of studentDrives) {
@@ -248,7 +246,6 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
 
       baseEvents = [...uniqueDriveEvents, ...userOnlyEvents];
     } else {
-      setMatchedCollegeName("");
       baseEvents = userOnlyEvents;
     }
 
@@ -406,11 +403,6 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
               <h3 className="text-base sm:text-lg font-bold tracking-tight text-foreground">
                 Upcoming Schedules
               </h3>
-              {matchedCollegeName && (
-                <Badge variant="outline" className="bg-[#EAF3ED] text-[#0F6B38] dark:text-emerald-400 border-[#CFDDD2] dark:border-emerald-500/30 text-[10px] font-medium py-0 px-2 h-5 flex items-center">
-                  <GraduationCap className="w-3 h-3 mr-1" /> {matchedCollegeName} Partner
-                </Badge>
-              )}
             </div>
           </div>
         </div>
