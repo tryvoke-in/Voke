@@ -1534,16 +1534,6 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                   size="lg"
                 />
 
-                {/* Subtitles: what the interviewer is saying, while they say it */}
-                {subtitle && (
-                  <p
-                    aria-live="polite"
-                    className="relative z-10 mb-3 max-h-32 max-w-[95%] overflow-y-auto rounded-xl bg-black/75 px-4 py-2.5 text-center text-sm font-medium leading-relaxed text-white shadow-lg"
-                  >
-                    {subtitle}
-                  </p>
-                )}
-
                 <div className="relative z-10 flex items-center justify-center gap-2 flex-wrap">
                   <div className="text-xs font-bold px-3.5 py-1 rounded-full border bg-muted/50 border-border flex items-center gap-2">
                     <div
@@ -1748,6 +1738,15 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                     </Button>
                   </div>
                 </>
+              )}
+            </div>
+
+            {/* Subtitles: what the interviewer is saying, while they say it. The height is held so nothing jumps. */}
+            <div className="flex min-h-[4.5rem] w-full items-start justify-center px-4" aria-live="polite">
+              {subtitle && (
+                <p className="max-w-3xl text-balance text-center text-lg font-semibold leading-relaxed text-foreground sm:text-xl">
+                  {subtitle}
+                </p>
               )}
             </div>
 
