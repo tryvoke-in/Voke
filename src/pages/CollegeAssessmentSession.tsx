@@ -25,6 +25,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { useGroqVoice } from "@/hooks/useGroqVoice";
 import { useInterviewVision } from "@/hooks/useInterviewVision";
 import { enterFullscreen, useCollegeProctoring } from "@/hooks/useCollegeProctoring";
+import { GazeWarning } from "@/components/college/GazeWarning";
 import { ProctoringOverlay } from "@/components/college/ProctoringOverlay";
 import { useTokenCounter } from "@/contexts/TokenContext";
 import { StandardVoiceBrain } from "@/services/voice/StandardVoiceBrain";
@@ -1666,6 +1667,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                       className="w-full h-full object-cover min-h-[320px] rounded-3xl transform -scale-x-100"
                     />
                     <VisionTelemetryHUD telemetry={visionTelemetry} alerts={visionAlerts} />
+                    <GazeWarning type={proctoring.gazeWarning} />
                   </>
                 ) : (
                   <div className="flex flex-col items-center justify-center gap-3 p-8 text-center min-h-[320px]">
@@ -1958,6 +1960,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                         className="w-full h-full object-cover transform -scale-x-100"
                       />
                       <VisionTelemetryHUD telemetry={visionTelemetry} alerts={visionAlerts} variant="minimal" />
+                      <GazeWarning type={proctoring.gazeWarning} compact />
                     </>
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-xs text-muted-foreground">

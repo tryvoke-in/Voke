@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
-import { GazeMonitor, type GazeFrame } from "@/services/proctoring/GazeMonitor";
+import { GazeMonitor, type GazeFrame, type GazeObservation } from "@/services/proctoring/GazeMonitor";
 import { MAX_WARNINGS, type ObservationType, type ProctoringEvent, type ProctoringReport, type WarningType } from "@/types/proctoring";
 import { AUTHORIZED_EMAILS, isLocalhost } from "@/utils/devTools";
 
@@ -27,7 +26,8 @@ const SAME_ACTION_MS = 2500;
 const FOCUS_GRACE_MS = 1500;
 const START_GRACE_MS = 5000;
 const CAMERA_GRACE_MS = 3000;
-const REMINDER_EVERY_MS = 15000;
+// The gaze warning stays this long after the student looks back, so they can read it.
+const GAZE_WARNING_LINGERS_MS = 5000;
 const MAX_EVENTS = 300;
 
 const emptyRecord = (): SavedRecord => ({ warnings: 0, ended: false, events: [] });
@@ -232,7 +232,9 @@ export function useCollegeProctoring({ driveId, studentEmail, isActive, isCamera
   }, [isWatching, warn, save]);
 
   // ── Eyes, head and camera: recorded for review, never a warning ────────────
-  const lastReminderAt = useRef(0);
+  const [gazeWarning, setGazeWarning] = useState<GazeObservation | null>(null);
+  const gazeTimer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(gazeTimer.current), []);
   const observe = useRef<(type: ObservationType, startedAt: number, durationMs: number) => void>(() => { });
   observe.current = (type, start, durationMs) => {
     addEvent(type, start, { durationSeconds: Math.max(1, Math.round(durationMs / 1000)) });
@@ -241,16 +243,14 @@ export function useCollegeProctoring({ driveId, studentEmail, isActive, isCamera
   if (!gaze.current) {
     gaze.current = new GazeMonitor(
       (type) => {
-        if (Date.now() - lastReminderAt.current < REMINDER_EVERY_MS) return;
-        lastReminderAt.current = Date.now();
-        toast.warning(
-          type === "FACE_NOT_VISIBLE"
-            ? "We can't see your face. Please sit in front of the camera."
-            : "Please keep your eyes on the screen. Looking away is recorded.",
-          { id: "proctoring-gaze", duration: 4000 }
-        );
+        clearTimeout(gazeTimer.current);
+        setGazeWarning(type);
       },
-      (episode) => observe.current(episode.type, episode.startedAt, episode.durationMs)
+      (episode) => {
+        observe.current(episode.type, episode.startedAt, episode.durationMs);
+        clearTimeout(gazeTimer.current);
+        gazeTimer.current = setTimeout(() => setGazeWarning(null), GAZE_WARNING_LINGERS_MS);
+      }
     );
   }
   gaze.current.allowLookingDown = isCoding;
@@ -304,6 +304,7 @@ export function useCollegeProctoring({ driveId, studentEmail, isActive, isCamera
     hasEnded,
     openWarning: isWatching ? openWarning : null,
     needsFullscreen: isWatching && canUseFullscreen() && !isFullscreen,
+    gazeWarning: isWatching ? gazeWarning : null,
     needsCamera: isWatching && !isCameraWorking,
     returnToInterview,
     addFrame,
