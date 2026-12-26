@@ -1544,7 +1544,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
           /* --- 1-ON-1 CONVERSATIONAL PRO VOICE & VISION STUDIO --- */
           <div className="flex-1 flex flex-col gap-4">
             {/* 1-on-1 Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 items-stretch md:h-[56vh] md:min-h-[340px] md:max-h-[540px]">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 items-stretch mb-4 sm:mb-7 md:h-[56vh] md:min-h-[340px] md:max-h-[540px]">
               {/* Tile 1: AI Interviewer */}
               <div className="relative bg-card/90 border border-border/80 rounded-3xl overflow-hidden shadow-xl flex flex-col items-center justify-end min-h-[320px] p-6">
                 <div className="absolute top-4 left-4 z-20 flex items-center gap-2 bg-background/90 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-border/80 text-xs font-bold text-foreground">
