@@ -3,6 +3,7 @@ import { getAdminClient, jsonResponse, rateLimit, requireUser, tooManyRequests }
 import { callGeminiPipeline } from "../_shared/gemini-pipeline.ts";
 import { callGroqWithRotation } from "../_shared/groq-key-pool.ts";
 import { answeredTopics, cleanText, evaluate, type ModelRequest, nextTurn } from "./core.ts";
+import { GROQ_MODEL } from "../_shared/groq-model.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -27,10 +28,10 @@ async function callModel(request: ModelRequest): Promise<string> {
   if (request.task === "turn") return gemini(request);
   // Scoring uses the larger model first, as the other college interviews do.
   const res = await callGroqWithRotation({
-    model: "llama-3.3-70b-versatile",
+    model: GROQ_MODEL,
     messages: [{ role: "system", content: request.system }, ...request.messages],
     temperature: 0.2,
-    maxTokens: 3500,
+    maxTokens: 4096,
     responseFormatJson: true,
     timeoutMs: 25_000,
   });

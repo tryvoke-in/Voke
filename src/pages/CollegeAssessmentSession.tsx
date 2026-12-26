@@ -4,16 +4,15 @@ import Editor from "@monaco-editor/react";
 import ReactMarkdown from "react-markdown";
 import { motion } from "motion/react";
 import {
-  Building2, Clock, Send, Mic, CheckCircle2, AlertCircle, Sparkles,
+  Clock, Send, Mic, CheckCircle2, AlertCircle, Sparkles,
   ArrowLeft, Loader2, Play, Volume2, Video, VideoOff, Camera, Code2, RefreshCw,
   Terminal, User, FileText, LogOut, ShieldCheck, ShieldAlert,
-  ChevronDown, ChevronUp, BookOpen
+  ChevronDown, ChevronUp, BookOpen, MessageSquare, Award
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
@@ -27,8 +26,11 @@ import { useInterviewVision } from "@/hooks/useInterviewVision";
 import { useAntiCheat } from "@/hooks/useAntiCheat";
 import { useTokenCounter } from "@/contexts/TokenContext";
 import { StandardVoiceBrain } from "@/services/voice/StandardVoiceBrain";
+import { INTERVIEWER_UNAVAILABLE, isInterviewerAvailable } from "@/services/voice/interviewerStatus";
 import { BusinessThinkingBrain } from "@/services/voice/BusinessThinkingBrain";
 import type { IVoiceBrain } from "@/services/voice/VoiceBrainInterface";
+import { ScoreCard, MetricCard } from "@/components/college/ResultsHero";
+import { Progress } from "@/components/ui/progress";
 import { ThinkingProfile } from "@/components/college/ThinkingProfile";
 import { loadUserProfileContext } from "@/utils/profileContext";
 import { clearPendingAuthRedirect, savePendingAuthRedirect } from "@/utils/authRedirect";
@@ -147,16 +149,14 @@ export default function CollegeAssessmentSession() {
     disconnect,
     isUserSpeaking,
     isAiSpeaking,
+    isThinking,
     volume,
     logs,
     sendHiddenContext,
-    sendMessage,
     submitCurrentSpeech,
     speakText,
     manualSubmitMode,
-    setManualSubmitMode,
-    speechRate,
-    setSpeechRate
+    setManualSubmitMode
   } = useGroqVoice({ brain: brainRef.current });
 
   const isConnected = status === LiveStatus.CONNECTED;
@@ -164,8 +164,6 @@ export default function CollegeAssessmentSession() {
   // Mode, Coding IDE, Typed Fallback & Transcript Drawer
   const [interviewMode, setInterviewMode] = useState<"voice" | "coding">("voice");
   const [isTranscriptOpen, setIsTranscriptOpen] = useState<boolean>(true);
-  const [typedReply, setTypedReply] = useState<string>("");
-  const [isSendingTyped, setIsSendingTyped] = useState<boolean>(false);
   const [isAllQuestionsDone, setIsAllQuestionsDone] = useState<boolean>(false);
   const [interviewerNote, setInterviewerNote] = useState<string | null>(null);
   const [problemStatement, setProblemStatement] = useState<string>(
@@ -231,6 +229,7 @@ export default function CollegeAssessmentSession() {
   const [showMandatoryFeedback, setShowMandatoryFeedback] = useState(false);
   const [hasCompletedFeedback, setHasCompletedFeedback] = useState(false);
 
+  const submittedCodeRef = useRef<string>("");
   const sessionStartTimeRef = useRef<number>(Date.now());
   const isEndingRef = useRef<boolean>(false);
   const earlyEndConfirmRef = useRef<number>(0);
@@ -651,6 +650,11 @@ export default function CollegeAssessmentSession() {
     }
   }, [logs, interviewMode, isOpenSequentialTrack, isBusinessTrack]);
 
+  // While coding, people think aloud and go quiet, so answers are sent with the button instead.
+  useEffect(() => {
+    setManualSubmitMode(interviewMode === "coding");
+  }, [interviewMode, setManualSubmitMode]);
+
   // Enter key shortcut to submit spoken speech (identical to Pro Studio)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -718,7 +722,12 @@ export default function CollegeAssessmentSession() {
       toast.error("You have already completed this assessment. Re-attempts are not allowed.");
       return;
     }
+    if (!(await isInterviewerAvailable())) {
+      toast.error(INTERVIEWER_UNAVAILABLE, { duration: 10000 });
+      return;
+    }
 
+    submittedCodeRef.current = "";
     isEndingRef.current = false;
     setIsAllQuestionsDone(false);
     hasNotifiedCompletionRef.current = false;
@@ -735,8 +744,7 @@ export default function CollegeAssessmentSession() {
       const totalSeconds = (drive.durationMinutes || 20) * 60;
       setTimeLeftSeconds(totalSeconds);
       businessBrainRef.current = new BusinessThinkingBrain(drive.id, studentName, () => totalSeconds - timeLeftRef.current);
-      setManualSubmitMode(true);
-      toast.info("Take your time to think. Press Enter or Send Speech when you finish each answer.", { duration: 9000 });
+      toast.info("Just talk naturally. The interviewer replies when you stop. Need a moment? Say \"let me think\".", { duration: 9000 });
       await connect({
         // The unique start keeps an earlier, unfinished attempt from being mixed into this one.
         systemPrompt: `${crypto.randomUUID()} business thinking interview`,
@@ -818,19 +826,6 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
     await connect({ systemPrompt: techPrompt, initialGreeting: greeting });
   };
 
-  const handleSendTypedReply = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    const text = typedReply.trim();
-    if (!text || !isConnected || isSendingTyped) return;
-    setIsSendingTyped(true);
-    setTypedReply("");
-    try {
-      await sendMessage(text);
-    } finally {
-      setIsSendingTyped(false);
-    }
-  };
-
   const handleRunCode = async () => {
     setIsRunningCode(true);
     setCodeOutput("Executing code...\n");
@@ -859,12 +854,23 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
     setIsSubmittingCode(true);
     try {
       const prompt = `USER SUBMITTED CODE (${codeLanguage}):\n\`\`\`${codeLanguage}\n${code}\n\`\`\`\n\nOUTPUT:\n${codeOutput || "(No console output)"}\n\nINSTRUCTION: React concisely and ask a sharp follow-up question about their time/space complexity, data structure choice, or edge cases.`;
+      submittedCodeRef.current = `(${codeLanguage})\n${code}\nOutput: ${codeOutput || "none"}`;
       await sendHiddenContext(prompt);
       toast.success("Code submitted for interviewer review!");
     } catch {
       toast.error("Failed to submit code to interviewer.");
     } finally {
       setIsSubmittingCode(false);
+    }
+  };
+
+  /** Tries once more by itself, then waits for the student to press "Try again". */
+  const waitBeforeRescoring = async (attempt: number) => {
+    if (attempt % 2 === 1) {
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+    } else {
+      await new Promise<void>((resolve) => setRetryScoring(() => resolve));
+      setRetryScoring(null);
     }
   };
 
@@ -887,12 +893,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
         };
       }
       console.warn(`[CollegeAssessment] Scoring attempt ${attempt} failed:`, error);
-      if (attempt % 2 === 1) {
-        await new Promise((resolve) => setTimeout(resolve, 2500));
-      } else {
-        await new Promise<void>((resolve) => setRetryScoring(() => resolve));
-        setRetryScoring(null);
-      }
+      await waitBeforeRescoring(attempt);
     }
   };
 
@@ -1004,11 +1005,14 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
           content: stripControlTags(l.text || "")
         }))
         .filter((m) => m.content.length > 0);
+      if (submittedCodeRef.current) {
+        formattedMessages.push({ role: "user", content: `Code I submitted:\n${submittedCodeRef.current}` });
+      }
 
       // Call distributed load-balanced College Evaluator (5-key Groq Redis pool + Gemini failover)
       // AND evaluate-interview (multi-key Gemini + Groq pool) in parallel when responses exist
       if (userResponses.length > 0) {
-        const [batchRes, proEvalRes] = await Promise.all([
+        const runEvaluation = () => Promise.all([
           supabase.functions
             .invoke("college-interview-evaluator", {
               body: {
@@ -1038,8 +1042,16 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
             .catch(() => ({ data: null, error: true })),
         ]);
 
-        const batchData = !batchRes.error ? batchRes.data : null;
-        const proData = !proEvalRes.error ? proEvalRes.data : null;
+        // A score is never guessed: if neither evaluator answers, the student can try again.
+        let batchData: any = null;
+        let proData: any = null;
+        for (let attempt = 1; ; attempt++) {
+          const [batchRes, proEvalRes] = await runEvaluation();
+          batchData = !batchRes.error && typeof batchRes.data?.overallScore === "number" ? batchRes.data : null;
+          proData = !proEvalRes.error && typeof proEvalRes.data?.score === "number" ? proEvalRes.data : null;
+          if (batchData || proData) break;
+          await waitBeforeRescoring(attempt);
+        }
 
         if (batchData && typeof batchData.overallScore === "number") {
           calculatedScore = Math.round(batchData.overallScore);
@@ -1086,9 +1098,6 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
           }
         }
 
-        if (!batchData && !proData) {
-          setAiEvalError("AI evaluation delayed — preliminary competency scores applied.");
-        }
       }
     } catch (evalErr) {
       console.warn("[CollegeAssessment] Remote evaluation note:", evalErr);
@@ -1290,20 +1299,13 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
     <div className="min-h-screen bg-background text-foreground flex flex-col font-sans selection:bg-primary/20">
       {/* Top Studio Header */}
       <header className="sticky top-0 z-50 bg-background/85 backdrop-blur-xl border-b border-border/80 px-4 sm:px-6 py-3 flex items-center justify-between">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-primary/15 border border-primary/30 flex items-center justify-center text-primary shrink-0">
-            <Building2 className="w-5 h-5" />
-          </div>
+        <div className="flex items-center gap-2.5 min-w-0">
+          <img src="/images/voke_logo.png" alt="Voke" className="w-7 h-7 sm:w-8 sm:h-8 object-contain shrink-0" />
           <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-sm sm:text-base font-bold text-foreground tracking-tight truncate">
-                {drive?.collegeName || "Campus Assessment"}
-              </h1>
-              <Badge className="bg-gradient-to-r from-[#0F6B38] to-emerald-600 text-white text-[10px] uppercase font-mono tracking-wider border-0">
-                College Voice Studio
-              </Badge>
-            </div>
-            <p className="text-[11px] text-muted-foreground truncate max-w-xs sm:max-w-md">
+            <h1 className="text-sm sm:text-base font-bold text-foreground tracking-tight truncate">
+              {drive?.collegeName || "Campus Assessment"}
+            </h1>
+            <p className="text-[11px] text-muted-foreground truncate max-w-[200px] sm:max-w-md">
               {drive?.title || "Placement Interview"} •{" "}
               <span className="text-primary font-medium">{drive?.targetRole || roleParam}</span>
             </p>
@@ -1311,13 +1313,6 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          {!isOpenSequentialTrack && (
-            <div className="hidden md:flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-xs font-semibold">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Benchmark: {drive?.passingScore || 75}%</span>
-            </div>
-          )}
-
           {isConnected && (
             <div
               className={`hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-semibold ${
@@ -1378,148 +1373,129 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
           </div>
         ) : isCompleted ? (
           <motion.div
-            initial={{ opacity: 0, scale: 0.96 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="max-w-3xl w-full mx-auto space-y-6 py-6"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="w-full max-w-6xl mx-auto py-6 pb-40"
           >
-            <div className="p-8 rounded-3xl text-center space-y-4 shadow-2xl border bg-card border-primary/30">
-              <div className="flex justify-center">
-                <div className="w-20 h-20 rounded-3xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-500">
-                  <CheckCircle2 className="w-10 h-10" />
-                </div>
+            <div className="grid lg:grid-cols-3 gap-6 lg:gap-8">
+              {/* Left column: score + transcript */}
+              <div className="lg:col-span-1 space-y-6">
+                <ScoreCard
+                  score={finalScore}
+                  title={isOpenSequentialTrack ? "Interview Submitted" : "Interview Score"}
+                  showScore={!isOpenSequentialTrack}
+                  syncing={isVideoSyncing}
+                />
+
+                <Card className="bg-card dark:bg-card/30 backdrop-blur-xl border-border dark:border-border/50 shadow-sm overflow-hidden flex flex-col max-h-[500px]">
+                  <CardHeader className="pb-2">
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <MessageSquare className="w-5 h-5 text-sky-700 dark:text-sky-500" />
+                      Transcript
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="flex-1 overflow-y-auto p-4 space-y-4">
+                    {logs.length > 0 ? (
+                      logs.map((log, idx) => (
+                        <div key={idx} className={`flex ${log.role === "user" ? "justify-end" : "justify-start"}`}>
+                          <div
+                            className={`max-w-[85%] rounded-2xl px-4 py-2 text-sm ${
+                              log.role === "user"
+                                ? "bg-primary/10 text-foreground dark:bg-primary/20 rounded-tr-sm"
+                                : "bg-muted text-foreground dark:bg-muted/50 dark:text-muted-foreground rounded-tl-sm"
+                            }`}
+                          >
+                            {log.text}
+                          </div>
+                        </div>
+                      ))
+                    ) : (
+                      <p className="text-muted-foreground text-center italic text-sm">No transcript available.</p>
+                    )}
+                  </CardContent>
+                </Card>
               </div>
 
-              <div className="space-y-1.5">
-                <Badge className="text-xs px-3 py-1 font-bold uppercase tracking-widest bg-primary/15 text-primary border-primary/30">
-                  Assessment Submitted
-                </Badge>
-                <h2 className="text-2xl sm:text-3xl font-extrabold text-foreground pt-1">
-                  {isOpenSequentialTrack
-                    ? "Thank You — Interview Submitted!"
-                    : `Interview Completed — Score: ${finalScore}%`}
-                </h2>
-                <p className="text-xs sm:text-sm text-muted-foreground max-w-lg mx-auto leading-relaxed">
+              {/* Right column: detailed analysis */}
+              <div className="lg:col-span-2 space-y-6">
+                <p className="text-sm text-muted-foreground leading-relaxed">
                   {isOpenSequentialTrack
                     ? `Your full conversation, recorded video, and non-verbal analytics have been synced to ${drive?.collegeName || "the Recruitment Portal"} for review.`
-                    : `Your overall score (${finalScore}%), full transcript, video recording, and non-verbal scorecard have been saved to ${drive?.collegeName || "the Placement Portal"}.`}
+                    : `Your score, full transcript, video recording, and non-verbal scorecard have been saved to ${drive?.collegeName || "the Placement Portal"}.`}
                 </p>
-                {isVideoSyncing && (
-                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-medium mt-2">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    Finalizing recorded video upload — please keep this tab open for a few seconds...
+
+                {!isOpenSequentialTrack && finalMetrics && (
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <MetricCard label="Communication" value={finalMetrics.communication} kind="communication" />
+                    <MetricCard label="Problem Solving" value={finalMetrics.problem_solving} kind="problem" />
                   </div>
                 )}
-              </div>
 
-              {!isOpenSequentialTrack && finalMetrics && (
-                <div className="grid grid-cols-3 gap-3 max-w-md mx-auto pt-2">
-                  <div className="p-3.5 rounded-2xl bg-muted/50 border border-border space-y-0.5">
-                    <div className="text-[10px] text-muted-foreground uppercase font-semibold">Overall</div>
-                    <div className="text-2xl font-extrabold font-mono text-primary">{finalScore}%</div>
+                {aiEvalError && (
+                  <div className="flex items-center gap-2 text-amber-600 dark:text-amber-300 text-xs">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{aiEvalError}</span>
                   </div>
-                  <div className="p-3.5 rounded-2xl bg-muted/50 border border-border space-y-0.5">
-                    <div className="text-[10px] text-muted-foreground uppercase font-semibold">Communication</div>
-                    <div className="text-2xl font-extrabold font-mono text-foreground">
-                      {finalMetrics.communication}%
-                    </div>
-                  </div>
-                  <div className="p-3.5 rounded-2xl bg-muted/50 border border-border space-y-0.5">
-                    <div className="text-[10px] text-muted-foreground uppercase font-semibold">Problem Solving</div>
-                    <div className="text-2xl font-extrabold font-mono text-foreground">
-                      {finalMetrics.problem_solving}%
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
+                )}
 
-            {aiEvalError && (
-              <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-300 text-xs">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{aiEvalError}</span>
-              </div>
-            )}
+                <ThinkingProfile scores={thinkingScores} />
 
-            <ThinkingProfile scores={thinkingScores} />
+                {savedVisionReport && <NonVerbalScorecard report={savedVisionReport} />}
 
-            {savedVisionReport && <NonVerbalScorecard report={savedVisionReport} />}
-
-            {!isOpenSequentialTrack && (
-              <Card className="bg-card border-border shadow-xl">
-                <CardHeader className="p-5 pb-3 border-b border-border">
-                  <CardTitle className="text-sm font-bold flex items-center gap-2">
-                    <FileText className="w-4 h-4 text-primary" />
-                    {isBusinessTrack ? `Your answers (${evaluatedAnswers.length} topics)` : `Conversation & Competency Review (${evaluatedAnswers.length} Exchanges)`}
-                  </CardTitle>
-                  <CardDescription className="text-xs text-muted-foreground whitespace-pre-line">
-                    {finalFeedbackText}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="p-5 space-y-3">
-                  {evaluatedAnswers.map((item, idx) => (
-                    <div key={idx} className="p-4 rounded-xl bg-muted/30 border border-border/70 space-y-2 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-primary">{isBusinessTrack ? "Topic" : "Turn"} {idx + 1}: {item.question}</span>
-                        <Badge variant="outline" className="text-[10px] font-mono">
-                          {item.score}%
-                        </Badge>
-                      </div>
-                      <p className="text-muted-foreground italic">{item.studentAnswer}</p>
-                      {item.aiFeedback && (
-                        <p className="text-foreground/90 bg-primary/5 p-2 rounded-lg border border-primary/15">
-                          {item.aiFeedback}
-                        </p>
+                {!isOpenSequentialTrack && (
+                  <Card className="bg-card dark:bg-blue-500/5 border-blue-600/40 dark:border-blue-500/20">
+                    <CardHeader>
+                      <CardTitle className="text-lg flex items-center gap-2">
+                        <Award className="w-5 h-5 text-blue-700 dark:text-blue-500" />
+                        {isBusinessTrack ? `Your Answers (${evaluatedAnswers.length} topics)` : `Key Feedback (${evaluatedAnswers.length} exchanges)`}
+                      </CardTitle>
+                      {finalFeedbackText && (
+                        <CardDescription className="text-sm whitespace-pre-line leading-relaxed">{finalFeedbackText}</CardDescription>
                       )}
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
-            )}
+                    </CardHeader>
+                    <CardContent className="space-y-5">
+                      {evaluatedAnswers.map((item, idx) => (
+                        <div key={idx} className="space-y-2">
+                          <div className="flex items-start justify-between gap-3">
+                            <h4 className="text-sm font-semibold text-foreground leading-snug">
+                              <span className="text-primary mr-1.5">{idx + 1}.</span>
+                              {item.question}
+                            </h4>
+                            <span className="text-sm font-bold font-mono tabular-nums shrink-0">{item.score}%</span>
+                          </div>
+                          <Progress value={item.score} className="h-1.5 bg-muted" />
+                          <p className="border-l-2 border-border pl-3 text-sm italic text-muted-foreground leading-relaxed">
+                            {item.studentAnswer || "No answer recorded"}
+                          </p>
+                          {item.aiFeedback && (
+                            <p className="text-sm text-foreground/80 dark:text-muted-foreground leading-relaxed">{item.aiFeedback}</p>
+                          )}
+                        </div>
+                      ))}
+                    </CardContent>
+                  </Card>
+                )}
 
-            <div className="flex justify-center pt-2">
-              <Button
-                onClick={() => {
-                  if (showMandatoryFeedback && !hasCompletedFeedback) {
-                    toast.error("Please complete the compulsory interview feedback before exiting.");
-                    return;
-                  }
-                  navigate("/dashboard");
-                }}
-                className="font-semibold text-xs h-10 px-6 rounded-xl"
-              >
-                <ArrowLeft className="w-4 h-4 mr-1.5" /> Return to Dashboard
-              </Button>
+                <div className="flex justify-center pt-2">
+                  <Button
+                    onClick={() => {
+                      if (showMandatoryFeedback && !hasCompletedFeedback) {
+                        toast.error("Please complete the compulsory interview feedback before exiting.");
+                        return;
+                      }
+                      navigate("/dashboard");
+                    }}
+                    className="font-semibold text-xs h-10 px-6 rounded-xl"
+                  >
+                    <ArrowLeft className="w-4 h-4 mr-1.5" /> Return to Dashboard
+                  </Button>
+                </div>
+              </div>
             </div>
           </motion.div>
         ) : interviewMode === "voice" ? (
           /* --- 1-ON-1 CONVERSATIONAL PRO VOICE & VISION STUDIO --- */
           <div className="flex-1 flex flex-col gap-4">
-            {/* Track Badges */}
-            <div className="flex items-center justify-between flex-wrap gap-2 px-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                {isAmbassadorRole ? (
-                  <Badge className="bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30 text-xs px-2.5 py-1">
-                    Campus Ambassador Track (Conversational Voice • Non-Technical)
-                  </Badge>
-                ) : isRoleHiringDrive ? (
-                  <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 text-xs px-2.5 py-1">
-                    {drive?.targetRole || roleParam} • Role Hiring Conversational Track
-                  </Badge>
-                ) : isBusinessTrack ? (
-                  <Badge className="bg-primary/15 text-primary border-primary/30 text-xs px-2.5 py-1">
-                    Business Thinking • No right or wrong answers
-                  </Badge>
-                ) : (
-                  <Badge className="bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30 text-xs px-2.5 py-1">
-                    Technical Placement Track • Conversational + Live Code + Eye Tracking
-                  </Badge>
-                )}
-              </div>
-              <Badge variant="outline" className="text-[11px] font-mono">
-                Video + Eye/Posture + Anti-Cheat Active
-              </Badge>
-            </div>
-
             {/* 1-on-1 Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 flex-1 min-h-[340px] items-stretch">
               {/* Tile 1: AI Interviewer */}
@@ -1565,7 +1541,9 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                     <span>
                       {isAiSpeaking
                         ? "Interviewer Speaking..."
-                        : isUserSpeaking
+                        : isThinking
+                          ? "Thinking..."
+                          : isUserSpeaking
                           ? "Listening to you..."
                           : isConnected
                             ? "Ready & Listening"
@@ -1678,7 +1656,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                       className="h-10 rounded-xl bg-[#0F6B38]/10 hover:bg-[#0F6B38]/20 text-[#0F6B38] dark:text-emerald-400 border-[#0F6B38]/30 font-semibold text-xs gap-1.5"
                     >
                       <Send className="w-3.5 h-3.5" />
-                      <span>Send Speech (Enter ↵)</span>
+                      <span>Send now</span>
                     </Button>
 
                     <Button
@@ -1687,19 +1665,19 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                         setManualSubmitMode(next);
                         toast.info(
                           next
-                            ? "Think Mode ON: AI won't auto-submit on pauses — press Enter or Send Speech when finished."
-                            : "Auto Submit ON: AI submits after a ~4.8s speaking pause."
+                            ? "The interviewer now waits until you press Enter or Send now."
+                            : "The interviewer now replies when you stop talking."
                         );
                       }}
                       variant={manualSubmitMode ? "default" : "outline"}
                       size="sm"
-                      title="Toggle Manual Submit so pauses while thinking do not cut off your answer"
+                      title="Choose whether the interviewer replies when you stop talking, or only when you send your answer"
                       className={`h-10 rounded-xl text-xs font-semibold gap-1.5 ${
                         manualSubmitMode ? "bg-amber-600 hover:bg-amber-500 text-white border-amber-500" : ""
                       }`}
                     >
                       <Clock className="w-3.5 h-3.5" />
-                      <span>{manualSubmitMode ? "Think Mode: Manual" : "Think Mode: Auto"}</span>
+                      <span>{manualSubmitMode ? "Reply: when I send" : "Reply: automatic"}</span>
                     </Button>
 
                     <Button
@@ -1716,34 +1694,6 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                     >
                       <Volume2 className="w-3.5 h-3.5 text-primary" />
                       <span className="hidden sm:inline">Repeat</span>
-                    </Button>
-
-                    <Button
-                      onClick={() => {
-                        const nextRate = speechRate === 1.0 ? 0.85 : speechRate === 0.85 ? 1.15 : 1.0;
-                        setSpeechRate(nextRate);
-                        toast.info(`AI voice speed set to ${nextRate}x`);
-                      }}
-                      variant="outline"
-                      size="sm"
-                      title="Cycle AI voice speed (0.85x / 1.0x / 1.15x)"
-                      className="h-10 rounded-xl text-xs font-mono font-semibold px-2.5"
-                    >
-                      {speechRate}x
-                    </Button>
-
-                    <Button
-                      onClick={toggleCamera}
-                      variant="outline"
-                      size="sm"
-                      className="h-10 rounded-xl text-xs font-semibold gap-1.5"
-                    >
-                      {isCameraOn ? (
-                        <Video className="w-3.5 h-3.5 text-emerald-500" />
-                      ) : (
-                        <VideoOff className="w-3.5 h-3.5 text-red-500" />
-                      )}
-                      <span className="hidden sm:inline">{isCameraOn ? "Camera On" : "Camera Off"}</span>
                     </Button>
 
                     {!isOpenSequentialTrack && !isBusinessTrack && (
@@ -1780,26 +1730,6 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                       <span>End Interview</span>
                     </Button>
                   </div>
-
-                  {/* Hybrid Type-to-Reply Fallback */}
-                  <form onSubmit={handleSendTypedReply} className="w-full max-w-2xl flex items-center gap-2 mt-1">
-                    <Input
-                      value={typedReply}
-                      onChange={(e) => setTypedReply(e.target.value)}
-                      placeholder="Optional: Type your response if you can't use microphone..."
-                      className="h-9 text-xs bg-card/90 border-border/80 rounded-xl"
-                      disabled={isSendingTyped}
-                    />
-                    <Button
-                      type="submit"
-                      size="sm"
-                      variant="secondary"
-                      disabled={!typedReply.trim() || isSendingTyped}
-                      className="h-9 px-3 rounded-xl text-xs font-semibold shrink-0"
-                    >
-                      <Send className="w-3.5 h-3.5 mr-1" /> Send
-                    </Button>
-                  </form>
                 </>
               )}
             </div>

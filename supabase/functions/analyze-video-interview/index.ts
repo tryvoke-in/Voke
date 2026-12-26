@@ -3,6 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { encode as base64Encode } from "https://deno.land/std@0.168.0/encoding/base64.ts";
 import { callGeminiPipeline } from "../_shared/gemini-pipeline.ts";
 import { requireUser, rateLimit, tooManyRequests, getAuthUser, clientIp } from "../_shared/auth.ts";
+import { GROQ_MODEL, GROQ_REASONING } from "../_shared/groq-model.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -287,9 +288,11 @@ ANALYSIS REQUIREMENTS:
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
-              model: "llama-3.3-70b-versatile",
+              model: GROQ_MODEL,
+              ...GROQ_REASONING,
               messages: [{ role: "user", content: analysisPrompt }],
               temperature: 0.3,
+              max_completion_tokens: 2500,
               response_format: { type: "json_object" },
             }),
           });

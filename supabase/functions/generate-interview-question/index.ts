@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { callGeminiPipeline } from "../_shared/gemini-pipeline.ts";
 import { requireUser, rateLimit, tooManyRequests, getAuthUser, clientIp } from "../_shared/auth.ts";
+import { GROQ_MODEL, GROQ_REASONING } from "../_shared/groq-model.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -158,9 +159,11 @@ serve(async (req) => {
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
-              model: "llama-3.3-70b-versatile",
+              model: GROQ_MODEL,
+              ...GROQ_REASONING,
               messages: formattedMessages,
               temperature: 0.7,
+              max_completion_tokens: 1500,
               response_format: { type: "json_object" },
             }),
           });
@@ -171,7 +174,7 @@ serve(async (req) => {
               success = true;
               providerInfo = {
                 provider: "Groq AI (Fallback)",
-                model: "llama-3.3-70b-versatile",
+                model: GROQ_MODEL,
                 keyLabel: "Groq Fallback Key",
                 isFallbackKey: true
               };

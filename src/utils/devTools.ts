@@ -9,7 +9,5 @@ export const AUTHORIZED_EMAILS = [
 
 export const isLocalhost = typeof window !== 'undefined' && (
   window.location.hostname === 'localhost' ||
-  window.location.hostname === '127.0.0.1' ||
-  window.location.hostname.includes('ngrok') ||
-  localStorage.getItem('voke_dev_mode') === 'true'
+  window.location.hostname === '127.0.0.1'
 );

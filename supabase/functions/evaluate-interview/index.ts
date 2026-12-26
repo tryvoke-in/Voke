@@ -1,6 +1,7 @@
 import { callGeminiPipeline } from "../_shared/gemini-pipeline.ts";
 import { callGroqWithRotation } from "../_shared/groq-key-pool.ts";
 import { requireUser, rateLimit, tooManyRequests, getAuthUser, clientIp } from "../_shared/auth.ts";
+import { GROQ_MODEL } from "../_shared/groq-model.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -171,7 +172,7 @@ Deno.serve(async (req: Request) => {
       console.warn("Gemini pipeline failed on all keys. Falling back to load-balanced Groq pool...");
       try {
         const groqRes = await callGroqWithRotation({
-          model: "llama-3.3-70b-versatile",
+          model: GROQ_MODEL,
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: geminiContents[0].parts[0].text }
@@ -181,7 +182,7 @@ Deno.serve(async (req: Request) => {
         });
         if (groqRes.ok && groqRes.aiContent) {
           aiContent = groqRes.aiContent;
-          providerUsed = `(llama-3.3-70b • groq_${(groqRes.keyIndex ?? 0) + 1})`;
+          providerUsed = `(${GROQ_MODEL} • groq_${(groqRes.keyIndex ?? 0) + 1})`;
           success = true;
         }
       } catch (groqErr) {

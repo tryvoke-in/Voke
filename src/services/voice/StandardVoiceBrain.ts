@@ -71,7 +71,7 @@ function extractCoreQuestionPart(text: string): string {
 /**
  * Returns true if candidateResponse repeats the same question as any earlier assistant turn.
  */
-export function isDuplicateAssistantQuestion(candidateResponse: string, previousAssistantMessages: string[]): boolean {
+export function isDuplicateAssistantQuestion(candidateResponse: string, previousAssistantMessages: string[], allowFollowUps = false): boolean {
     const cleanCandidateFull = normalizeTextForComparison(candidateResponse);
     if (!cleanCandidateFull) return false;
     if (cleanCandidateFull.includes(STATIC_EMERGENCY_QUESTION)) return true;
@@ -114,6 +114,11 @@ export function isDuplicateAssistantQuestion(candidateResponse: string, previous
             const union = new Set([...candidateTokens, ...prevTokenSet]).size;
             const jaccard = union > 0 ? intersection / union : 0;
             const overlapMin = intersection / Math.min(candidateTokens.length, prevTokenSet.size);
+            // A follow-up shares its subject with the last question, so only near-identical wording counts.
+            if (allowFollowUps) {
+                if (jaccard >= 0.75) return true;
+                continue;
+            }
             if (jaccard >= 0.45 || overlapMin >= 0.55 || intersection >= 5) {
                 return true;
             }
@@ -259,10 +264,12 @@ export function computeSequentialPlanProgress(
     return { askedMask, answeredMask, nextUnaskedIdx, remainingCount, canProbeOnce };
 }
 
+/** The coding round starts at 20 minutes and gets 15 minutes. */
+const CODING_ENDS_AT_MINUTES = 35;
+
 export class StandardVoiceBrain implements IVoiceBrain {
     private sessionStartTimeMs: number | null = null;
-    private hasTriggeredCoding: boolean = false;
-    
+
     async generateNextQuestion(
         fullMessages: { role: 'user' | 'assistant' | 'system'; content: string }[],
         sysPrompt: string,
@@ -293,10 +300,16 @@ export class StandardVoiceBrain implements IVoiceBrain {
 
         const orderedPlan = extractOrderedPlan(sysPrompt);
         const isOpenSequential = isCollegeTechnical || isAmbassadorOrNonTech || isRoleHiring || orderedPlan.length > 0;
+        // Submitted code and other page events arrive as hidden system messages; the interviewer must see them.
+        fullMessages = fullMessages.map((m) =>
+            m.role === "system" && m.content.startsWith("[HIDDEN CONTEXT]")
+                ? { role: "user" as const, content: m.content.replace(/^\[HIDDEN CONTEXT\]:\s*/, "") }
+                : m
+        );
         const nonSystemMessages = fullMessages.filter((m) => m.role !== "system");
+        const codingGiven = nonSystemMessages.some((m) => m.role === "assistant" && m.content.includes("[START_CODING]"));
         if (nonSystemMessages.length <= 2) {
             this.sessionStartTimeMs = Date.now();
-            this.hasTriggeredCoding = false;
         }
         const userTurnCount = nonSystemMessages.filter((m) => m.role === "user").length;
         const targetMatch = sysPrompt.match(/\[TARGET_QUESTIONS:(\d+)\]/);
@@ -371,12 +384,13 @@ HOW TO RESPOND THIS TURN (EXACT PRO CONVERSATIONAL STYLE):
 3. ${codingRule} Keep spoken response natural & concise (under ~45 words) ending with ONE clear question.]`;
             }
         } else {
-            if (elapsedMinutes >= 20 && elapsedMinutes < 25) {
-                timeDirective = "\n\n[SYSTEM NOTE: The 20-minute theoretical portion is complete. In your next response, you MUST say '[START_CODING]' and give a standard Data Structures & Algorithms (DSA) coding problem. Provide a clear problem statement, sample input, and sample output.]";
-                this.hasTriggeredCoding = true;
-            } else if (elapsedMinutes >= 25) {
+            if (codingGiven && elapsedMinutes < CODING_ENDS_AT_MINUTES) {
+                timeDirective = "\n\n[SYSTEM NOTE: CODING PHASE. The coding problem has already been given. Do NOT give another problem and do NOT output [START_CODING]. Talk about their approach and the code they submitted: ask ONE question about their choices, complexity or edge cases. If they are stuck, give ONE small hint. When the solution has been discussed enough, thank them, tell them to click the red \"End Interview\" button, and end with '[VERDICT:PASS]' or '[VERDICT:FAIL]'.]";
+            } else if (!codingGiven && elapsedMinutes >= 20) {
+                timeDirective = "\n\n[SYSTEM NOTE: CODING PHASE. The 20-minute theoretical portion is complete. In your next response, you MUST say '[START_CODING]' and give a standard Data Structures & Algorithms (DSA) coding problem. Provide a clear problem statement, sample input, and sample output.]";
+            } else if (codingGiven) {
                 timeDirective = "\n\n[SYSTEM NOTE: The interview time limit is up. Thank the candidate warmly, tell them to click the red \"End Interview\" button on screen to submit, and end with '[VERDICT:PASS]' or '[VERDICT:FAIL]'. Do not ask any more questions.]";
-            } else if (!this.hasTriggeredCoding) {
+            } else {
                 timeDirective = "\n\n[SYSTEM NOTE: Current Phase = THEORETICAL & ARCHITECTURAL DEPTH. You MUST ask purely theoretical, conceptual, and architectural questions about their domain, technical stack, internals, or project architecture. DO NOT ask coding problems, DSA puzzle questions, or ask the candidate to write code. Only verbal theoretical questions are allowed.]";
             }
         }
@@ -465,7 +479,10 @@ HOW TO RESPOND THIS TURN (EXACT PRO CONVERSATIONAL STYLE):
 
             if (!edgeErr && responseText && typeof responseText === 'string' && responseText.trim().length > 0 && !isErrorLeak) {
                 const trimmedEdge = responseText.trim();
-                if (!isQuestionAlreadyAsked(trimmedEdge, previousAssistantQuestions, orderedPlan, askedMask)) {
+                const repeated = isOpenSequential
+                    ? isQuestionAlreadyAsked(trimmedEdge, previousAssistantQuestions, orderedPlan, askedMask)
+                    : isDuplicateAssistantQuestion(trimmedEdge, previousAssistantQuestions, true);
+                if (!repeated) {
                     aiText = trimmedEdge;
                     console.log('✓ Edge Function generated question:', aiText, 'API:', detectedLabel || '(edge function)');
                 } else {
@@ -592,8 +609,8 @@ HOW TO RESPOND THIS TURN (EXACT PRO CONVERSATIONAL STYLE):
                         : "Got it, thank you.";
                 aiText = `${safeAck} Moving to question #${nextUnaskedIdx + 1}: ${prefixedPlanned}`;
             }
-        } else if (aiText && isDuplicateAssistantQuestion(aiText, previousAssistantQuestions)) {
-            aiText = "Thank you for explaining that. Let's continue with your next project experience or architectural trade-off you haven't shared yet.";
+        } else if (aiText && isDuplicateAssistantQuestion(aiText, previousAssistantQuestions, !isOpenSequential)) {
+            aiText = "Let me ask about something different. What would you change if you built your last project again, and why?";
         }
 
         return { text: aiText, apiLabel };

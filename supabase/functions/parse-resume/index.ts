@@ -1,6 +1,7 @@
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { GROQ_MODEL, GROQ_REASONING } from "../_shared/groq-model.ts";
 
 const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
@@ -118,12 +119,14 @@ Deno.serve(async (req: Request) => {
                     "Content-Type": "application/json",
                 },
                 body: JSON.stringify({
-                    model: "llama-3.3-70b-versatile",
+                    model: GROQ_MODEL,
+                    ...GROQ_REASONING,
                     messages: [
                         { role: "system", content: systemPrompt },
                         { role: "user", content: resumeText }
                     ],
                     temperature: 0.1,
+                    max_completion_tokens: 4500,
                     response_format: { type: "json_object" },
                 }),
             }

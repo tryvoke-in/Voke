@@ -6,6 +6,7 @@
  */
 
 import { redisPipeline, redisIncrWithTTL, redisDecrSafe } from "./upstash-redis.ts";
+import { GROQ_MODEL, GROQ_REASONING } from "./groq-model.ts";
 
 export const MAX_CONCURRENT_PER_KEY = 15;
 export const TTL_SECONDS = 60; // Safety TTL — prevents zombie locks
@@ -216,10 +217,11 @@ export async function callGroqWithRotation(opts: GroqRotationRequestOptions): Pr
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: opts.model || "llama-3.3-70b-versatile",
+          model: opts.model || GROQ_MODEL,
+          ...GROQ_REASONING,
           messages: opts.messages,
           temperature: opts.temperature ?? 0.6,
-          ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}),
+          max_completion_tokens: opts.maxTokens ?? 4096,
           ...(opts.stream ? { stream: true } : {}),
           ...(opts.responseFormatJson ? { response_format: { type: "json_object" } } : {}),
         }),

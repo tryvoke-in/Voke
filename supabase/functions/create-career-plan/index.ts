@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { callGeminiPipeline } from "../_shared/gemini-pipeline.ts"
+import { GROQ_MODEL, GROQ_REASONING } from "../_shared/groq-model.ts";
 
 const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
@@ -195,9 +196,10 @@ Return ONLY valid JSON in this exact format:
                         { role: "system", content: "You are an elite career coach. Always respond with valid JSON only." },
                         { role: "user", content: prompt }
                     ],
-                    model: "llama-3.3-70b-versatile",
+                    model: GROQ_MODEL,
+                    ...GROQ_REASONING,
                     temperature: 0.7,
-                    max_tokens: 4000,
+                    max_completion_tokens: 4500,
                     response_format: { type: "json_object" }
                 });
                 careerPlan = JSON.parse(completion.choices[0].message.content || '{}');

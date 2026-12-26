@@ -33,6 +33,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { INTERVIEWER_UNAVAILABLE, isInterviewerAvailable } from '@/services/voice/interviewerStatus';
 import { StandardVoiceBrain } from '@/services/voice/StandardVoiceBrain';
 import { useInterviewVision } from '@/hooks/useInterviewVision';
 import { VisionTelemetryHUD } from '@/components/vision/VisionTelemetryHUD';
@@ -77,12 +78,14 @@ const VoiceAssistant: React.FC = () => {
     disconnect,
     isUserSpeaking,
     isAiSpeaking,
+    isThinking,
     volume,
     logs,
     errorDetails,
     sendHiddenContext,
     submitCurrentSpeech,
-    speakText
+    speakText,
+    setManualSubmitMode
   } = useGroqVoice({ brain: standardBrainRef.current });
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -175,6 +178,9 @@ const VoiceAssistant: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [evaluationStage, setEvaluationStage] = useState<string>("");
+  /** Set while scoring has failed and is waiting for the candidate to try again. */
+  const [retryScoring, setRetryScoring] = useState<(() => void) | null>(null);
+  const submittedCodeRef = useRef<string>("");
 
   // Detailed Feedback State
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -385,6 +391,11 @@ const VoiceAssistant: React.FC = () => {
     }
   }, [status]);
 
+  // While coding, people think aloud and go quiet, so answers are sent with the button instead.
+  useEffect(() => {
+    setManualSubmitMode(interviewMode === 'coding');
+  }, [interviewMode, setManualSubmitMode]);
+
   // Dev Tool override
   useEffect(() => {
     const handleForceOpenEditor = () => {
@@ -590,6 +601,12 @@ const VoiceAssistant: React.FC = () => {
       }
     }
 
+    if (!(await isInterviewerAvailable())) {
+      toast.error(INTERVIEWER_UNAVAILABLE, { duration: 10000 });
+      return;
+    }
+
+    submittedCodeRef.current = "";
     isEndingRef.current = false;
     setIsAllQuestionsDone(false);
     hasNotifiedCompletionRef.current = false;
@@ -882,6 +899,55 @@ CRITICAL INTERVIEW GUIDELINES:
         evaluation.body_language_score = visionReport.overallNonVerbalScore;
       }
 
+      // Score the interview. If the AI cannot be reached the candidate can retry; a score is never guessed.
+      if (userResponses.length > 0 && userSpeechLength > 0) {
+        const formattedMessages = logs.map(log => ({
+          role: log.role,
+          content: log.text
+        }));
+        if (submittedCodeRef.current) {
+          formattedMessages.push({ role: 'user', content: `Code I submitted:\n${submittedCodeRef.current}` });
+        }
+
+        let remoteEval: any = null;
+        for (let attempt = 1; !remoteEval; attempt++) {
+          const { data, error } = await supabase.functions.invoke('evaluate-interview', {
+            body: {
+              messages: formattedMessages,
+              interview_type: `Pro Interview - ${activeRole}`,
+              visionTelemetry: visionReport
+            }
+          }).catch((err) => ({ data: null, error: err }));
+          if (!error && typeof (data?.score ?? data?.overall_score) === 'number') {
+            remoteEval = data;
+          } else if (attempt % 2 === 1) {
+            await new Promise((resolve) => setTimeout(resolve, 2500));
+          } else {
+            await new Promise<void>((resolve) => setRetryScoring(() => resolve));
+            setRetryScoring(null);
+          }
+        }
+
+        let finalScoreVal = typeof remoteEval.score === "number" ? remoteEval.score : (remoteEval.overall_score ?? evaluation.score);
+        
+        // STRICT ENFORCEMENT: If candidate said "don't know" repeatedly or gave no substantive answers,
+        // cap score strictly to prevent false positive pass verdicts!
+        if (isSevereFailure) {
+          finalScoreVal = Math.min(finalScoreVal, 28);
+        }
+
+        evaluation = {
+          ...evaluation,
+          ...remoteEval,
+          score: finalScoreVal,
+          visionTelemetry: visionReport || remoteEval.visionTelemetry || evaluation.visionTelemetry,
+          body_language_score: visionReport?.overallNonVerbalScore ?? remoteEval.body_language_score ?? evaluation.body_language_score,
+          feedback: (isSevereFailure && (!remoteEval.feedback || remoteEval.feedback.length < 20))
+            ? "The candidate struggled to demonstrate fundamental knowledge for this role, repeatedly responding with 'I don't know' or non-substantive responses."
+            : remoteEval.feedback || evaluation.feedback
+        };
+      }
+
       if (antiCheatViolations > 0) {
         evaluation.antiCheatViolations = antiCheatViolations;
         evaluation.score = Math.max(10, evaluation.score - (antiCheatViolations * 12));
@@ -889,47 +955,6 @@ CRITICAL INTERVIEW GUIDELINES:
           ...(evaluation.weaknesses || []),
           `Candidate triggered ${antiCheatViolations} proctoring alert${antiCheatViolations > 1 ? 's' : ''} (tab switching or losing window focus during questions).`
         ];
-      }
-
-      // Safely attempt remote AI evaluation
-      try {
-        if (userResponses.length > 0 && userSpeechLength > 0) {
-          const formattedMessages = logs.map(log => ({
-            role: log.role,
-            content: log.text
-          }));
-
-          const { data: remoteEval, error: evalError } = await supabase.functions.invoke('evaluate-interview', {
-            body: {
-              messages: formattedMessages,
-              interview_type: `Pro Interview - ${activeRole}`,
-              visionTelemetry: visionReport
-            }
-          });
-
-          if (!evalError && remoteEval) {
-            let finalScoreVal = typeof remoteEval.score === "number" ? remoteEval.score : (remoteEval.overall_score ?? evaluation.score);
-            
-            // STRICT ENFORCEMENT: If candidate said "don't know" repeatedly or gave no substantive answers,
-            // cap score strictly to prevent false positive pass verdicts!
-            if (isSevereFailure) {
-              finalScoreVal = Math.min(finalScoreVal, 28);
-            }
-
-            evaluation = {
-              ...evaluation,
-              ...remoteEval,
-              score: finalScoreVal,
-              visionTelemetry: visionReport || remoteEval.visionTelemetry || evaluation.visionTelemetry,
-              body_language_score: visionReport?.overallNonVerbalScore ?? remoteEval.body_language_score ?? evaluation.body_language_score,
-              feedback: (isSevereFailure && (!remoteEval.feedback || remoteEval.feedback.length < 20))
-                ? "The candidate struggled to demonstrate fundamental knowledge for this role, repeatedly responding with 'I don't know' or non-substantive responses."
-                : remoteEval.feedback || evaluation.feedback
-            };
-          }
-        }
-      } catch (evalErr) {
-        console.warn("[VoiceAssistant] Remote evaluation skipped/failed:", evalErr);
       }
 
       // Wait for bounded video upload right before saving session & college drive record
@@ -1163,6 +1188,7 @@ CRITICAL INTERVIEW GUIDELINES:
     setIsSubmitting(true);
     try {
       const prompt = `USER SUBMITTED CODE (${codeLanguage}):\n\`\`\`${codeLanguage}\n${code}\n\`\`\`\n\nOUTPUT:\n${codeOutput}\n\nINSTRUCTION: Review this code. Do NOT simply accept it or say it's correct. Ask a SOCRATIC QUESTION about their implementation choices, efficiency, Big-O complexity, or edge cases. Engage in a realistic technical discussion.`;
+      submittedCodeRef.current = `(${codeLanguage})\n${code}\nOutput: ${codeOutput || 'none'}`;
       await sendHiddenContext(prompt);
       toast.success("Code submitted for discussion with the interviewer!");
     } catch (e) {
@@ -1438,7 +1464,7 @@ CRITICAL INTERVIEW GUIDELINES:
                               : 'bg-emerald-500'
                           }`} />
                         <span>
-                          {isAiSpeaking ? "Interviewer Speaking..." : isUserSpeaking ? "Listening to you..." : isConnected ? "Ready & Listening" : "Standby • Click Start Below"}
+                          {isAiSpeaking ? "Interviewer Speaking..." : isThinking ? "Thinking..." : isUserSpeaking ? "Listening to you..." : isConnected ? "Ready & Listening" : "Standby • Click Start Below"}
                         </span>
                       </div>
 
@@ -1548,10 +1574,10 @@ CRITICAL INTERVIEW GUIDELINES:
                           variant="outline"
                           size="sm"
                           className="h-10 rounded-xl bg-[#0F6B38]/10 hover:bg-[#0F6B38]/20 text-[#0F6B38] dark:text-emerald-400 border-[#0F6B38]/30 font-semibold text-xs gap-1.5 transition-all"
-                          title="Submit current answer immediately (or press Enter)"
+                          title="Optional: your answer is sent by itself when you stop talking"
                         >
                           <Send className="w-3.5 h-3.5" />
-                          <span>Send Speech (Enter ↵)</span>
+                          <span>Send now</span>
                         </Button>
 
                         <div className="h-5 w-[1px] bg-border/80 hidden sm:block" />
@@ -1862,7 +1888,7 @@ CRITICAL INTERVIEW GUIDELINES:
                   <div className="flex items-center gap-3">
                     <div className={`w-2.5 h-2.5 rounded-full ${isAiSpeaking ? 'bg-blue-500 animate-ping' : isUserSpeaking ? 'bg-cyan-500 animate-ping' : 'bg-emerald-500'}`} />
                     <span className="text-xs font-bold text-foreground">
-                      {isAiSpeaking ? "Interviewer speaking..." : isUserSpeaking ? "Listening to your explanation..." : "Voice session active"}
+                      {isAiSpeaking ? "Interviewer speaking..." : isThinking ? "Thinking..." : isUserSpeaking ? "Listening to your explanation..." : "Voice session active"}
                     </span>
                   </div>
 
@@ -1915,8 +1941,15 @@ CRITICAL INTERVIEW GUIDELINES:
                   Finalizing Pro Interview
                 </h3>
                 <p className="text-xs sm:text-sm text-muted-foreground font-medium animate-pulse">
-                  {evaluationStage || "Analyzing dialogue transcript and generating comprehensive performance scorecard..."}
+                  {retryScoring
+                    ? "Your interview could not be scored just now. Your answers are safe on this page, so please keep it open and try again."
+                    : evaluationStage || "Analyzing dialogue transcript and generating comprehensive performance scorecard..."}
                 </p>
+                {retryScoring && (
+                  <Button onClick={retryScoring} className="mt-3 rounded-xl">
+                    <RefreshCw className="w-4 h-4 mr-2" /> Try again
+                  </Button>
+                )}
               </div>
 
               <div className="w-full bg-secondary h-2 rounded-full overflow-hidden">

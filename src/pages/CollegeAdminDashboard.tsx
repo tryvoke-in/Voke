@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { motion } from "framer-motion";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
-  Plus, Download, Search, Award, Sparkles, CheckCircle2, Clock, AlertCircle, Video, ShieldCheck, ArrowUpRight, RefreshCw, UserPlus, Copy, FileText, Trash2, Edit3
+  Plus, Download, Search, Award, Sparkles, CheckCircle2, Clock, AlertCircle, Video, ShieldCheck, ArrowUpRight, RefreshCw, UserPlus, Copy, FileText, Trash2, Edit3, Users, Target, Mic, TrendingUp, CalendarClock
 } from "lucide-react";
 import {
   College, CollegeStudent, CollegeScheduledDrive, CollegeAnalytics,
@@ -87,6 +88,7 @@ const CollegeAdminDashboard = () => {
   // Search & Filter
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [sortBy, setSortBy] = useState("default");
   const [selectedStudentEmails, setSelectedStudentEmails] = useState<string[]>([]);
 
   // Modals
@@ -109,7 +111,6 @@ const CollegeAdminDashboard = () => {
   const [newStudentRole, setNewStudentRole] = useState("Full Stack Developer");
   const [newStudentBranch, setNewStudentBranch] = useState("Computer Science & AI");
   const [newStudentBatch, setNewStudentBatch] = useState("2025");
-  const [newStudentReadiness, setNewStudentReadiness] = useState<"Placement Ready" | "Intermediate" | "Needs Practice">("Needs Practice");
 
   // Bulk Student State
   const [bulkEmailsText, setBulkEmailsText] = useState("");
@@ -255,8 +256,8 @@ const CollegeAdminDashboard = () => {
       branch: newStudentBranch,
       batch: newStudentBatch,
       interviewsCompleted: 0,
-      averageScore: newStudentReadiness === "Placement Ready" ? 85 : newStudentReadiness === "Intermediate" ? 65 : 45,
-      readinessStatus: newStudentReadiness,
+      averageScore: 0,
+      readinessStatus: "Needs Practice",
       enrollmentType: "manual"
     };
 
@@ -447,7 +448,7 @@ const CollegeAdminDashboard = () => {
     setScheduleModalOpen(true);
   };
 
-  const filteredStudents = students.filter(s => {
+  const matchingStudents = students.filter(s => {
     const q = searchQuery.toLowerCase().trim();
     const matchesSearch =
       !q ||
@@ -463,6 +464,16 @@ const CollegeAdminDashboard = () => {
       (statusFilter === "needs_practice" && s.readinessStatus === "Needs Practice");
 
     return matchesSearch && matchesStatus;
+  });
+
+  const filteredStudents = [...matchingStudents].sort((a, b) => {
+    switch (sortBy) {
+      case "score_desc": return b.averageScore - a.averageScore;
+      case "score_asc": return a.averageScore - b.averageScore;
+      case "mocks_desc": return b.interviewsCompleted - a.interviewsCompleted;
+      case "name_asc": return a.fullName.localeCompare(b.fullName);
+      default: return 0;
+    }
   });
 
   if (loading || !currentCollege) {
@@ -481,17 +492,19 @@ const CollegeAdminDashboard = () => {
     setAddStudentOpen(true);
   };
 
-  const authorizedDomains =
-    currentCollege.domains && currentCollege.domains.length > 0
-      ? currentCollege.domains.map(d => `@${d}`).join(", ")
-      : "Manual Roster (Domain Mapping Optional)";
+  const STAT_TONES: Record<string, { icon: typeof Users; card: string; chip: string; value: string }> = {
+    "Students Roster": { icon: Users, card: "bg-emerald-500/10 border-emerald-500/25", chip: "bg-emerald-500/20 text-emerald-700 dark:text-emerald-400", value: "text-emerald-800 dark:text-emerald-300" },
+    "Ready Rate": { icon: Target, card: "bg-sky-500/10 border-sky-500/25", chip: "bg-sky-500/20 text-sky-700 dark:text-sky-400", value: "text-sky-800 dark:text-sky-300" },
+    "Mocks Conducted": { icon: Mic, card: "bg-blue-500/10 border-blue-500/25", chip: "bg-blue-500/20 text-blue-700 dark:text-blue-400", value: "text-blue-800 dark:text-blue-300" },
+    "Avg AI Score": { icon: TrendingUp, card: "bg-amber-500/10 border-amber-500/25", chip: "bg-amber-500/20 text-amber-700 dark:text-amber-400", value: "text-amber-800 dark:text-amber-300" },
+    "Active Drives": { icon: CalendarClock, card: "bg-emerald-500/10 border-emerald-500/25", chip: "bg-emerald-500/20 text-emerald-700 dark:text-emerald-400", value: "text-emerald-800 dark:text-emerald-300" },
+  };
 
   const stats = [
     { label: "Students Roster", value: students.length, note: "Manually enrolled & domain mapped" },
     { label: "Ready Rate", value: `${analytics?.placementReadyPercentage || 0}%`, note: "Placement-ready students" },
     { label: "Mocks Conducted", value: analytics?.totalInterviewsTaken || 0, note: "AI technical & coding sessions" },
     { label: "Avg AI Score", value: `${analytics?.averageScore || 0}%`, note: "DSA, System Design & Articulation" },
-    { label: "Mock Drives", value: drives.length, note: "All drives created" },
     { label: "Active Drives", value: drives.filter(d => d.status === "active").length, note: "Scheduled placement rounds" }
   ];
 
@@ -524,49 +537,36 @@ const CollegeAdminDashboard = () => {
       }
     >
       {/* College overview */}
-      <section className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight">
-            {currentCollege.name}
-          </h1>
-          <dl className="mt-4 flex flex-wrap gap-x-10 gap-y-3 text-sm">
-            <div>
-              <dt className="text-xs text-muted-foreground">Academic Year</dt>
-              <dd className="mt-0.5 font-medium">
-                {(currentCollege.contractPeriod || "").replace(/\s*academic year\s*$/i, "")}
-              </dd>
-            </div>
-            <div className="min-w-0">
-              <dt className="text-xs text-muted-foreground">Placement Admin</dt>
-              <dd className="mt-0.5 break-words font-medium">
-                {currentCollege.adminName}{" "}
-                <span className="font-normal text-muted-foreground">({currentCollege.adminEmail})</span>
-              </dd>
-            </div>
-            <div className="min-w-0">
-              <dt className="text-xs text-muted-foreground">Authorized Domains</dt>
-              <dd className="mt-0.5 break-all font-medium">{authorizedDomains}</dd>
-            </div>
-          </dl>
-        </div>
-        <Button onClick={openAddStudent} className="shrink-0 self-start rounded-lg font-semibold md:self-auto">
-          <UserPlus />
-          Manually Add Students
-        </Button>
-      </section>
-
       <section
         aria-label="Key numbers"
-        className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6"
+        className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5"
       >
-        {stats.map(stat => (
-          <div key={stat.label} className="rounded-xl border border-border bg-card p-4 shadow-[0_1px_2px_rgba(40,33,26,0.03)]">
-            <div className="text-xs font-medium text-muted-foreground">{stat.label}</div>
-            <div className="mt-1.5 text-2xl font-bold tabular-nums">{stat.value}</div>
-            <div className="mt-1.5 text-[11px] leading-snug text-muted-foreground">{stat.note}</div>
-          </div>
-        ))}
+        {stats.map(stat => {
+          const tone = STAT_TONES[stat.label];
+          const Icon = tone.icon;
+          return (
+            <div key={stat.label} className={`rounded-xl border p-4 ${tone.card}`}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-medium text-muted-foreground">{stat.label}</div>
+                <span className={`flex h-7 w-7 items-center justify-center rounded-lg ${tone.chip}`}>
+                  <Icon className="h-4 w-4" />
+                </span>
+              </div>
+              <div className={`mt-1.5 text-2xl font-bold tabular-nums ${tone.value}`}>{stat.value}</div>
+              <div className="mt-1.5 text-[11px] leading-snug text-muted-foreground">{stat.note}</div>
+            </div>
+          );
+        })}
       </section>
+
+      {activeTab === "students" && (
+        <section className="mt-6 flex justify-end">
+          <Button onClick={openAddStudent} className="shrink-0 rounded-lg font-semibold">
+            <UserPlus />
+            Manually Add Students
+          </Button>
+        </section>
+      )}
 
       {/* Registered students */}
       {activeTab === "students" && (
@@ -583,16 +583,35 @@ const CollegeAdminDashboard = () => {
                     type="button"
                     aria-pressed={statusFilter === filter.id}
                     onClick={() => setStatusFilter(filter.id)}
-                    className={`h-9 whitespace-nowrap rounded-full px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    className={`relative h-9 whitespace-nowrap rounded-full px-3 text-sm transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                       statusFilter === filter.id
-                        ? "bg-muted font-semibold text-foreground"
+                        ? "font-semibold text-primary-foreground"
                         : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    {filter.label}
+                    {statusFilter === filter.id && (
+                      <motion.span
+                        layoutId="status-filter-pill"
+                        className="absolute inset-0 rounded-full bg-primary"
+                        transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                      />
+                    )}
+                    <span className="relative z-10">{filter.label}</span>
                   </button>
                 ))}
               </div>
+              <Select value={sortBy} onValueChange={setSortBy}>
+                <SelectTrigger aria-label="Sort students" className="h-9 w-full rounded-lg bg-background px-3 text-xs sm:w-40">
+                  <SelectValue placeholder="Sort by" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="default">Default order</SelectItem>
+                  <SelectItem value="score_desc">Highest score first</SelectItem>
+                  <SelectItem value="score_asc">Lowest score first</SelectItem>
+                  <SelectItem value="mocks_desc">Most mocks first</SelectItem>
+                  <SelectItem value="name_asc">Name A to Z</SelectItem>
+                </SelectContent>
+              </Select>
               <div className="relative sm:w-64">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
@@ -629,7 +648,7 @@ const CollegeAdminDashboard = () => {
 
           <Table className="min-w-[1000px]">
             <TableHeader>
-              <TableRow className="border-t border-border bg-muted/40 hover:bg-muted/40 [&>th]:h-11 [&>th]:whitespace-nowrap [&>th]:px-3 [&>th]:text-xs [&>th]:font-semibold">
+              <TableRow className="border-t border-border bg-primary/10 hover:bg-primary/10 [&>th]:h-11 [&>th]:whitespace-nowrap [&>th]:px-3 [&>th]:text-xs [&>th]:font-semibold">
                 <TableHead className="w-12 !pl-5">
                   <Checkbox
                     aria-label="Select all students"
@@ -1106,20 +1125,6 @@ const CollegeAdminDashboard = () => {
                         <SelectItem value="Electronics & Communication">ECE</SelectItem>
                         <SelectItem value="Data Science">Data Science</SelectItem>
                         <SelectItem value="Mechanical & Mechatronics">Mechanical</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label className="text-xs text-foreground/80 font-medium">Readiness Status</Label>
-                    <Select value={newStudentReadiness} onValueChange={(v: any) => setNewStudentReadiness(v)}>
-                      <SelectTrigger className="bg-muted/40 dark:bg-muted/30 border-border text-foreground text-xs h-9">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent className="bg-popover border-border text-foreground text-xs">
-                        <SelectItem value="Needs Practice">Needs Practice</SelectItem>
-                        <SelectItem value="Intermediate">Intermediate</SelectItem>
-                        <SelectItem value="Placement Ready">Placement Ready</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>

@@ -1,4 +1,5 @@
 import { callGroqWithRotation } from "./groq-key-pool.ts";
+import { GROQ_MODEL } from "./groq-model.ts";
 
 let roundRobinCounter = crypto.getRandomValues(new Uint32Array(1))[0];
 const geminiCooldownUntil = new Map<string, number>();
@@ -185,7 +186,7 @@ export async function callGeminiPipeline(options: GeminiPipelineOptions, isStrea
     }
   }
 
-  // 2. Fallback to load-balanced Groq pool (llama-3.3-70b-versatile) across ALL configured Groq keys
+  // 2. Fallback to load-balanced Groq pool (GROQ_MODEL) across ALL configured Groq keys
   try {
     console.warn("[gemini-pipeline] All Gemini models failed, attempting load-balanced Groq pool fallback...");
     const groqMessages = [
@@ -196,7 +197,7 @@ export async function callGeminiPipeline(options: GeminiPipelineOptions, isStrea
       }))
     ];
     const groqRes = await callGroqWithRotation({
-      model: "llama-3.3-70b-versatile",
+      model: GROQ_MODEL,
       messages: groqMessages,
       temperature: options.temperature ?? 0.6,
       stream: isStream,
@@ -210,7 +211,7 @@ export async function callGeminiPipeline(options: GeminiPipelineOptions, isStrea
           ok: true,
           status: 200,
           stream: groqRes.stream,
-          providerInfo: { provider: 'Groq', model: 'llama-3.3-70b-versatile', apiLabel: `(llama-3.3-70b • groq_${keyNum})` }
+          providerInfo: { provider: 'Groq', model: GROQ_MODEL, apiLabel: `(${GROQ_MODEL} • groq_${keyNum})` }
         };
       }
       return {
@@ -218,8 +219,8 @@ export async function callGeminiPipeline(options: GeminiPipelineOptions, isStrea
         status: 200,
         data: groqRes.data,
         aiContent: groqRes.aiContent || "",
-        modelName: "llama-3.3-70b-versatile",
-        providerInfo: { provider: 'Groq', model: 'llama-3.3-70b-versatile', apiLabel: `(llama-3.3-70b • groq_${keyNum})` }
+        modelName: GROQ_MODEL,
+        providerInfo: { provider: 'Groq', model: GROQ_MODEL, apiLabel: `(${GROQ_MODEL} • groq_${keyNum})` }
       };
     }
     allErrors.push(...groqRes.errors);

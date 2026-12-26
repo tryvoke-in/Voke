@@ -38,6 +38,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { callGroqWithRotation } from "../_shared/groq-key-pool.ts";
 import { callGeminiPipeline } from "../_shared/gemini-pipeline.ts";
+import { GROQ_MODEL } from "../_shared/groq-model.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -46,7 +47,6 @@ const corsHeaders = {
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const GROQ_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions";
-const GROQ_MODEL = "llama-3.3-70b-versatile";
 const MAX_ANSWERS = 35;
 const MAX_TOTAL_CHARS = 120_000;
 const GROQ_TIMEOUT_MS = 50_000; // Edge function timeout is 60s — leave 10s buffer
@@ -166,7 +166,7 @@ Deno.serve(async (req: Request) => {
 
   // ── Load Balancer: Rotate across Groq pool, then fail over to Gemini ─────
   let evalResult: EvalResult;
-  let usedProvider = "heuristic";
+  let usedProvider = "";
 
   try {
     const systemPrompt = buildSystemPrompt(driveInfo);
@@ -205,8 +205,8 @@ Deno.serve(async (req: Request) => {
     }
   } catch (err: any) {
     console.error("[college-interview-evaluator] All AI providers failed:", err.message);
-    // Return graceful heuristic fallback instead of hard failure
-    evalResult = buildHeuristicFallback(sanitizedAnswers, driveInfo.passingScore);
+    // A score is never guessed; the student can try again.
+    return errorResponse(503, "Scoring is not available right now. Please try again.");
   }
 
   // ── Return Result ─────────────────────────────────────────────────────────
@@ -300,7 +300,8 @@ function parseGroqResponse(
   }
 
   const rawOverall = Number(parsed.overallScore);
-  const overallScore = clamp(Number.isFinite(rawOverall) ? rawOverall : 50, 0, 100);
+  if (parsed.overallScore == null || !Number.isFinite(rawOverall)) throw new Error("The AI reply had no overall score");
+  const overallScore = clamp(rawOverall, 0, 100);
 
   // Ensure perAnswerScores covers all questions
   const perAnswerMap = new Map<string, PerAnswerScore>();
@@ -339,46 +340,6 @@ function parseGroqResponse(
       technical_accuracy: clamp(Number.isFinite(Number(parsed.metrics?.technical_accuracy)) ? Number(parsed.metrics?.technical_accuracy) : overallScore, 0, 100),
       communication: clamp(Number.isFinite(Number(parsed.metrics?.communication)) ? Number(parsed.metrics?.communication) : overallScore, 0, 100),
       problem_solving: clamp(Number.isFinite(Number(parsed.metrics?.problem_solving)) ? Number(parsed.metrics?.problem_solving) : overallScore, 0, 100),
-    },
-  };
-}
-
-/** Heuristic fallback when Groq is unavailable — word-count based scoring. */
-function buildHeuristicFallback(answers: AnswerInput[], passingScore: number): EvalResult {
-  const perAnswerScores: PerAnswerScore[] = answers.map((a) => {
-    const wordCount = (a.studentAnswer || "").split(/\s+/).filter(Boolean).length;
-    const score =
-      wordCount >= 60 ? 85 :
-      wordCount >= 40 ? 78 :
-      wordCount >= 20 ? 70 :
-      wordCount >= 10 ? 62 : 45;
-    return {
-      questionId: a.questionId,
-      score,
-      aiFeedback: "Preliminary assessment based on response depth. Detailed AI review may follow.",
-    };
-  });
-
-  const overallScore = Math.round(
-    perAnswerScores.reduce((sum, a) => sum + a.score, 0) / perAnswerScores.length
-  );
-
-  return {
-    overallScore,
-    verdict: overallScore >= passingScore ? "SELECTED" : "NOT_SELECTED",
-    overallFeedback:
-      "Assessment completed using preliminary evaluation. " +
-      "Your responses have been recorded for review by the placement team.",
-    strengths: ["Response recorded successfully", "Assessment completed within time limit"],
-    improvements: [
-      "Continue developing technical depth in your answers",
-      "Practice providing structured, concise responses",
-    ],
-    perAnswerScores,
-    metrics: {
-      technical_accuracy: overallScore,
-      communication: overallScore,
-      problem_solving: overallScore,
     },
   };
 }

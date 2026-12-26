@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { requireUser, rateLimit, tooManyRequests, getAuthUser, clientIp } from "../_shared/auth.ts";
+import { GROQ_MODEL, GROQ_REASONING } from "../_shared/groq-model.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -96,10 +97,11 @@ Provide concise feedback in the following format (strict JSON only, no markdown)
               "Content-Type": "application/json",
             },
             body: JSON.stringify({
-              model: "mixtral-8x7b-32768",
+              model: GROQ_MODEL,
+              ...GROQ_REASONING,
               messages: [{ role: "user", content: analysisPrompt }],
               temperature: 0.3,
-              max_tokens: 500,
+              max_completion_tokens: 1500,
             }),
           }
         );
