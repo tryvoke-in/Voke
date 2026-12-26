@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
-  AlertCircle, ArrowLeft, CalendarClock, CheckCircle2, ChevronDown, Clock, FileText, Plus, Printer, RefreshCw, Sparkles, Target, Video,
+  AlertCircle, ArrowLeft, Briefcase, CalendarClock, CheckCircle2, ChevronDown, Clock, FileText, Plus, Printer, RefreshCw, Sparkles, Target, Video,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { CollegeStudent, StudentDetailedAssessmentReport } from "@/services/collegeService";
@@ -99,6 +99,16 @@ const Points = ({ items }: { items: string[] }) => (
   </ul>
 );
 
+const ScoreRing = ({ score }: { score: number }) => (
+  <div className={`relative h-20 w-20 shrink-0 ${scoreColor(score)}`}>
+    <svg aria-hidden viewBox="0 0 80 80" className="h-full w-full -rotate-90" fill="none" strokeWidth="7">
+      <circle cx="40" cy="40" r="35" className="stroke-muted" />
+      {score > 0 && <circle cx="40" cy="40" r="35" stroke="currentColor" strokeLinecap="round" pathLength={100} strokeDasharray={`${Math.min(100, score)} 100`} />}
+    </svg>
+    <span className="absolute inset-0 flex items-center justify-center text-xl font-bold tabular-nums">{score}%</span>
+  </div>
+);
+
 /** A student's report as a full page: who they are and their interviews on the left, the chosen interview on the right. */
 export function StudentReportPage({ student, displayName, report, loading, onRetry, onBack, onSchedule }: Props) {
   const [index, setIndex] = useState(0);
@@ -134,8 +144,8 @@ export function StudentReportPage({ student, displayName, report, loading, onRet
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-[78.5rem] items-start gap-6 px-4 pb-12 pt-4 sm:px-8 lg:grid-cols-[330px_minmax(0,1fr)] lg:gap-8 lg:pt-8 print:block print:space-y-5">
-        <aside className="space-y-5 lg:sticky lg:top-24">
+      <main className="mx-auto grid max-w-[82rem] items-start gap-6 px-4 pb-12 pt-4 sm:px-8 lg:grid-cols-[330px_minmax(0,1fr)] lg:gap-8 lg:pt-12 xl:grid-cols-[350px_minmax(0,1fr)] xl:gap-14 print:block print:space-y-5">
+        <aside className="space-y-5 lg:sticky lg:top-28">
           <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
             <div className="relative isolate overflow-hidden bg-primary p-6 text-primary-foreground">
               <FileText aria-hidden strokeWidth={1.5} className="pointer-events-none absolute -right-4 -top-4 -z-10 h-24 w-24 rotate-12 opacity-[0.14]" />
@@ -169,7 +179,7 @@ export function StudentReportPage({ student, displayName, report, loading, onRet
           {attempts.length > 1 && (
             <nav aria-label="Interviews" className="rounded-2xl border border-border bg-card p-3 shadow-sm print:hidden">
               <h2 className="px-2 pb-2 pt-1 text-sm font-bold">Interviews</h2>
-              <ul className="max-h-64 space-y-1 overflow-y-auto lg:max-h-[max(12rem,calc(100dvh-34rem))]">
+              <ul className="max-h-64 space-y-1 overflow-y-auto lg:max-h-[max(12rem,calc(100dvh-35rem))]">
                 {attempts.map((item, i) => (
                   <li key={`${item.at}-${i}`}>
                     <button
@@ -234,24 +244,24 @@ function AttemptReport({ attempt, report, student, displayName, view, onView }: 
 
   return (
     <article>
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex flex-col gap-5 rounded-2xl border border-border bg-card p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:p-6">
         <div className="min-w-0">
-          <h2 className="break-words text-2xl font-bold tracking-tight">{attempt.title}</h2>
-          <p className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-            <span>{typeLabel(attempt.type)}</span>
-            <span>{formatWhen(attempt.at)}</span>
-            {!!attempt.durationMinutes && <span className="flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" />{attempt.durationMinutes} min</span>}
+          <h2 className="break-words text-xl font-bold tracking-tight sm:text-2xl">{attempt.title}</h2>
+          <p className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted-foreground">
+            <span className="flex items-center gap-1.5"><Briefcase className="h-4 w-4" />{typeLabel(attempt.type)}</span>
+            <span className="flex items-center gap-1.5"><CalendarClock className="h-4 w-4" />{formatWhen(attempt.at)}</span>
+            {!!attempt.durationMinutes && <span className="flex items-center gap-1.5"><Clock className="h-4 w-4" />{attempt.durationMinutes} min</span>}
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          {result && <span className={`rounded-full px-3 py-1 text-sm font-semibold ${result.tone}`}>{result.text}</span>}
-          {attempt.score !== null && (
-            <p className="sm:text-right">
-              <span className={`block text-3xl font-bold leading-none tabular-nums ${scoreColor(attempt.score)}`}>{attempt.score}%</span>
-              {!!attempt.passingScore && <span className="mt-1 block text-xs text-muted-foreground">Pass mark {attempt.passingScore}%</span>}
-            </p>
-          )}
-        </div>
+        {(result || attempt.score !== null) && (
+          <div className="flex shrink-0 items-center gap-4 border-t border-border pt-5 sm:border-l sm:border-t-0 sm:pl-6 sm:pt-0">
+            {attempt.score !== null && <ScoreRing score={attempt.score} />}
+            <div className="space-y-1.5">
+              {result && <span className={`inline-block whitespace-nowrap rounded-full px-3 py-1 text-sm font-semibold ${result.tone}`}>{result.text}</span>}
+              {!!attempt.passingScore && <p className="px-1 text-xs text-muted-foreground">Pass mark {attempt.passingScore}%</p>}
+            </div>
+          </div>
+        )}
       </div>
 
       <div role="tablist" aria-label="Report sections" className="my-5 flex gap-1 overflow-x-auto rounded-xl bg-muted p-1 print:hidden">
