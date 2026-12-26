@@ -77,4 +77,5 @@ Disallow: /api/
 # 3. XML Sitemap Index Location & LLM Discoverability
 # -------------------------------------------------------------------
 Sitemap: https://www.tryvoke.in/sitemap.xml
+Sitemap: https://www.tryvoke.in/sitemap-jobs.xml
 # LLM Context: https://www.tryvoke.in/llms.txt

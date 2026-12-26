@@ -47,3 +47,9 @@ verify_jwt = false
 [functions.business-interview]
 enabled = true
 verify_jwt = false
+
+# Public apply page for company openings: candidates are signed out.
+[functions.job-apply]
+enabled = true
+verify_jwt = false
+entrypoint = "./functions/job-apply/index.ts"

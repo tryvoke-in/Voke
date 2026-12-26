@@ -61,16 +61,16 @@ export const HireHeader: React.FC = () => {
             <img src="/images/voke_logo_nav.png" alt="" width={30} height={30} className="-mx-1 h-9 w-auto object-contain" />
             <span className="text-lg font-extrabold tracking-tight">Voke</span>
             <span
-              className={`hidden rounded-md px-1.5 py-0.5 text-[11px] font-semibold sm:inline ${isLight ? "bg-emerald-50 text-[#0F6B38]" : "bg-white/[0.12] text-emerald-100"
+              className={`hidden whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-semibold sm:inline md:hidden lg:inline ${isLight ? "bg-emerald-50 text-[#0F6B38]" : "bg-white/[0.12] text-emerald-100"
                 }`}
             >
               for Companies
             </span>
           </Link>
 
-          <nav aria-label="Page sections" className="hidden items-center gap-7 text-[13.5px] font-medium md:flex">
+          <nav aria-label="Page sections" className="hidden items-center gap-4 text-[13.5px] font-medium md:flex lg:gap-7">
             {LINKS.map((link) => (
-              <a key={link.href} href={link.href} className="opacity-85 transition-opacity hover:opacity-100">
+              <a key={link.href} href={link.href} className="whitespace-nowrap opacity-85 transition-opacity hover:opacity-100">
                 {link.label}
               </a>
             ))}
@@ -85,6 +85,21 @@ export const HireHeader: React.FC = () => {
                 }`}
             >
               For Candidates
+            </Link>
+            <Link
+              to="/hire/signup?mode=signin"
+              className="hidden h-9 items-center whitespace-nowrap rounded-xl px-2 text-[13px] font-semibold opacity-90 hover:opacity-100 sm:inline-flex lg:px-3"
+            >
+              Sign in
+            </Link>
+            <Link
+              to="/hire/signup"
+              className={`hidden h-9 items-center whitespace-nowrap rounded-xl border px-3.5 text-[13px] font-semibold transition-colors sm:inline-flex ${isLight
+                ? "border-[#0F6B38] text-[#0F6B38] hover:bg-emerald-50"
+                : "border-white/40 text-white hover:bg-white/15"
+                }`}
+            >
+              Sign up
             </Link>
             <a
               href="#book"
@@ -113,6 +128,12 @@ export const HireHeader: React.FC = () => {
                 {link.label}
               </a>
             ))}
+            <Link to="/hire/signup?mode=signin" className="py-3 text-base font-semibold text-[#0F6B38]">
+              Sign in
+            </Link>
+            <Link to="/hire/signup" className="py-3 text-base font-semibold text-[#0F6B38]">
+              Sign up
+            </Link>
             <Link to="/" className="py-3 text-base font-medium text-[#0F6B38]">
               For Candidates
             </Link>

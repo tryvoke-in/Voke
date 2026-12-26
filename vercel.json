@@ -77,6 +77,18 @@
       "destination": "/api/$1"
     },
     {
+      "source": "/jobs-feed.xml",
+      "destination": "/api/jobs-xml?kind=feed"
+    },
+    {
+      "source": "/sitemap-jobs.xml",
+      "destination": "/api/jobs-xml?kind=sitemap"
+    },
+    {
+      "source": "/jobs/:slug",
+      "destination": "/api/job-page?slug=:slug"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

@@ -516,6 +516,7 @@ Disallow: /api/
 # 3. XML Sitemap Index Location & LLM Discoverability
 # -------------------------------------------------------------------
 Sitemap: ${SITE_URL}/sitemap.xml
+Sitemap: ${SITE_URL}/sitemap-jobs.xml
 # LLM Context: ${SITE_URL}/llms.txt`;
 }
 

@@ -55,6 +55,14 @@ const CompanyDetail = lazy(() => import("./pages/CompanyDetail"));
 const Playground = lazy(() => import("./pages/Playground"));
 const Pricing = lazy(() => import("./pages/Pricing"));
 const Hire = lazy(() => import("./pages/Hire"));
+const HireSignup = lazy(() => import("./pages/HireSignup"));
+const HireWorkspace = lazy(() => import("./pages/HireWorkspace"));
+const HireLayout = lazy(() => import("./components/hire/dashboard/HireLayout"));
+const HireApplicants = lazy(() => import("./pages/HireApplicants"));
+const HireSettings = lazy(() => import("./pages/HireSettings"));
+const HireJobNew = lazy(() => import("./pages/HireJobNew"));
+const HireJobDetail = lazy(() => import("./pages/HireJobDetail"));
+const PublicJob = lazy(() => import("./pages/PublicJob"));
 const ElitePrep = lazy(() => import("./pages/ElitePrep"));
 const CareerPlanView = lazy(() => import("./pages/CareerPlanView"));
 const ResumeBuilder = lazy(() => import("./pages/ResumeBuilder"));
@@ -90,6 +98,16 @@ export const AppRoutes: React.FC = () => {
         <Route path="/companies/:slug" element={<CompanyDetail />} />
         <Route path="/pricing" element={<Pricing />} />
         <Route path="/hire" element={<Hire />} />
+        <Route path="/hire/signup" element={<HireSignup />} />
+        <Route path="/hire/workspace" element={<HireLayout />}>
+          <Route index element={<HireWorkspace />} />
+          <Route path="jobs/new" element={<HireJobNew />} />
+          <Route path="jobs/:jobId" element={<HireJobDetail />} />
+          <Route path="applicants" element={<HireApplicants />} />
+          <Route path="settings" element={<HireSettings />} />
+        </Route>
+        {/* Public apply page for a company opening: no sign-in */}
+        <Route path="/jobs/:slug" element={<PublicJob />} />
         <Route path="/dsa-sheet" element={<DSASheet />} />
         <Route path="/question-practice" element={<QuestionPractice />} />
         <Route path="/daily-challenge" element={<DailyChallengeLanding />} />

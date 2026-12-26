@@ -345,7 +345,8 @@ function generateRobotsTxt() {
 Allow: /
 ${disallows}
 
-Sitemap: ${SITE_URL}/sitemap.xml`;
+Sitemap: ${SITE_URL}/sitemap.xml
+Sitemap: ${SITE_URL}/sitemap-jobs.xml`;
 }
 
 function buildPreRenderedHtml(templateHtml, page) {
