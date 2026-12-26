@@ -88,18 +88,12 @@ export const HireHeader: React.FC = () => {
             </Link>
             <Link
               to="/hire/signup?mode=signin"
-              className="hidden h-9 items-center whitespace-nowrap rounded-xl px-2 text-[13px] font-semibold opacity-90 hover:opacity-100 sm:inline-flex lg:px-3"
-            >
-              Sign in
-            </Link>
-            <Link
-              to="/hire/signup"
               className={`hidden h-9 items-center whitespace-nowrap rounded-xl border px-3.5 text-[13px] font-semibold transition-colors sm:inline-flex ${isLight
                 ? "border-[#0F6B38] text-[#0F6B38] hover:bg-emerald-50"
                 : "border-white/40 text-white hover:bg-white/15"
                 }`}
             >
-              Sign up
+              Sign in
             </Link>
             <a
               href="#book"
@@ -130,9 +124,6 @@ export const HireHeader: React.FC = () => {
             ))}
             <Link to="/hire/signup?mode=signin" className="py-3 text-base font-semibold text-[#0F6B38]">
               Sign in
-            </Link>
-            <Link to="/hire/signup" className="py-3 text-base font-semibold text-[#0F6B38]">
-              Sign up
             </Link>
             <Link to="/" className="py-3 text-base font-medium text-[#0F6B38]">
               For Candidates
