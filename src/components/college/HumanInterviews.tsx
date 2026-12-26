@@ -8,11 +8,12 @@ import {
   interviewLink, listInterviewPlans, type CollegeSlot, type InterviewPlan,
 } from "@/services/interviewService";
 
-const EMPTY = { role: "", interviewerName: "", from: "", to: "", dayStart: "10:00", dayEnd: "16:00", durationMin: "30", breakMin: "10" };
+const EMPTY = { role: "", interviewerName: "", interviewerEmail: "", from: "", to: "", dayStart: "10:00", dayEnd: "16:00", durationMin: "30", breakMin: "10" };
 
 const FIELDS: { key: keyof typeof EMPTY; label: string; type: string }[] = [
   { key: "role", label: "Job role", type: "text" },
   { key: "interviewerName", label: "Interviewer name", type: "text" },
+  { key: "interviewerEmail", label: "Interviewer email (optional)", type: "email" },
   { key: "from", label: "First date", type: "date" },
   { key: "to", label: "Last date", type: "date" },
   { key: "dayStart", label: "Day starts", type: "time" },
@@ -49,7 +50,7 @@ export default function HumanInterviews() {
     e.preventDefault();
     run(async () => {
       await createInterviewPlan({
-        role: form.role, interviewerName: form.interviewerName, durationMin: Number(form.durationMin), startTimes: times,
+        role: form.role, interviewerName: form.interviewerName, interviewerEmail: form.interviewerEmail, durationMin: Number(form.durationMin), startTimes: times,
       });
       setForm(EMPTY);
     }, "Interview created. Copy its link and send it to students.");
@@ -77,7 +78,7 @@ export default function HumanInterviews() {
           {FIELDS.map((f) => (
             <div key={f.key} className="space-y-1">
               <Label htmlFor={`hi-${f.key}`}>{f.label}</Label>
-              <Input id={`hi-${f.key}`} type={f.type} required value={form[f.key]}
+              <Input id={`hi-${f.key}`} type={f.type} required={f.key !== "interviewerEmail"} value={form[f.key]}
                 onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />
             </div>
           ))}
@@ -115,13 +116,28 @@ export default function HumanInterviews() {
                     {slot.student_name} · {slot.student_email} · {slot.status === "confirmed" ? "Confirmed" : "Needs your confirmation"}
                   </p>
                 </div>
-                <Input className="h-8 w-64" placeholder="Meeting link (https://...)" aria-label="Meeting link"
+                <Input className="h-8 w-64" placeholder="Backup meeting link (optional)" aria-label="Backup meeting link"
                   value={links[slot.id] ?? slot.meeting_link ?? ""}
                   onChange={(e) => setLinks({ ...links, [slot.id]: e.target.value })} />
                 <Button size="sm" disabled={busy} onClick={() => decide(slot, "confirm")}>
                   {slot.status === "confirmed" ? "Save link" : "Confirm"}
                 </Button>
-                <Button size="sm" variant="ghost" disabled={busy} onClick={() => decide(slot, "release")}>Release</Button>
+                {slot.status === "confirmed" && (
+                  <>
+                    <Button size="sm" variant="outline" asChild>
+                      <a href={`/college/interview-room/${slot.id}?key=${plan.host_key}`} target="_blank" rel="noreferrer">Room and report</a>
+                    </Button>
+                    <Button size="sm" variant="ghost"
+                      onClick={() => navigator.clipboard.writeText(`${window.location.origin}/college/interview-room/${slot.id}?key=${plan.host_key}`)
+                        .then(() => toast.success("Interviewer link copied. Share it only with the interviewer."))}>
+                      Copy interviewer link
+                    </Button>
+                  </>
+                )}
+                <Button size="sm" variant="ghost" disabled={busy}
+                  onClick={() => window.confirm("Release this booking? Its notes and report are deleted.") && decide(slot, "release")}>
+                  Release
+                </Button>
               </div>
             ))}
           </section>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { VokeLoader } from "@/components/ui/VokeLoader";
@@ -65,8 +65,8 @@ export default function CollegeInterviewBooking() {
           <p className="text-sm text-muted-foreground">
             {mine.status === "booked" ? "Confirmed by your college." : "Waiting for your college to confirm. Check this page again."}
           </p>
-          {mine.meetingLink && (
-            <Button asChild size="sm"><a href={mine.meetingLink} target="_blank" rel="noreferrer">Join interview</a></Button>
+          {mine.status === "booked" && (
+            <Button asChild size="sm"><Link to={`/college/interview-room/${mine.id}`}>Open interview room</Link></Button>
           )}
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(() => cancelInterview(planId), "Booking cancelled.")}>
             Cancel and pick another time

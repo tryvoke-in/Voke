@@ -14,8 +14,13 @@
 
 import { ApiError } from "./errors.ts";
 import * as interviews from "./interviews.ts";
+import * as room from "./room.ts";
+import type { Ai } from "./ai.ts";
+import type { Mail } from "./notify.ts";
 
 export interface Deps {
+  ai: Ai;
+  mail: Mail;
   /** Service-role Supabase client. */
   db: any;
   /** Secret used to sign college session tokens. */
@@ -839,9 +844,31 @@ async function studentInterview(deps: Deps, body: Json): Promise<Json> {
     throw new ApiError(429, "Too many requests. Please wait a few minutes and try again.");
   }
   const mayBook = (collegeId: string) => mayBookInterview(deps, email, collegeId);
-  if (body.action === "interview_book") return interviews.bookSlot(deps.db, body, email, body.name, mayBook);
-  if (body.action === "interview_cancel") return interviews.cancelBooking(deps.db, body.planId, email, mayBook);
+  if (body.action === "interview_book") return interviews.bookSlot(deps.db, deps.mail, body, email, body.name, mayBook);
+  if (body.action === "interview_cancel") return interviews.cancelBooking(deps.db, deps.mail, body.planId, email, mayBook);
   return interviews.viewPlan(deps.db, body.planId, email, mayBook);
+}
+
+/** Room actions accept the interviewer's private key, the candidate's sign-in, or the college session. */
+async function roomRequest(deps: Deps, body: Json): Promise<Json> {
+  const user = await deps.getUser();
+  const caller = { email: lower(user?.email), collegeId: await readToken(deps, body.token) };
+  const bucket = `room:${String(body.slotId).slice(0, 40)}:${caller.email || deps.ip}`;
+  if (!(await deps.allow(bucket, 120, 300))) throw new ApiError(429, "Too many requests. Please wait a moment.");
+  switch (body.action) {
+    case "room_consent": return room.setConsent(deps.db, body, caller);
+    case "room_audio": return room.addAudio(deps.db, deps.ai, body, caller);
+    case "room_report": return room.writeReport(deps.db, deps.ai, body, caller);
+    case "room_save": {
+      const saved = await room.saveReport(deps.db, body, caller);
+      if (saved.released) {
+        await deps.mail.send(saved.studentEmail, "Your interview feedback is ready", ["Sign in to see your feedback and result."],
+          `https://www.tryvoke.in/college/interview-room/${saved.slotId}`);
+      }
+      return { saved: true };
+    }
+    default: return room.roomInfo(deps.db, body, caller);
+  }
 }
 
 export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json> {
@@ -866,6 +893,13 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
       return submitResult(deps, body.driveId, body.result);
     case "get_drive":
       return getDrive(deps, body.token, body.driveId);
+
+    case "room_info":
+    case "room_consent":
+    case "room_audio":
+    case "room_report":
+    case "room_save":
+      return roomRequest(deps, body);
 
     case "interview_view":
     case "interview_book":
@@ -921,9 +955,9 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
     case "create_interview_plan":
       return interviews.createPlan(db, college, body.plan);
     case "delete_interview_plan":
-      return interviews.deletePlan(db, college.id, body.planId);
+      return interviews.deletePlan(db, deps.mail, college.id, body.planId);
     case "decide_interview_slot":
-      return interviews.decideSlot(db, college.id, body);
+      return interviews.decideSlot(db, deps.mail, college.id, body);
     default:
       return updateProfile(deps, row, colleges, body.updates);
   }

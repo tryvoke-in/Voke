@@ -3,24 +3,42 @@
  * college actions get the signed-in college, student actions get the signed-in email.
  */
 import { ApiError } from "./errors.ts";
+import type { Mail } from "./notify.ts";
 
 type Json = Record<string, any>;
 
 const PLANS = "human_interview_plans";
-const SLOTS = "human_interview_slots";
+export const SLOTS = "human_interview_slots";
+const SITE = "https://www.tryvoke.in";
+const roomLink = (slotId: string, hostKey?: string) =>
+  `${SITE}/college/interview-room/${slotId}${hostKey ? `?key=${hostKey}` : ""}`;
+const when = (iso: string) =>
+  `${new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "full", timeStyle: "short" })} (India time)`;
+
+/** Everything tied to one student's booking, wiped when the time becomes free again. */
+const freed = () => ({
+  status: "free", student_email: null, student_name: null, meeting_link: null, consent_at: null,
+  reminder_id: null, report: null, private_notes: null, decision: null, released_at: null, room_id: crypto.randomUUID(),
+});
+
+async function clearBooking(db: any, mail: Mail, slot: Json) {
+  if (slot.reminder_id) await mail.cancel(slot.reminder_id);
+  const { error } = await db.from("human_interview_lines").delete().eq("slot_id", slot.id);
+  check(error, "delete notes");
+}
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_SLOTS = 300;
 /** Students may give up a booking until this long before it starts. */
 const CANCEL_NOTICE_MS = 24 * 60 * 60 * 1000;
 
-function check(error: any, what: string) {
+export function check(error: any, what: string) {
   if (error) {
     console.error(`[college-portal] ${what}:`, error.message);
     throw new ApiError(500, "Could not reach the college database. Please try again.");
   }
 }
 
-function requireId(value: unknown): string {
+export function requireId(value: unknown): string {
   const id = String(value ?? "");
   if (!UUID.test(id)) throw new ApiError(400, "This interview link is not valid.");
   return id;
@@ -47,7 +65,7 @@ async function slotsOf(db: any, planIds: string[]): Promise<Json[]> {
   }
 }
 
-async function findPlan(db: any, planId: unknown): Promise<Json> {
+export async function findPlan(db: any, planId: unknown): Promise<Json> {
   const { data, error } = await db.from(PLANS).select("*").eq("id", requireId(planId)).maybeSingle();
   check(error, "load plan");
   if (!data) throw new ApiError(404, "This interview is no longer open.");
@@ -82,9 +100,11 @@ export async function createPlan(db: any, college: Json, input: Json) {
     throw new ApiError(400, `Choose dates and hours that give 1 to ${MAX_SLOTS} time slots.`);
   }
 
+  const email = short(input?.interviewerEmail, 254).toLowerCase();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ApiError(400, "The interviewer email is not valid.");
   const { data: plan, error } = await db.from(PLANS).insert({
     college_id: college.id, college_name: short(college.name, 200), role,
-    interviewer_name: interviewer, duration_min: duration,
+    interviewer_name: interviewer, interviewer_email: email || null, duration_min: duration,
   }).select("*").single();
   check(error, "create plan");
 
@@ -95,7 +115,10 @@ export async function createPlan(db: any, college: Json, input: Json) {
   return { planId: plan.id };
 }
 
-export async function deletePlan(db: any, collegeId: string, planId: unknown) {
+export async function deletePlan(db: any, mail: Mail, collegeId: string, planId: unknown) {
+  const plan = await findPlan(db, planId);
+  if (plan.college_id !== collegeId) throw new ApiError(404, "Interview not found.");
+  for (const slot of await slotsOf(db, [plan.id])) if (slot.reminder_id) await mail.cancel(slot.reminder_id);
   const { data, error } = await db.from(PLANS).delete().eq("id", requireId(planId)).eq("college_id", collegeId).select("id");
   check(error, "delete plan");
   if (!data?.length) throw new ApiError(404, "Interview not found.");
@@ -103,19 +126,35 @@ export async function deletePlan(db: any, collegeId: string, planId: unknown) {
 }
 
 /** Confirm a requested time (or update its meeting link), or release it for someone else. */
-export async function decideSlot(db: any, collegeId: string, input: Json) {
+export async function decideSlot(db: any, mail: Mail, collegeId: string, input: Json) {
   const { data: slot, error } = await db.from(SLOTS).select("*").eq("id", requireId(input.slotId)).maybeSingle();
   check(error, "load slot");
-  if (!slot || (await findPlan(db, slot.plan_id)).college_id !== collegeId) throw new ApiError(404, "Time slot not found.");
+  const plan = slot ? await findPlan(db, slot.plan_id) : null;
+  if (!plan || plan.college_id !== collegeId) throw new ApiError(404, "Time slot not found.");
   if (!["confirm", "release"].includes(input.decision)) throw new ApiError(400, "Unknown decision.");
   const changes = input.decision === "confirm"
     ? { status: "confirmed", meeting_link: meetingLink(input.meetingLink) }
-    : { status: "free", student_email: null, student_name: null, meeting_link: null };
+    : freed();
   // Matching the student too means a slot that changed hands meanwhile is left alone.
   const { data: saved, error: saveError } = await db.from(SLOTS).update(changes)
     .eq("id", slot.id).eq("student_email", String(input.studentEmail ?? "")).select("id");
   check(saveError, "save decision");
   if (!saved?.length) throw new ApiError(409, "This booking changed. Please refresh.");
+  const student = slot.student_email;
+  if (input.decision === "release") {
+    await clearBooking(db, mail, slot);
+    await mail.send(student, `Please pick another time: ${plan.role} interview`,
+      [`Your ${plan.role} interview time on ${when(slot.starts_at)} was released by ${plan.college_name}.`], `${SITE}/college/interview/${plan.id}`);
+  } else if (slot.status !== "confirmed") {
+    await mail.send(student, `Confirmed: ${plan.role} interview`,
+      [`Your interview with ${plan.interviewer_name} is confirmed for ${when(slot.starts_at)}.`, "The room opens 10 minutes early."], roomLink(slot.id));
+    const remind = Date.parse(slot.starts_at) - 60 * 60_000;
+    if (remind > Date.now() && remind < Date.now() + 29 * 24 * 60 * 60_000) {
+      const reminder = await mail.send(student, `In 1 hour: ${plan.role} interview`,
+        [`Your interview starts at ${when(slot.starts_at)}.`], roomLink(slot.id), new Date(remind).toISOString());
+      if (reminder) check((await db.from(SLOTS).update({ reminder_id: reminder }).eq("id", slot.id)).error, "save reminder");
+    }
+  }
   return { saved: true };
 }
 
@@ -147,7 +186,7 @@ export async function viewPlan(db: any, planId: unknown, email: string, mayBook:
   return viewFor(plan, await slotsOf(db, [plan.id]), email);
 }
 
-export async function bookSlot(db: any, input: Json, email: string, name: string, mayBook: (collegeId: string) => Promise<boolean>) {
+export async function bookSlot(db: any, mail: Mail, input: Json, email: string, name: string, mayBook: (collegeId: string) => Promise<boolean>) {
   const view = await viewPlan(db, input.planId, email, mayBook);
   const slot = view.slots.find((s) => s.id === input.slotId);
   if (!slot) throw new ApiError(404, "Time slot not found.");
@@ -161,19 +200,28 @@ export async function bookSlot(db: any, input: Json, email: string, name: string
   if (error?.code === "23505") throw new ApiError(409, "You have already booked a time for this interview.");
   check(error, "book slot");
   if (!data?.length) throw new ApiError(409, "Someone just booked that time. Please pick another.");
+  const plan = await findPlan(db, input.planId);
+  await mail.send(email, `Time requested: ${plan.role} interview`,
+    [`You asked for ${when(slot.startsAt)}. ${plan.college_name} will confirm it.`], `${SITE}/college/interview/${plan.id}`);
+  if (plan.interviewer_email) {
+    await mail.send(plan.interviewer_email, `New booking: ${plan.role} interview`,
+      [`${email} asked for ${when(slot.startsAt)}. Confirm it in the college panel. This link opens the room as interviewer, so do not share it.`],
+      roomLink(slot.id, plan.host_key));
+  }
   return viewPlan(db, input.planId, email, mayBook);
 }
 
-export async function cancelBooking(db: any, planId: unknown, email: string, mayBook: (collegeId: string) => Promise<boolean>) {
+export async function cancelBooking(db: any, mail: Mail, planId: unknown, email: string, mayBook: (collegeId: string) => Promise<boolean>) {
   const view = await viewPlan(db, planId, email, mayBook);
   const slot = view.slots.find((s) => s.mine);
   if (!slot) throw new ApiError(404, "You have no booking to cancel.");
   if (Date.parse(slot.startsAt) - Date.now() < CANCEL_NOTICE_MS) {
     throw new ApiError(409, "It is less than a day away. Please contact your college to change it.");
   }
-  const { error } = await db.from(SLOTS)
-    .update({ status: "free", student_email: null, student_name: null, meeting_link: null })
-    .eq("id", slot.id).eq("student_email", email);
+  const { data: row, error: loadError } = await db.from(SLOTS).select("*").eq("id", slot.id).maybeSingle();
+  check(loadError, "load slot");
+  const { error } = await db.from(SLOTS).update(freed()).eq("id", slot.id).eq("student_email", email);
   check(error, "cancel booking");
+  if (row) await clearBooking(db, mail, row);
   return viewPlan(db, planId, email, mayBook);
 }
