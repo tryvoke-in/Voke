@@ -2,15 +2,13 @@ import { useState, useEffect, useRef } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { 
   Calendar, Clock, Lightbulb, Sparkles, Users, Award, Briefcase, Bot, Video, Code, Layers, 
   CheckCircle2, Plus, Trash2, BookOpen, ShieldCheck, FileText, UploadCloud, Check, HelpCircle, 
-  ChevronDown, ChevronUp, FileSpreadsheet, Download, Code2, Filter, Mail, RefreshCw, Search, Pencil, ArrowUp, ArrowDown
+  FileSpreadsheet, ArrowLeft, Download, Code2, Filter, Mail, RefreshCw, Search, Pencil, ArrowUp, ArrowDown
 } from "lucide-react";
 import { College, CollegeStudent, CollegeCustomQuestion, CollegeScheduledDrive, collegeService } from "@/services/collegeService";
 import { toast } from "sonner";
@@ -186,18 +184,14 @@ const EMPTY_EMAILS: string[] = [];
 
 type Step = "type" | "details" | "questions" | "students";
 
-const STEP_COPY: Record<Step, { label: string; heading: string; help: string }> = {
-  type: { label: "Type", heading: "What kind of interview is this?", help: "Pick one. Everything after this adjusts to it." },
-  details: { label: "Details", heading: "Name it and choose the dates", help: "Sensible values are already filled in. Change only what you need." },
-  questions: { label: "Questions", heading: "Choose the questions", help: "Ticked questions are used. Upload your own, or keep the ready-made set." },
-  students: { label: "Students", heading: "Who should take it?", help: "They will see it on their Voke dashboard." },
-};
+const STEP_LABELS: Record<Step, string> = { type: "Type", details: "Details", questions: "Questions", students: "Students" };
+const STEP_HEADINGS: Record<Step, string> = { type: "Interview type", details: "Details", questions: "Questions", students: "Students" };
 
 const TRACKS = [
-  { id: "technical", title: "Technical", desc: "Coding and theory questions for software roles", Icon: Code2 },
-  { id: "business", title: "Business Thinking (BBA)", desc: "Guesstimates and business cases. The AI writes the questions", Icon: Lightbulb },
-  { id: "role_hiring", title: "Open role hiring", desc: "For any job or internship. Anyone with the link can join", Icon: Briefcase },
-  { id: "ambassador", title: "Campus ambassador", desc: "Leadership and outreach. Anyone with the link can join", Icon: Users },
+  { id: "technical", title: "Technical", tag: "Coding + theory", Icon: Code2 },
+  { id: "business", title: "Business (BBA)", tag: "AI questions", Icon: Lightbulb },
+  { id: "role_hiring", title: "Role hiring", tag: "Open link", Icon: Briefcase },
+  { id: "ambassador", title: "Ambassador", tag: "Open link", Icon: Users },
 ] as const;
 
 export const ScheduleInterviewModal = ({
@@ -858,6 +852,9 @@ export const ScheduleInterviewModal = ({
       return;
     }
 
+    const theoryEach = Math.min(Number(theoreticalQuota), finalQuestions.filter(q => q.type !== "coding").length);
+    const codingEach = Math.min(Number(codingQuota), finalQuestions.filter(q => q.type === "coding").length);
+
     setIsSubmitting(true);
 
     try {
@@ -883,9 +880,9 @@ export const ScheduleInterviewModal = ({
         passingCriteriaDescription: passingCriteriaDescription.trim(),
         customQuestions: finalQuestions,
         customQuestionsOnly: !isBusinessTrack,
-        theoreticalQuestionCount: isSequentialProTrack || isBusinessTrack ? finalQuestions.length : Number(theoreticalQuota),
-        codingQuestionCount: isSequentialProTrack || isBusinessTrack ? 0 : Number(codingQuota),
-        questionCountLimit: isSequentialProTrack || isBusinessTrack ? finalQuestions.length : Number(theoreticalQuota) + Number(codingQuota),
+        theoreticalQuestionCount: isSequentialProTrack || isBusinessTrack ? finalQuestions.length : theoryEach,
+        codingQuestionCount: isSequentialProTrack || isBusinessTrack ? 0 : codingEach,
+        questionCountLimit: isSequentialProTrack || isBusinessTrack ? finalQuestions.length : theoryEach + codingEach,
         instructions: instructions.trim(),
         targetCompanies: isBusinessTrack ? [] : companies,
         status: "active" as const
@@ -930,7 +927,7 @@ export const ScheduleInterviewModal = ({
           });
         } else {
           toast.success(`Mock Interview Drive scheduled! Dispatched to ${finalEmails.length} candidate(s).`, {
-            description: `Direct Link generated with ${finalQuestions.length} bank questions. Each student gets ${theoreticalQuota} Theoretical + ${codingQuota} Coding questions in fixed sequence.`,
+            description: `Direct Link generated with ${finalQuestions.length} bank questions. Each student gets ${theoryEach} Theoretical + ${codingEach} Coding questions in fixed sequence.`,
             action: {
               label: "Copy Link",
               onClick: () => {
@@ -1007,1044 +1004,327 @@ export const ScheduleInterviewModal = ({
     else void handleSubmit(e);
   };
 
+  const isTheory = (q: CollegeCustomQuestion) => q.type !== "coding";
+  const openAdd = () => {
+    setEditingQuestionId(null);
+    setNewQuestionText("");
+    setNewQuestionExpected("");
+    setIsBulkMode(false);
+    setIsAddingCustomQuestion(open => !open);
+  };
+  const closeEditor = () => {
+    setIsAddingCustomQuestion(false);
+    setEditingQuestionId(null);
+    setNewQuestionText("");
+    setNewQuestionExpected("");
+  };
+
+  const pill = (active: boolean) =>
+    `h-10 rounded-full px-4 text-sm font-semibold transition-colors ${
+      active ? "bg-voke-600 text-white shadow-sm" : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
+    }`;
+  const panel = "rounded-3xl border border-border/70 bg-card p-5 sm:p-7 shadow-sm";
+  const field = "h-12 rounded-xl border-border bg-background text-base text-foreground";
+  const caption = "text-xs font-semibold uppercase tracking-wider text-muted-foreground";
+
+  /** A short list of common values, plus whatever this drive already uses. */
+  const choices = (common: number[], current: number) => Array.from(new Set([...common, current])).filter(Boolean).sort((a, b) => a - b);
+
+  const stepper = (label: string, value: number, max: number, set: (n: number) => void) => {
+    const shown = Math.min(value, max);
+    return (
+      <div className="flex items-center gap-2">
+        <span className="text-sm font-semibold text-foreground">{label}</span>
+        <button type="button" aria-label={`Fewer ${label} questions`} onClick={() => set(Math.max(0, shown - 1))} className="h-8 w-8 rounded-full bg-muted text-foreground hover:bg-muted/70">−</button>
+        <span className="w-6 text-center text-base font-bold tabular-nums text-foreground">{shown}</span>
+        <button type="button" aria-label={`More ${label} questions`} onClick={() => set(Math.min(max, shown + 1))} className="h-8 w-8 rounded-full bg-muted text-foreground hover:bg-muted/70">+</button>
+      </div>
+    );
+  };
+
+  const branches = Array.from(new Set(students.map(s => s.branch).filter(Boolean)));
+
   return (
     <Dialog open={isOpen} onOpenChange={open => !open && onClose()}>
       <DialogContent className="college-portal flex flex-col gap-0 left-0 top-0 translate-x-0 translate-y-0 w-screen max-w-none h-[100dvh] sm:rounded-none rounded-none border-0 p-0 bg-background text-foreground data-[state=open]:animate-none data-[state=closed]:animate-none">
-        <header className="shrink-0 border-b border-border px-4 sm:px-8 py-3 pr-14">
-          <DialogTitle className="text-base font-bold text-foreground">
-            {existingDrive ? "Edit interview" : "Schedule an interview"}
-          </DialogTitle>
-          <DialogDescription className="text-xs text-muted-foreground">{college.name}</DialogDescription>
+        <header className="shrink-0 px-5 sm:px-8 pt-5">
+          <div className="mx-auto flex max-w-3xl items-center gap-2 pr-8" aria-label={`Step ${stepIndex + 1} of ${steps.length}`}>
+            {steps.map((s, i) => (
+              <button
+                key={s}
+                type="button"
+                disabled={i > reached}
+                onClick={() => goTo(i)}
+                aria-current={i === stepIndex ? "step" : undefined}
+                className="group flex-1 py-1 text-left disabled:cursor-default"
+              >
+                <span className={`block h-1.5 rounded-full transition-colors ${i <= stepIndex ? "bg-voke-600" : "bg-muted"}`} />
+                <span className={`mt-2 block text-xs font-semibold ${i === stepIndex ? "text-foreground" : "text-muted-foreground"}`}>{STEP_LABELS[s]}</span>
+              </button>
+            ))}
+          </div>
         </header>
-
-        <nav aria-label="Steps" className="shrink-0 border-b border-border px-4 sm:px-8 py-3">
-          <ol className="mx-auto flex max-w-3xl items-center gap-2">
-            {steps.map((s, i) => {
-              const done = i < stepIndex;
-              return (
-                <li key={s} className="flex flex-1 items-center gap-2 last:flex-none">
-                  <button
-                    type="button"
-                    disabled={i > reached}
-                    onClick={() => goTo(i)}
-                    aria-current={i === stepIndex ? "step" : undefined}
-                    className="flex items-center gap-2 disabled:cursor-not-allowed"
-                  >
-                    <span className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${
-                      i === stepIndex || done ? "bg-voke-600 text-white" : "bg-muted text-muted-foreground"
-                    }`}>
-                      {done ? <Check className="h-4 w-4" /> : i + 1}
-                    </span>
-                    <span className={`hidden sm:inline text-sm ${i === stepIndex ? "font-bold text-foreground" : "text-muted-foreground"}`}>
-                      {STEP_COPY[s].label}
-                    </span>
-                  </button>
-                  {i < steps.length - 1 && <span className={`h-px flex-1 ${done ? "bg-voke-600" : "bg-border"}`} />}
-                </li>
-              );
-            })}
-          </ol>
-        </nav>
+        <DialogTitle className="sr-only">{existingDrive ? "Edit interview" : "New interview"}</DialogTitle>
+        <DialogDescription className="sr-only">{college.name}</DialogDescription>
 
         <form noValidate onSubmit={handleStepSubmit} className="flex min-h-0 flex-1 flex-col">
-          <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-8 py-8">
-          <div className="mx-auto w-full max-w-3xl min-w-0 space-y-6">
-            <div>
-              <h2 className="text-2xl font-bold tracking-tight text-foreground">{STEP_COPY[steps[stepIndex]].heading}</h2>
-              <p className="mt-1 text-sm text-muted-foreground">{STEP_COPY[steps[stepIndex]].help}</p>
-            </div>
+          <div ref={bodyRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 sm:px-8 py-6">
+            <div className={`mx-auto my-auto w-full min-w-0 shrink-0 space-y-6 ${step === "type" ? "max-w-4xl" : "max-w-3xl"}`}>
+              <h2 className="text-center text-3xl font-bold tracking-tight text-foreground">{STEP_HEADINGS[steps[stepIndex]]}</h2>
 
-          {step === "type" && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {TRACKS.map(({ id, title: name, desc, Icon }) => {
-                const chosen = driveTrack === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={chosen}
-                    onClick={() => { if (!chosen) handleTrackChange(id); }}
-                    className={`flex items-start gap-4 rounded-2xl border-2 p-5 text-left transition-colors ${
-                      chosen ? "border-voke-600 bg-voke-500/10" : "border-border bg-card hover:border-voke-500/50"
-                    }`}
-                  >
-                    <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${chosen ? "bg-voke-600 text-white" : "bg-muted text-voke-700 dark:text-voke-300"}`}>
-                      <Icon className="h-5 w-5" />
-                    </span>
-                    <span>
-                      <span className="block text-base font-bold text-foreground">{name}</span>
-                      <span className="mt-1 block text-sm text-muted-foreground">{desc}</span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {step === "details" && (
-          <div className="space-y-5">
-          {/* Section 1: Drive Title & Target Role */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="title" className="text-xs text-foreground/80 font-medium">
-                Interview name
-              </Label>
-              <Input
-                id="title"
-                value={title}
-                onChange={e => setTitle(e.target.value)}
-                placeholder="e.g. Campus Placement Mock Drive 2025"
-                className="bg-card border-border text-foreground placeholder:text-muted-foreground focus:border-voke-500 text-sm h-11"
-                required
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="targetRole" className="text-xs text-foreground/80 font-medium">
-                Role
-              </Label>
-              <Input
-                id="targetRole"
-                value={targetRole}
-                onChange={e => setTargetRole(e.target.value)}
-                placeholder={driveTrack === "role_hiring" ? "e.g. UI/UX Intern, React Developer, Content Lead, Marketing Intern" : "e.g. Software Development Engineer (SDE-1) or Campus Ambassador"}
-                className="bg-card border-border text-foreground placeholder:text-muted-foreground focus:border-voke-500 text-sm h-11"
-                required
-              />
-            </div>
-          </div>
-
-          {isBusinessTrack && (
-            <div className="p-4 rounded-xl bg-card border border-border space-y-3 shadow-sm">
-              <div>
-                <h4 className="text-sm font-bold text-foreground">Questions are created by the AI</h4>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Each student gets different open-ended questions, with follow-ups based on what they say. Students get a small hint when stuck, and feedback at the end.
-                </p>
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="businessFocus" className="text-xs font-semibold text-foreground">
-                  Anything the AI should focus on? (optional)
-                </Label>
-                <Textarea
-                  id="businessFocus"
-                  value={instructions}
-                  onChange={e => setInstructions(e.target.value)}
-                  maxLength={800}
-                  placeholder="e.g. Second-year students who have just finished marketing. Use retail and food examples."
-                  className="bg-background border-border text-foreground text-xs min-h-[70px]"
-                />
-              </div>
-            </div>
-          )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="space-y-1">
-                <Label className="text-xs text-foreground/80 font-medium">First day</Label>
-                <Input
-                  type="date"
-                  value={scheduledDate}
-                  onChange={e => setScheduledDate(e.target.value)}
-                  className="bg-card border-border text-foreground h-11 text-sm"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs text-foreground/80 font-medium">Last day</Label>
-                <Input
-                  type="date"
-                  value={deadlineDate}
-                  onChange={e => setDeadlineDate(e.target.value)}
-                  className="bg-card border-border text-foreground h-11 text-sm"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs text-foreground/80 font-medium">{isBusinessTrack ? "Length (minutes)" : "Length"}</Label>
-                {isBusinessTrack ? (
-                  <Input
-                    type="number"
-                    min={10}
-                    max={90}
-                    value={durationMinutes || ""}
-                    onChange={e => setDurationMinutes(Number(e.target.value))}
-                    aria-label="Interview length in minutes"
-                    className="bg-card border-border text-foreground h-11 text-sm"
-                    required
-                  />
-                ) : (
-                <Select value={String(durationMinutes)} onValueChange={v => setDurationMinutes(Number(v))}>
-                  <SelectTrigger className="bg-card border-border text-foreground h-11 text-sm">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="bg-popover border-border text-foreground text-xs">
-                    <SelectItem value="15">15 minutes</SelectItem>
-                    <SelectItem value="20">20 minutes</SelectItem>
-                    <SelectItem value="30">30 minutes</SelectItem>
-                    <SelectItem value="45">45 minutes</SelectItem>
-                    <SelectItem value="60">60 minutes</SelectItem>
-                    <SelectItem value="90">90 minutes</SelectItem>
-                  </SelectContent>
-                </Select>
-                )}
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="passingScore" className="text-xs text-foreground/80 font-medium">Pass mark (%)</Label>
-              <Input
-                id="passingScore"
-                type="number"
-                min="50"
-                max="100"
-                value={passingScore || ""}
-                onChange={e => setPassingScore(Number(e.target.value))}
-                className="bg-card border-border text-foreground h-11 text-sm sm:w-40"
-              />
-              <p className="text-xs text-muted-foreground">Students scoring this or higher are marked as selected.</p>
-            </div>
-            <details className="rounded-xl border border-border bg-card p-4">
-              <summary className="cursor-pointer text-sm font-semibold text-foreground">More options</summary>
-              <div className="mt-3 space-y-1.5">
-                <Label htmlFor="criteria" className="text-xs text-foreground/80 font-medium">Note about how students pass</Label>
-                <Input
-                  id="criteria"
-                  value={passingCriteriaDescription}
-                  onChange={e => setPassingCriteriaDescription(e.target.value)}
-                  className="bg-background border-border text-foreground text-sm h-11"
-                />
-              </div>
-            </details>
-          </div>
-          )}
-
-          <div className={step === "questions" ? "space-y-6" : "hidden"}>
-          {/* Section 2: Question Selection & Excel Upload Box */}
-          {!isBusinessTrack && (
-          <div className="p-4 rounded-xl bg-card border border-border space-y-3.5 shadow-sm">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-border/70 pb-3">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-muted flex items-center justify-center text-voke-600 dark:text-voke-300">
-                  <BookOpen className="w-4 h-4" />
-                </div>
-                <button 
-                  type="button"
-                  onClick={() => setIsQuestionsExpanded(!isQuestionsExpanded)}
-                  className="flex items-center gap-2 hover:opacity-80 transition-opacity"
-                >
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                    Questions
-                  </h4>
-                  <Badge className="bg-muted text-voke-700 dark:text-voke-300 border-border text-[10px] tabular-nums font-medium">
-                    {selectedQuestionsCount} Selected ({selectedTheoreticalCount} Theory, {selectedCodingCount} Coding)
-                  </Badge>
-                  {isQuestionsExpanded ? (
-                    <ChevronUp className="w-4 h-4 text-muted-foreground ml-1" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-muted-foreground ml-1" />
-                  )}
-                </button>
-              </div>
-
-              {/* Action Toolbar */}
-              <div className="flex items-center gap-2 flex-wrap">
-                {/* Hidden Excel File Input */}
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  onChange={handleExcelUpload}
-                  accept=".xlsx, .xls, .csv"
-                  className="hidden"
-                />
-
-                {/* Upload Excel Button */}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="text-xs h-7 px-2.5 border-emerald-500/40 bg-emerald-50/50 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/60 dark:hover:bg-emerald-900/30 font-medium shadow-xs"
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5 text-emerald-600 dark:text-emerald-400" />
-                  Upload Excel
-                </Button>
-
-                {/* Download Template Button */}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={handleDownloadTemplate}
-                  title="Download sample Excel template with Theoretical and Coding columns"
-                  className="text-xs h-7 px-2 border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted"
-                >
-                  <Download className="w-3.5 h-3.5 mr-1 text-muted-foreground" />
-                  Template
-                </Button>
-
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    setIsBulkMode(!isBulkMode);
-                    setIsAddingCustomQuestion(false);
-                  }}
-                  className={`text-xs h-7 px-2.5 border-border bg-card text-foreground hover:bg-muted ${isBulkMode ? "border-voke-500 bg-muted text-voke-600 dark:text-voke-300" : ""}`}
-                >
-                  <UploadCloud className="w-3 h-3 mr-1 text-voke-600 dark:text-voke-400" />
-                  Bulk Text
-                </Button>
-
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    if (isAddingCustomQuestion && editingQuestionId) {
-                      setEditingQuestionId(null);
-                      setNewQuestionText("");
-                      setNewQuestionExpected("");
-                    } else {
-                      setEditingQuestionId(null);
-                      setNewQuestionText("");
-                      setNewQuestionExpected("");
-                      setIsAddingCustomQuestion(!isAddingCustomQuestion);
-                    }
-                    setIsBulkMode(false);
-                  }}
-                  className={`text-xs h-7 px-2.5 border-border bg-card text-foreground hover:bg-muted ${isAddingCustomQuestion ? "border-voke-500 bg-muted text-voke-600 dark:text-voke-300" : ""}`}
-                >
-                  <Plus className="w-3 h-3 mr-1 text-voke-600 dark:text-voke-400" />
-                  Add Question
-                </Button>
-              </div>
-            </div>
-
-            {isQuestionsExpanded && (
-              <div className="space-y-3.5 animate-in fade-in slide-in-from-top-1 duration-200">
-                {/* Filter Tabs & Select All Bar */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-muted/30 p-2 rounded-lg border border-border/50 text-xs">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-muted-foreground text-[11px] font-medium mr-1 flex items-center">
-                      <Filter className="w-3 h-3 mr-1" /> Type:
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setQuestionTypeFilter("all")}
-                      className={`px-2.5 py-1 rounded-md transition-colors text-xs font-medium ${
-                        questionTypeFilter === "all"
-                          ? "bg-foreground text-background font-semibold"
-                          : "text-muted-foreground hover:text-foreground hover:bg-muted"
-                      }`}
-                    >
-                      All ({availableQuestions.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setQuestionTypeFilter("theoretical")}
-                      className={`px-2.5 py-1 rounded-md transition-colors text-xs font-medium flex items-center gap-1 ${
-                        questionTypeFilter === "theoretical"
-                          ? "bg-emerald-600 text-white font-semibold"
-                          : "text-muted-foreground hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
-                      }`}
-                    >
-                      <BookOpen className="w-3 h-3" />
-                      Theoretical ({totalTheoretical})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setQuestionTypeFilter("coding")}
-                      className={`px-2.5 py-1 rounded-md transition-colors text-xs font-medium flex items-center gap-1 ${
-                        questionTypeFilter === "coding"
-                          ? "bg-indigo-600 text-white font-semibold"
-                          : "text-muted-foreground hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/30"
-                      }`}
-                    >
-                      <Code2 className="w-3 h-3" />
-                      Coding ({totalCoding})
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleSelectAllQuestions}
-                    className="text-xs text-voke-600 dark:text-voke-400 hover:underline font-medium px-1 text-right"
-                  >
-                    {filteredQuestions.every(q => selectedQuestionIds.includes(q.id)) ? "Deselect Filtered" : "Select All Filtered"}
-                  </button>
-                </div>
-
-                {/* Bulk Paste Form */}
-                {isBulkMode && (
-                  <div className="p-3.5 bg-muted/40 dark:bg-muted/20 rounded-xl border border-border space-y-2.5 animate-in fade-in duration-200">
-                    <div className="flex items-center justify-between">
-                      <Label className="text-xs font-semibold text-foreground">
-                        Paste Questions (One per line or JSON array)
-                      </Label>
-                      <span className="text-[11px] text-muted-foreground">Automatic Coding vs Theory detection</span>
-                    </div>
-                    <Textarea
-                      value={bulkQuestionsInput}
-                      onChange={e => setBulkQuestionsInput(e.target.value)}
-                      placeholder={`1. Explain the difference between process and thread in OS.\n2. Write a function to check if a binary tree is symmetric.\n3. How would you design a distributed database with master-replica architecture?`}
-                      className="bg-card border-border text-foreground text-xs min-h-[110px] tabular-nums focus:border-voke-500"
-                    />
-                    <div className="flex justify-end gap-2 pt-0.5">
-                      <Button
+              {step === "type" && (
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-4">
+                  {TRACKS.map(({ id, title: name, tag, Icon }) => {
+                    const chosen = driveTrack === id;
+                    return (
+                      <button
+                        key={id}
                         type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setIsBulkMode(false)}
-                        className="text-xs h-7 text-muted-foreground"
+                        aria-pressed={chosen}
+                        onClick={() => {
+                          if (!chosen) handleTrackChange(id);
+                          setStep("details");
+                          setReached(r => Math.max(r, 1));
+                        }}
+                        className={`group flex aspect-square flex-col items-center justify-center gap-4 rounded-3xl border-2 bg-card p-4 text-center shadow-sm transition-all hover:-translate-y-1 hover:shadow-lg ${
+                          chosen ? "border-voke-600" : "border-transparent"
+                        }`}
                       >
-                        Cancel
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={handleParseBulkQuestions}
-                        className="bg-primary hover:bg-primary/90 text-white text-xs h-7 px-3 shadow-xs"
-                      >
-                        <Check className="w-3 h-3 mr-1" /> Import Questions
-                      </Button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Inline Add Single Question Form with Coding / Theoretical Selector */}
-                {isAddingCustomQuestion && !isBulkMode && (
-                  <div className="p-4 bg-muted/40 dark:bg-muted/20 rounded-xl border border-voke-500/40 space-y-3 animate-in fade-in duration-200">
-                    <div className="flex items-center justify-between">
-                      <Label className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                        {editingQuestionId ? (
-                          <Pencil className="w-3.5 h-3.5 text-voke-500" />
-                        ) : (
-                          <Plus className="w-3.5 h-3.5 text-voke-500" />
-                        )}
-                        {editingQuestionId ? "Edit Question" : "Add Custom Question"}
-                      </Label>
-                      <span className="text-[11px] text-muted-foreground">
-                        {editingQuestionId ? "Modify prompt, difficulty & rubric" : "Select question type & rubric"}
-                      </span>
-                    </div>
-
-                    <div className="space-y-2">
-                      <Input
-                        placeholder="Type question prompt (e.g. Write an algorithm to solve 2-Sum / Explain CAP theorem)..."
-                        value={newQuestionText}
-                        onChange={e => setNewQuestionText(e.target.value)}
-                        className="bg-card border-border text-foreground text-xs h-9 focus:border-voke-500"
-                      />
-                      <Input
-                        placeholder="Optional: Expected Key Points / Answer Rubric for AI Evaluation..."
-                        value={newQuestionExpected}
-                        onChange={e => setNewQuestionExpected(e.target.value)}
-                        className="bg-card border-border text-foreground text-xs h-8 focus:border-voke-500 placeholder:text-muted-foreground/60"
-                      />
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <div className="flex items-center gap-2">
-                        {/* Type Selector */}
-                        <div className="flex items-center gap-1 bg-card p-0.5 rounded-lg border border-border">
-                          <button
-                            type="button"
-                            onClick={() => setNewQuestionType("theoretical")}
-                            className={`px-2.5 py-1 rounded-md text-xs flex items-center gap-1 transition-all ${
-                              newQuestionType === "theoretical"
-                                ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-semibold border border-emerald-500/40"
-                                : "text-muted-foreground hover:text-foreground"
-                            }`}
-                          >
-                            <BookOpen className="w-3 h-3" />
-                            {isSequentialProTrack ? "Role / Conversational" : "Theoretical"}
-                          </button>
-                          {!isSequentialProTrack && (
-                            <button
-                              type="button"
-                              onClick={() => setNewQuestionType("coding")}
-                              className={`px-2.5 py-1 rounded-md text-xs flex items-center gap-1 transition-all ${
-                                newQuestionType === "coding"
-                                  ? "bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 font-semibold border border-indigo-500/40"
-                                  : "text-muted-foreground hover:text-foreground"
-                              }`}
-                            >
-                              <Code2 className="w-3 h-3" />
-                              Coding
-                            </button>
-                          )}
-                        </div>
-
-                        {/* Difficulty Selector */}
-                        <Select value={newQuestionDifficulty} onValueChange={(v: any) => setNewQuestionDifficulty(v)}>
-                          <SelectTrigger className="bg-card border-border text-foreground h-8 text-xs w-28">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent className="bg-popover border-border text-foreground text-xs">
-                            <SelectItem value="Easy">Easy</SelectItem>
-                            <SelectItem value="Medium">Medium</SelectItem>
-                            <SelectItem value="Hard">Hard</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            setIsAddingCustomQuestion(false);
-                            setEditingQuestionId(null);
-                            setNewQuestionText("");
-                            setNewQuestionExpected("");
-                          }}
-                          className="text-xs h-8 text-muted-foreground"
-                        >
-                          Cancel
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={handleAddCustomQuestion}
-                          className="bg-primary hover:bg-primary/90 text-white text-xs h-8 px-4 shrink-0 shadow-xs font-semibold"
-                        >
-                          {editingQuestionId ? "Update Question" : "Save & Select Question"}
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Questions Checklist */}
-                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-                  {filteredQuestions.length === 0 ? (
-                    <div className="p-6 text-center text-muted-foreground text-xs border border-dashed border-border rounded-xl">
-                      No questions found matching the selected filter. Click "Upload Excel" or "+ Add Question" to create questions.
-                    </div>
-                  ) : (
-                    filteredQuestions.map((q, idx) => {
-                      const isSelected = selectedQuestionIds.includes(q.id);
-                      const isCoding = q.type === "coding";
-                      const activeSequenceNumber = isSelected
-                        ? availableQuestions.filter(aq => selectedQuestionIds.includes(aq.id)).findIndex(aq => aq.id === q.id) + 1
-                        : null;
-
-                      return (
-                        <div
-                          key={q.id || idx}
-                          onClick={() => toggleQuestionSelection(q.id)}
-                          className={`p-3 rounded-xl border text-xs flex items-start gap-3 cursor-pointer transition-all ${
-                            isSelected
-                              ? "bg-card border-voke-500/50 shadow-xs ring-1 ring-voke-500/20"
-                              : "bg-muted/20 border-border/70 hover:bg-muted/40 text-muted-foreground"
-                          }`}
-                        >
-                          <div onClick={e => e.stopPropagation()} className="mt-0.5 shrink-0 flex items-center gap-1.5">
-                            <Checkbox
-                              checked={isSelected}
-                              onCheckedChange={() => toggleQuestionSelection(q.id)}
-                              className="data-[state=checked]:bg-voke-600 data-[state=checked]:border-voke-600"
-                            />
-                            {activeSequenceNumber !== null && (
-                              <span className="text-[10px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-voke-500/15 text-voke-600 dark:text-voke-400 border border-voke-500/30">
-                                #{activeSequenceNumber}
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex-1 min-w-0 space-y-1">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              {/* Type Badge */}
-                              <Badge className={`text-[9px] px-1.5 py-0 font-semibold uppercase flex items-center gap-1 ${
-                                isCoding
-                                  ? "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30"
-                                  : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
-                              }`}>
-                                {isCoding ? <Code2 className="w-2.5 h-2.5 mr-0.5" /> : <BookOpen className="w-2.5 h-2.5 mr-0.5" />}
-                                {isCoding ? "Coding" : (isSequentialProTrack ? "Conversational" : "Theoretical")}
-                              </Badge>
-
-                              {/* Difficulty Badge */}
-                              <Badge className={`text-[9px] px-1.5 py-0 font-semibold uppercase ${
-                                q.difficulty === "Hard"
-                                  ? "bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/20"
-                                  : q.difficulty === "Easy"
-                                    ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20"
-                                    : "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20"
-                              }`}>
-                                {q.difficulty || "Medium"}
-                              </Badge>
-
-                              <span className={`font-medium leading-relaxed ${isSelected ? "text-foreground font-semibold" : "text-muted-foreground"}`}>
-                                {q.question}
-                              </span>
-                            </div>
-
-                            {q.expectedAnswerOrKeyPoints && (
-                              <p className="text-[10px] text-muted-foreground/80 truncate pl-0.5">
-                                <span className="font-semibold text-muted-foreground">Rubric:</span> {q.expectedAnswerOrKeyPoints}
-                              </p>
-                            )}
-                          </div>
-
-                          {/* Reorder / Edit / Remove Question Controls */}
-                          <div className="flex items-center gap-0.5 shrink-0" onClick={e => e.stopPropagation()}>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              disabled={idx === 0}
-                              onClick={(e) => handleMoveQuestion(q.id, "up", e)}
-                              className="h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-30"
-                              title="Move Up in Sequence"
-                            >
-                              <ArrowUp className="w-3.5 h-3.5" />
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              disabled={idx === filteredQuestions.length - 1}
-                              onClick={(e) => handleMoveQuestion(q.id, "down", e)}
-                              className="h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-30"
-                              title="Move Down in Sequence"
-                            >
-                              <ArrowDown className="w-3.5 h-3.5" />
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              onClick={(e) => handleStartEditQuestion(q, e)}
-                              className="h-7 w-7 text-muted-foreground hover:text-voke-500 hover:bg-voke-500/10"
-                              title="Edit Question"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              onClick={(e) => handleDeleteQuestion(q.id, e)}
-                              className="h-7 w-7 text-muted-foreground hover:text-red-500 hover:bg-red-500/10"
-                              title="Delete Question"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </Button>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-          )}
-
-          {/* Section 2.5: Question Delivery Mode (Sequential for Open Link / Ambassador, Randomized Quota for Technical) */}
-          {isBusinessTrack ? null : isSequentialProTrack ? (
-            <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-500/10 via-voke-500/5 to-transparent border border-emerald-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
-              <div className="flex items-start sm:items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-emerald-500/15 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
-                  <Sparkles className="w-4 h-4" />
-                </div>
-                <div>
-                  <h4 className="text-sm font-bold text-foreground">
-                    Everyone gets the same questions, in this order
-                  </h4>
-                  <p className="text-[11px] text-muted-foreground">
-                    Every candidate is asked all {selectedQuestionsCount} selected question{selectedQuestionsCount !== 1 ? "s" : ""} strictly in your exact #1 → #2 → #3 sequence above. Use Up/Down in the Question Bank to reorder.
-                  </p>
-                </div>
-              </div>
-
-              <Badge className="bg-emerald-600 text-white text-xs px-2.5 py-1 tabular-nums font-semibold self-start sm:self-auto shrink-0">
-                {selectedQuestionsCount} Sequential Question{selectedQuestionsCount !== 1 ? "s" : ""}
-              </Badge>
-            </div>
-          ) : (
-            <div className="p-4 rounded-xl bg-gradient-to-r from-voke-500/5 via-indigo-500/5 to-transparent border border-border space-y-3.5 shadow-xs">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/70 pb-2.5">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-lg bg-voke-500/15 flex items-center justify-center text-voke-600 dark:text-voke-400">
-                    <Sparkles className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-foreground flex items-center gap-2">
-                      How many questions each student gets
-                    </h4>
-                    <p className="text-[11px] text-muted-foreground">
-                      Picked at random from the {selectedQuestionsCount} you ticked, so students get different sets.
-                    </p>
-                  </div>
-                </div>
-
-                <Badge className="bg-voke-600 text-white text-xs px-2.5 py-1 tabular-nums font-semibold self-start sm:self-auto">
-                  {Number(theoreticalQuota) + Number(codingQuota)} Questions / Candidate
-                </Badge>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                <div className="space-y-1.5 bg-card p-3.5 rounded-xl border border-emerald-500/30">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs text-foreground font-semibold flex items-center gap-1.5">
-                      <BookOpen className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                      Theoretical Questions per Student
-                    </Label>
-                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 tabular-nums font-medium">
-                      ({selectedTheoreticalCount} available in pool)
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Input
-                      type="number"
-                      min="0"
-                      max={selectedTheoreticalCount || 200}
-                      value={theoreticalQuota}
-                      onChange={e => setTheoreticalQuota(Math.max(0, Number(e.target.value)))}
-                      className="bg-background border-border text-foreground font-bold h-9 text-xs"
-                      required
-                    />
-                    <span className="text-xs text-muted-foreground shrink-0 font-medium">questions</span>
-                  </div>
-                  <p className="text-[10px] text-muted-foreground">
-                    AI randomly draws {theoreticalQuota} theoretical questions for each candidate to test conceptual depth.
-                  </p>
-                </div>
-
-                <div className="space-y-1.5 bg-card p-3.5 rounded-xl border border-indigo-500/30">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs text-foreground font-semibold flex items-center gap-1.5">
-                      <Code2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                      Coding Questions per Student
-                    </Label>
-                    <span className="text-[10px] text-indigo-600 dark:text-indigo-400 tabular-nums font-medium">
-                      ({selectedCodingCount} available in pool)
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Input
-                      type="number"
-                      min="0"
-                      max={selectedCodingCount || 100}
-                      value={codingQuota}
-                      onChange={e => setCodingQuota(Math.max(0, Number(e.target.value)))}
-                      className="bg-background border-border text-foreground font-bold h-9 text-xs"
-                      required
-                    />
-                    <span className="text-xs text-muted-foreground shrink-0 font-medium">questions</span>
-                  </div>
-                  <p className="text-[10px] text-muted-foreground">
-                    AI randomly draws {codingQuota} live coding challenge{codingQuota !== 1 ? "s" : ""} opening the code editor.
-                  </p>
-                </div>
-              </div>
-            </div>
-          )}
-          </div>
-
-          {step === "students" && (
-          <div className="space-y-4">
-            {isSequentialProTrack && (
-              <p className="rounded-xl border border-border bg-muted/40 p-4 text-sm text-foreground">
-                Anyone with the link can join, so choosing students here is optional.
-              </p>
-            )}
-          {/* Section 4: Target Candidates & Scheduling Dates */}
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-                <span>Students</span>
-                <span className="text-voke-600 dark:text-voke-400 font-normal lowercase">({targetEmailsCount} candidate{targetEmailsCount !== 1 ? "s" : ""} targeted)</span>
-              </Label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {[
-                  { id: "selected_emails", label: "Select Students", desc: "Pick individual students" },
-                  { id: "all", label: "All Students", desc: `All ${students.length} registered` },
-                  { id: "branch", label: "By Branch", desc: "Filtered department" },
-                  { id: "paste_emails", label: "Paste emails", desc: "From a form or sheet" }
-                ].map(opt => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => {
-                      if (opt.id === "all") {
-                        setAudienceType("all");
-                        setSelectedEmails(students.map(s => s.email));
-                      } else if (opt.id === "selected_emails") {
-                        setAudienceType("selected_emails");
-                      } else {
-                        setAudienceType(opt.id as any);
-                      }
-                    }}
-                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                      audienceType === opt.id
-                        ? "bg-voke-500/15 border-voke-500 text-foreground shadow-xs ring-1 ring-voke-500/20"
-                        : "bg-card border-border text-muted-foreground hover:text-foreground hover:bg-muted"
-                    }`}
-                  >
-                    <div className="font-semibold text-xs text-foreground flex items-center justify-between">
-                      <span>{opt.label}</span>
-                      {opt.id === "selected_emails" && selectedEmails.length > 0 && audienceType === "selected_emails" && (
-                        <span className="text-[10px] bg-voke-600 text-white rounded-full px-1.5 py-0.2 tabular-nums">
-                          {selectedEmails.length}
+                        <span className={`flex h-16 w-16 items-center justify-center rounded-2xl transition-colors ${chosen ? "bg-voke-600 text-white" : "bg-voke-500/10 text-voke-700 dark:text-voke-300 group-hover:bg-voke-600 group-hover:text-white"}`}>
+                          <Icon className="h-8 w-8" />
                         </span>
-                      )}
-                    </div>
-                    <div className="text-[10px] text-muted-foreground mt-0.5">{opt.desc}</div>
-                  </button>
-                ))}
-              </div>
+                        <span>
+                          <span className="block text-base font-bold leading-tight text-foreground">{name}</span>
+                          <span className="mt-1 block text-xs text-muted-foreground">{tag}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
-              {/* By Branch Filter Option */}
-              {audienceType === "branch" && (
-                <div className="mt-3 p-3.5 rounded-xl border border-border bg-card space-y-2 shadow-xs animate-in fade-in duration-200">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                      <Filter className="w-3.5 h-3.5 text-voke-500" />
-                      Filter Candidates by Department / Branch
-                    </Label>
-                    <Badge className="bg-voke-500/10 text-voke-600 dark:text-voke-400 border-voke-500/20 text-[10px] tabular-nums">
-                      {targetEmailsCount} candidate{targetEmailsCount !== 1 ? "s" : ""} targeted
-                    </Badge>
+              {step === "details" && (
+                <div className={`${panel} space-y-6`}>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Input id="title" aria-label="Interview name" placeholder="Interview name" value={title} onChange={e => setTitle(e.target.value)} className={field} />
+                    <Input id="targetRole" aria-label="Role" placeholder="Role" value={targetRole} onChange={e => setTargetRole(e.target.value)} className={field} />
                   </div>
-                  <Select value={selectedBranch} onValueChange={setSelectedBranch}>
-                    <SelectTrigger className="bg-background border-border text-foreground text-xs h-9">
-                      <SelectValue placeholder="Select Department / Branch" />
-                    </SelectTrigger>
-                    <SelectContent className="bg-popover border-border text-foreground text-xs">
-                      <SelectItem value="All Branches">All Branches ({students.length} students)</SelectItem>
-                      {Array.from(new Set(students.map(s => s.branch).filter(Boolean))).map(branch => (
-                        <SelectItem key={branch} value={branch}>
-                          {branch} ({students.filter(s => s.branch === branch).length} students)
-                        </SelectItem>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="space-y-2">
+                      <span className={caption}>From</span>
+                      <Input type="date" value={scheduledDate} onChange={e => setScheduledDate(e.target.value)} className={field} />
+                    </label>
+                    <label className="space-y-2">
+                      <span className={caption}>To</span>
+                      <Input type="date" value={deadlineDate} onChange={e => setDeadlineDate(e.target.value)} className={field} />
+                    </label>
+                  </div>
+                  <div className="space-y-2">
+                    <span className={caption}>Minutes</span>
+                    <div className="flex flex-wrap gap-2">
+                      {choices([15, 20, 30, 45, 60], durationMinutes).map(n => (
+                        <button key={n} type="button" aria-pressed={durationMinutes === n} onClick={() => setDurationMinutes(n)} className={pill(durationMinutes === n)}>{n}</button>
                       ))}
-                    </SelectContent>
-                  </Select>
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <span className={caption}>Pass mark</span>
+                    <div className="flex flex-wrap gap-2">
+                      {choices([50, 60, 70, 75, 80], passingScore).map(n => (
+                        <button key={n} type="button" aria-pressed={passingScore === n} onClick={() => setPassingScore(n)} className={pill(passingScore === n)}>{n}%</button>
+                      ))}
+                    </div>
+                  </div>
+                  {isBusinessTrack && (
+                    <Input
+                      aria-label="What the AI should focus on (optional)"
+                      placeholder="AI focus (optional), e.g. retail examples"
+                      value={instructions}
+                      maxLength={800}
+                      onChange={e => setInstructions(e.target.value)}
+                      className={field}
+                    />
+                  )}
                 </div>
               )}
 
-              {/* Paste Google Form Emails Option */}
-              {audienceType === "paste_emails" && (
-                <div className="mt-3 p-3.5 rounded-xl border border-border bg-card space-y-2 shadow-xs animate-in fade-in duration-200">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                      <Mail className="w-3.5 h-3.5 text-voke-500" />
-                      Paste Candidate Emails (Google Form responses / Excel column)
-                    </Label>
-                    <Badge className="bg-voke-500/10 text-voke-600 dark:text-voke-400 border-voke-500/20 text-[10px] tabular-nums">
-                      {getPastedEmailList().length} valid emails detected
-                    </Badge>
-                  </div>
-                  <Textarea
-                    value={customPastedEmails}
-                    onChange={e => setCustomPastedEmails(e.target.value)}
-                    placeholder="Paste emails separated by commas, spaces, or one per line:&#10;john.doe@college.edu&#10;sarah.smith@college.edu&#10;alex.kumar@gmail.com"
-                    className="bg-background border-border text-foreground text-xs min-h-[90px] tabular-nums focus:border-voke-500"
-                  />
-                  <p className="text-[11px] text-muted-foreground">
-                    Students don't need an existing Voke account yet. When they sign up or log in using this email, their scheduled interview will automatically appear on their dashboard.
-                  </p>
-                </div>
-              )}
-
-              {/* Student Checklist from College Roster (Shown for Select Students and All Students) */}
-              {(audienceType === "selected_emails" || audienceType === "all") && (
-                <div className="mt-3 p-3 rounded-xl border border-border bg-card space-y-2.5 shadow-xs animate-in fade-in duration-200">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-border">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs font-semibold text-foreground">
-                        {audienceType === "all" ? "All Registered Candidates" : "Select Individual Candidates"}
-                      </span>
-                      <Badge variant="outline" className="text-[11px] tabular-nums border-voke-500/30 bg-voke-500/10 text-voke-600 dark:text-voke-400">
-                        {selectedEmails.length} of {students.length} selected
-                      </Badge>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={handleSelectAllEmails}
-                        className="h-7 px-2.5 text-[11px] font-medium border-border hover:bg-muted cursor-pointer"
-                      >
-                        Select All
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={handleDeselectAllEmails}
-                        className="h-7 px-2.5 text-[11px] font-medium border-border hover:bg-muted cursor-pointer text-muted-foreground hover:text-foreground"
-                      >
-                        Deselect All
-                      </Button>
-                    </div>
-                  </div>
-
-                  {/* Quick Search Filter */}
-                  {students.length > 0 && (
-                    <div className="relative">
-                      <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-                      <Input
-                        placeholder="Search students by name, email, branch..."
-                        value={studentSearchQuery}
-                        onChange={e => setStudentSearchQuery(e.target.value)}
-                        className="pl-8 pr-7 h-8 text-xs bg-background border-border text-foreground focus:border-voke-500"
-                      />
-                      {studentSearchQuery && (
-                        <button
-                          type="button"
-                          onClick={() => setStudentSearchQuery("")}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-muted-foreground hover:text-foreground font-bold cursor-pointer"
-                        >
-                          ✕
+              {!isBusinessTrack && (
+                <div className={step === "questions" ? `${panel} space-y-4` : "hidden"}>
+                  <input type="file" ref={fileInputRef} onChange={handleExcelUpload} accept=".xlsx, .xls, .csv" className="hidden" />
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex gap-2">
+                      {([["all", "All", availableQuestions.length], ["theoretical", "Theory", totalTheoretical], ["coding", "Coding", totalCoding]] as const).map(([id, label, count]) => (
+                        <button key={id} type="button" onClick={() => setQuestionTypeFilter(id)} className={pill(questionTypeFilter === id)}>
+                          {label} <span className="opacity-70">{count}</span>
                         </button>
-                      )}
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Button type="button" variant="ghost" size="sm" onClick={openAdd}><Plus className="mr-1 h-4 w-4" />Add</Button>
+                      <Button type="button" variant="ghost" size="sm" onClick={() => { closeEditor(); setIsBulkMode(open => !open); }}><FileText className="mr-1 h-4 w-4" />Paste</Button>
+                      <Button type="button" variant="ghost" size="sm" onClick={() => fileInputRef.current?.click()}><FileSpreadsheet className="mr-1 h-4 w-4" />Excel</Button>
+                      <Button type="button" variant="ghost" size="icon" onClick={handleDownloadTemplate} aria-label="Download Excel template" title="Excel template"><Download className="h-4 w-4" /></Button>
+                    </div>
+                  </div>
+
+                  {isBulkMode && (
+                    <div className="space-y-2 rounded-2xl bg-muted/40 p-3">
+                      <Textarea value={bulkQuestionsInput} onChange={e => setBulkQuestionsInput(e.target.value)} placeholder="One question per line" className="min-h-[100px] bg-background text-sm" />
+                      <div className="flex justify-end gap-2">
+                        <Button type="button" variant="ghost" size="sm" onClick={() => setIsBulkMode(false)}>Cancel</Button>
+                        <Button type="button" size="sm" onClick={handleParseBulkQuestions}>Import</Button>
+                      </div>
                     </div>
                   )}
 
-                  {/* Interactive Checklist */}
-                  <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1 divide-y divide-border/20">
-                    {students.length === 0 ? (
-                      <div className="py-6 text-center text-xs text-muted-foreground space-y-1">
-                        <Users className="w-6 h-6 mx-auto text-muted-foreground/60 mb-1" />
-                        <p className="font-medium text-foreground">No students registered in college roster yet.</p>
-                        <p className="text-[11px]">Enroll students in the Roster tab or choose "Paste emails" to add candidate emails.</p>
+                  {isAddingCustomQuestion && !isBulkMode && (
+                    <div className="space-y-2 rounded-2xl bg-muted/40 p-3">
+                      <Input placeholder="Question" value={newQuestionText} onChange={e => setNewQuestionText(e.target.value)} className="h-10 bg-background text-sm" />
+                      <Input placeholder="Expected answer (optional)" value={newQuestionExpected} onChange={e => setNewQuestionExpected(e.target.value)} className="h-10 bg-background text-sm" />
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex gap-2">
+                          {!isSequentialProTrack && (["theoretical", "coding"] as const).map(t => (
+                            <button key={t} type="button" onClick={() => setNewQuestionType(t)} className={pill(newQuestionType === t)}>{t === "coding" ? "Coding" : "Theory"}</button>
+                          ))}
+                          <Select value={newQuestionDifficulty} onValueChange={(v: "Easy" | "Medium" | "Hard") => setNewQuestionDifficulty(v)}>
+                            <SelectTrigger className="h-10 w-28 rounded-full bg-background text-sm"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="Easy">Easy</SelectItem>
+                              <SelectItem value="Medium">Medium</SelectItem>
+                              <SelectItem value="Hard">Hard</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        <div className="flex gap-2">
+                          <Button type="button" variant="ghost" size="sm" onClick={closeEditor}>Cancel</Button>
+                          <Button type="button" size="sm" onClick={handleAddCustomQuestion}>{editingQuestionId ? "Update" : "Add"}</Button>
+                        </div>
                       </div>
-                    ) : filteredRosterStudents.length === 0 ? (
-                      <div className="py-6 text-center text-xs text-muted-foreground">
-                        <p>No students match "{studentSearchQuery}".</p>
-                        <Button
-                          type="button"
-                          variant="link"
-                          size="sm"
-                          onClick={() => setStudentSearchQuery("")}
-                          className="text-xs text-voke-600 dark:text-voke-400 p-0 h-auto mt-1"
-                        >
-                          Clear filter
-                        </Button>
-                      </div>
+                    </div>
+                  )}
+
+                  <ul className="max-h-[42vh] divide-y divide-border/60 overflow-y-auto">
+                    {filteredQuestions.map((q, idx) => (
+                      <li key={q.id} className="group flex items-center gap-3 py-2.5">
+                        <Checkbox checked={selectedQuestionIds.includes(q.id)} onCheckedChange={() => toggleQuestionSelection(q.id)} aria-label={q.question} />
+                        <span className="text-muted-foreground" title={isTheory(q) ? "Theory" : "Coding"}>
+                          {isTheory(q) ? <BookOpen className="h-4 w-4" /> : <Code2 className="h-4 w-4" />}
+                        </span>
+                        <button type="button" title={q.question} onClick={() => toggleQuestionSelection(q.id)} className={`min-w-0 flex-1 truncate text-left text-sm ${selectedQuestionIds.includes(q.id) ? "text-foreground" : "text-muted-foreground"}`}>
+                          {q.question}
+                        </button>
+                        <span className="flex shrink-0 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+                          <Button type="button" variant="ghost" size="icon" className="h-7 w-7" disabled={idx === 0} onClick={e => handleMoveQuestion(q.id, "up", e)} aria-label="Move up"><ArrowUp className="h-3.5 w-3.5" /></Button>
+                          <Button type="button" variant="ghost" size="icon" className="h-7 w-7" disabled={idx === filteredQuestions.length - 1} onClick={e => handleMoveQuestion(q.id, "down", e)} aria-label="Move down"><ArrowDown className="h-3.5 w-3.5" /></Button>
+                          <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={e => handleStartEditQuestion(q, e)} aria-label="Edit"><Pencil className="h-3.5 w-3.5" /></Button>
+                          <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={e => handleDeleteQuestion(q.id, e)} aria-label="Delete"><Trash2 className="h-3.5 w-3.5" /></Button>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-4">
+                    <span className={caption}>{isSequentialProTrack ? "Asked in this order" : "Each student gets"}</span>
+                    {isSequentialProTrack ? (
+                      <span className="text-sm font-bold text-foreground">{selectedQuestionsCount} questions</span>
                     ) : (
-                      filteredRosterStudents.map(s => {
-                        const isChecked = selectedEmails.includes(s.email);
-                        const initials = (s.fullName || "Student")
-                          .split(" ")
-                          .map(n => n[0])
-                          .join("")
-                          .slice(0, 2)
-                          .toUpperCase();
-
-                        return (
-                          <div
-                            key={s.id || s.email}
-                            onClick={() => toggleEmail(s.email)}
-                            className={`flex items-center justify-between p-2.5 rounded-lg cursor-pointer text-xs transition-all border ${
-                              isChecked
-                                ? "bg-voke-500/10 border-voke-500/30 text-foreground shadow-2xs"
-                                : "bg-background/60 hover:bg-muted/70 border-transparent text-muted-foreground"
-                            }`}
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0 flex-1 mr-2">
-                              <Checkbox
-                                checked={isChecked}
-                                onCheckedChange={() => toggleEmail(s.email)}
-                                className="data-[state=checked]:bg-voke-600 data-[state=checked]:border-voke-600"
-                              />
-                              <div className={`w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 ${
-                                isChecked
-                                  ? "bg-voke-600 text-white"
-                                  : "bg-muted text-muted-foreground border border-border"
-                              }`}>
-                                {initials}
-                              </div>
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="font-semibold text-foreground text-xs truncate">
-                                    {s.fullName}
-                                  </span>
-                                  {s.branch && (
-                                    <Badge variant="outline" className="text-[9px] py-0 px-1 border-border/80 text-muted-foreground">
-                                      {s.branch}
-                                    </Badge>
-                                  )}
-                                  {s.batch && (
-                                    <Badge variant="outline" className="text-[9px] py-0 px-1 border-border/80 text-muted-foreground">
-                                      {s.batch}
-                                    </Badge>
-                                  )}
-                                </div>
-                                <div className="text-muted-foreground text-[11px] truncate tabular-nums mt-0.5">
-                                  {s.email}
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-2 shrink-0">
-                              <Badge
-                                variant="outline"
-                                className={`text-[10px] font-medium shrink-0 ${
-                                  s.averageScore >= 75
-                                    ? "border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10"
-                                    : s.averageScore > 0
-                                    ? "border-amber-500/30 text-amber-600 dark:text-amber-400 bg-amber-500/10"
-                                    : "border-border text-muted-foreground bg-background/50"
-                                }`}
-                              >
-                                {s.averageScore > 0 ? `${s.averageScore}% Avg` : "New Candidate"}
-                              </Badge>
-                            </div>
-                          </div>
-                        );
-                      })
+                      <div className="flex flex-wrap gap-6">
+                        {stepper("Theory", Number(theoreticalQuota), selectedTheoreticalCount, setTheoreticalQuota)}
+                        {stepper("Coding", Number(codingQuota), selectedCodingCount, setCodingQuota)}
+                      </div>
                     )}
                   </div>
+                </div>
+              )}
 
-                  {selectedEmails.length === 0 && students.length > 0 && (
-                    <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 text-xs flex items-center gap-1.5">
-                      <HelpCircle className="w-3.5 h-3.5 shrink-0" />
-                      <span>No candidates selected. Check at least one student above to dispatch this assessment.</span>
+              {step === "students" && (
+                <div className={`${panel} space-y-4`}>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    {([["selected_emails", "Choose"], ["all", "Everyone"], ["branch", "By branch"], ["paste_emails", "Paste emails"]] as const).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        aria-pressed={audienceType === id}
+                        onClick={() => {
+                          setAudienceType(id);
+                          if (id === "all") setSelectedEmails(students.map(s => s.email));
+                        }}
+                        className={pill(audienceType === id)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {isSequentialProTrack && <p className="text-center text-sm text-muted-foreground">Optional. Anyone with the link can join.</p>}
+
+                  {audienceType === "branch" && (
+                    <div className="flex flex-wrap justify-center gap-2">
+                      {["All Branches", ...branches].map(branch => (
+                        <button key={branch} type="button" onClick={() => setSelectedBranch(branch)} className={pill(selectedBranch === branch)}>{branch}</button>
+                      ))}
                     </div>
+                  )}
+
+                  {audienceType === "paste_emails" && (
+                    <>
+                      <Textarea value={customPastedEmails} onChange={e => setCustomPastedEmails(e.target.value)} placeholder="name@college.edu, one per line" className="min-h-[140px] rounded-xl bg-background text-sm" />
+                      <p className="text-right text-xs font-semibold text-muted-foreground">{getPastedEmailList().length} found</p>
+                    </>
+                  )}
+
+                  {(audienceType === "selected_emails" || audienceType === "all") && (
+                    <>
+                      <div className="flex items-center gap-2">
+                        <div className="relative flex-1">
+                          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                          <Input aria-label="Search students" placeholder="Search" value={studentSearchQuery} onChange={e => setStudentSearchQuery(e.target.value)} className="h-11 rounded-xl bg-background pl-9 text-sm" />
+                        </div>
+                        <Button type="button" variant="ghost" size="sm" onClick={handleSelectAllEmails}>All</Button>
+                        <Button type="button" variant="ghost" size="sm" onClick={handleDeselectAllEmails}>None</Button>
+                      </div>
+                      <ul className="max-h-[38vh] space-y-1 overflow-y-auto">
+                        {filteredRosterStudents.map(s => {
+                          const checked = selectedEmails.includes(s.email);
+                          return (
+                            <li key={s.email}>
+                              <label className={`flex cursor-pointer items-center gap-3 rounded-2xl px-3 py-2.5 ${checked ? "bg-voke-500/10" : "hover:bg-muted/50"}`}>
+                                <Checkbox checked={checked} onCheckedChange={() => toggleEmail(s.email)} />
+                                <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">{s.fullName}</span>
+                                <span className="truncate text-xs text-muted-foreground">{s.email}</span>
+                              </label>
+                            </li>
+                          );
+                        })}
+                        {filteredRosterStudents.length === 0 && <li className="py-6 text-center text-sm text-muted-foreground">No students found</li>}
+                      </ul>
+                    </>
                   )}
                 </div>
               )}
             </div>
           </div>
-            <div className="rounded-xl border border-voke-500/30 bg-voke-500/5 p-4 text-sm text-foreground">
-              <strong>{title.trim() || "Untitled interview"}</strong>
-              <span className="text-muted-foreground">
-                {" "}· {durationMinutes} minutes · pass mark {passingScore}% · {scheduledDate} to {deadlineDate}
-                {isBusinessTrack ? " · questions written by the AI" : ` · ${selectedQuestionsCount} question${selectedQuestionsCount !== 1 ? "s" : ""}`}
-              </span>
-            </div>
-          </div>
-          )}
-          </div>
-          </div>
 
-          <DialogFooter className="shrink-0 border-t border-border px-4 sm:px-8 py-3">
-            <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => (stepIndex === 0 ? onClose() : goTo(stepIndex - 1))}
-                className="border-border text-foreground hover:bg-muted h-11 px-5"
-              >
-                {stepIndex === 0 ? "Cancel" : "Back"}
-              </Button>
-              <Button
-                type="submit"
-                disabled={isSubmitting || (isLastStep && !isSequentialProTrack && targetEmailsCount === 0)}
-                className="bg-primary hover:bg-primary/90 text-white font-semibold h-11 px-8 disabled:opacity-50"
-              >
-                {!isLastStep ? "Continue"
-                  : isSubmitting ? "Saving..."
-                  : existingDrive ? "Save changes"
-                  : isSequentialProTrack ? "Create interview link"
-                  : targetEmailsCount === 0 ? "Choose at least 1 student"
-                  : `Schedule for ${targetEmailsCount} student${targetEmailsCount !== 1 ? "s" : ""}`}
-              </Button>
-            </div>
-          </DialogFooter>
+          {step !== "type" && (
+            <DialogFooter className="shrink-0 px-5 sm:px-8 py-4">
+              <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3">
+                <Button type="button" variant="ghost" onClick={() => goTo(stepIndex - 1)} className="h-12 rounded-full px-5">
+                  <ArrowLeft className="mr-2 h-4 w-4" />Back
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={isSubmitting || (isLastStep && !isSequentialProTrack && targetEmailsCount === 0)}
+                  className="h-12 rounded-full bg-primary px-10 text-base font-semibold text-white hover:bg-primary/90 disabled:opacity-50"
+                >
+                  {!isLastStep ? "Continue"
+                    : isSubmitting ? "Saving..."
+                    : existingDrive ? "Save"
+                    : isSequentialProTrack ? "Create link"
+                    : `Schedule · ${targetEmailsCount}`}
+                </Button>
+              </div>
+            </DialogFooter>
+          )}
         </form>
       </DialogContent>
     </Dialog>
