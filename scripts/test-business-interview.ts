@@ -21,15 +21,18 @@ async function play(context: InterviewContext) {
 const kinds = await play(ctx);
 check('experience comes first after the intro', kinds[1] === 'resume', kinds.join(','));
 check('a guesstimate follows', kinds[2] === 'guesstimate', kinds.join(','));
-check('experience is asked about more than once', kinds.filter((k) => k === 'resume').length >= 2, kinds.join(','));
+check('the résumé is asked about three times', kinds.slice(0, 9).filter((k) => k === 'resume').length === 3, kinds.join(','));
 check('there are still at least two guesstimates', kinds.filter((k) => k === 'guesstimate').length >= 2, kinds.join(','));
 
 const topics = readTopics([{ role: 'assistant', content: 'Tell me about yourself?' }, { role: 'user', content: 'I am Asha.' }]);
 const step = planStep(topics, ctx);
 const withResume = buildTurnPrompt(topics, { ...step, mode: 'advance' }, ctx);
-check('the résumé reaches the interviewer', withResume.includes('Acme Foods') && withResume.includes('internship or work experience'));
+check('the résumé reaches the interviewer', withResume.includes('Acme Foods') && withResume.includes('a project of theirs') && withResume.includes('Never ask about experience they do not have'));
 const without = buildTurnPrompt(topics, { ...step, mode: 'advance' }, { ...ctx, resume: '' });
 check('without a résumé it still asks about experience', without.includes('NOT SHARED A RÉSUMÉ') && step.next === 'resume');
 const offline = await nextTurn([{ role: 'assistant', content: 'Hello?' }, { role: 'user', content: 'Hi' }], ctx, async () => { throw new Error('down'); });
-check('an experience question is asked even if the AI is down', offline.text.startsWith('[TOPIC:resume]') && offline.text.includes('internship'), offline.text);
+check('an experience question is asked even if the AI is down', offline.text.startsWith('[TOPIC:resume]') && offline.text.includes('project') && !offline.text.includes('internship'), offline.text);
+const before = [[], ['resume', 'guesstimate'], ['resume', 'guesstimate', 'resume', 'case', 'guesstimate']];
+const asked = before.map((list) => planStep(readTopics(list.map((k) => ({ role: 'assistant', content: `[TOPIC:${k}] Q?` }))), ctx));
+check('project, then skill, then achievement', asked[0].theme.startsWith('a project') && asked[1].theme.startsWith('a skill') && asked[2].theme.startsWith('an achievement'), asked.map((s) => s.theme).join(' | '));
 console.log(fail ? `${fail} failed` : 'business interview tests passed');

@@ -1690,7 +1690,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                       <span className="block text-sm font-semibold text-foreground">
                         {isReadingResume ? "Reading your résumé..." : resumeText ? "Résumé added. Choose a file to replace it" : "Add your résumé (PDF)"}
                       </span>
-                      <span className="block text-xs text-muted-foreground">The interviewer will ask about your internships and projects.</span>
+                      <span className="block text-xs text-muted-foreground">The interviewer will ask about your projects, skills and achievements.</span>
                     </span>
                     <input
                       type="file"
