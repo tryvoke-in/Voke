@@ -322,7 +322,7 @@ try {
 const RETRYABLE_ACTIONS = new Set(["directory", "session", "students", "drives", "results", "get_drive", "my_drives", "my_result"]);
 const RETRY_DELAYS_MS = [1000, 3000];
 
-async function callPortal<T>(action: string, body: Record<string, unknown> = {}): Promise<T> {
+export async function callPortal<T>(action: string, body: Record<string, unknown> = {}): Promise<T> {
   const token = readStored<string>(STORAGE_KEYS.COLLEGE_TOKEN) || undefined;
   const send = () => supabase.functions.invoke("college-portal", { body: { ...body, action, token } });
   let { data, error } = await send();
