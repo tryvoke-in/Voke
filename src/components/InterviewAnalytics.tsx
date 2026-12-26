@@ -23,7 +23,8 @@ const InterviewAnalytics = ({ userId }: InterviewAnalyticsProps) => {
     });
 
     useEffect(() => {
-        loadAnalytics();
+        // The profile page renders this before the profile has loaded; an empty id is a 400.
+        if (userId) loadAnalytics();
     }, [userId]);
 
     const loadAnalytics = async () => {
