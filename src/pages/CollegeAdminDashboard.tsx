@@ -1,6 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { motion } from "framer-motion";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import HumanInterviews from "@/components/college/HumanInterviews";
 import { Button } from "@/components/ui/button";
@@ -13,19 +13,15 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
-  Plus, Download, Search, Award, Sparkles, CheckCircle2, Clock, AlertCircle, Video, ShieldCheck, ArrowUpRight, RefreshCw, UserPlus, Copy, FileText, Trash2, Edit3, Users, Target, Mic, TrendingUp, CalendarClock
+  Plus, Download, Search, ArrowUpRight, RefreshCw, UserPlus, Copy, Trash2, Edit3, Users, Target, Mic, TrendingUp, CalendarClock
 } from "lucide-react";
 import {
   College, CollegeStudent, CollegeScheduledDrive, CollegeAnalytics,
-  collegeService, isCollegeSessionExpired, ScheduledDriveCandidate, StudentDetailedAssessmentReport
+  collegeService, isCollegeSessionExpired, StudentDetailedAssessmentReport
 } from "@/services/collegeService";
 import { CollegePortalShell, CollegePortalSection } from "@/components/college/CollegePortalShell";
 import { ScheduleInterviewModal } from "@/components/college/ScheduleInterviewModal";
-import { InterviewConversationTranscript } from "@/components/college/InterviewConversationTranscript";
-import { RecordedVideoPlayer } from "@/components/college/RecordedVideoPlayer";
-import { ThinkingProfile } from "@/components/college/ThinkingProfile";
-import { ProctoringReview } from "@/components/college/ProctoringReview";
-import { NonVerbalScorecard } from "@/components/vision/NonVerbalScorecard";
+import { StudentReportPage } from "@/components/college/StudentReportPage";
 import { toast } from "sonner";
 const formatCleanDate = (dateStr?: string) => {
   if (!dateStr) return "N/A";
@@ -77,6 +73,7 @@ const TONE = {
 
 const CollegeAdminDashboard = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab");
   const activeTab: DashboardTab = requestedTab === "drives" || requestedTab === "interviews" || requestedTab === "analytics" ? requestedTab : "students";
@@ -101,11 +98,14 @@ const CollegeAdminDashboard = () => {
   const [editingDrive, setEditingDrive] = useState<CollegeScheduledDrive | null>(null);
   const [driveToDelete, setDriveToDelete] = useState<CollegeScheduledDrive | null>(null);
 
-  const [selectedStudentForReport, setSelectedStudentForReport] = useState<CollegeStudent | null>(null);
+  // The open report lives in the browser history, so Back closes it and a refresh keeps it.
+  const reportEmail = (location.state as { reportEmail?: string } | null)?.reportEmail;
+  const selectedStudentForReport = reportEmail ? students.find(s => s.email === reportEmail) : undefined;
+  const listScrollRef = useRef(0);
+  const collegeId = college?.id;
   const [studentReportData, setStudentReportData] = useState<StudentDetailedAssessmentReport | null>(null);
   const [loadingReportData, setLoadingReportData] = useState(false);
-  const [activeReportSessionIdx, setActiveReportSessionIdx] = useState<number>(0);
-  const [selectedCandidateForReport, setSelectedCandidateForReport] = useState<{ candidate: ScheduledDriveCandidate; drive: CollegeScheduledDrive } | null>(null);
+  const [reportReloads, setReportReloads] = useState(0);
 
   // Add Student Modal State
   const [addStudentOpen, setAddStudentOpen] = useState(false);
@@ -160,13 +160,13 @@ const CollegeAdminDashboard = () => {
     };
   }, [navigate]);
 
-  useEffect(() => {
-    setActiveReportSessionIdx(0);
+  // Runs before the page is drawn, so the last student's report never shows for a moment.
+  useLayoutEffect(() => {
     setStudentReportData(null);
-    if (selectedStudentForReport && college) {
+    if (reportEmail && collegeId) {
       let cancelled = false;
       setLoadingReportData(true);
-      collegeService.getStudentDetailedReportAsync(selectedStudentForReport.email, college.id)
+      collegeService.getStudentDetailedReportAsync(reportEmail, collegeId)
         .then(report => {
           if (!cancelled) setStudentReportData(report);
         })
@@ -182,10 +182,16 @@ const CollegeAdminDashboard = () => {
     } else {
       setLoadingReportData(false);
     }
-  }, [selectedStudentForReport, college]);
+  }, [reportEmail, collegeId, reportReloads]);
 
-  const handlePrintReport = () => {
-    window.print();
+  const isReportOpen = !!selectedStudentForReport;
+  useLayoutEffect(() => {
+    window.scrollTo(0, isReportOpen ? 0 : listScrollRef.current);
+  }, [isReportOpen]);
+
+  const openReport = (student: CollegeStudent) => {
+    listScrollRef.current = window.scrollY;
+    navigate({ pathname: location.pathname, search: location.search }, { state: { reportEmail: student.email } });
   };
 
   const loadCollegeData = async (showLoading = true) => {
@@ -520,6 +526,38 @@ const CollegeAdminDashboard = () => {
   const scoreDistribution = analytics?.scoreDistribution || [];
   const distributionTotal = scoreDistribution.reduce((sum, d) => sum + d.count, 0);
 
+  const scheduleModal = (
+    <ScheduleInterviewModal
+      isOpen={scheduleModalOpen}
+      onClose={() => {
+        setScheduleModalOpen(false);
+        setEditingDrive(null);
+      }}
+      college={college}
+      students={students}
+      preSelectedStudentEmails={preSelectedEmailsForSchedule}
+      existingDrive={editingDrive || undefined}
+      onDriveCreated={() => loadCollegeData(false)}
+    />
+  );
+
+  if (selectedStudentForReport) {
+    return (
+      <>
+        <StudentReportPage
+          student={selectedStudentForReport}
+          displayName={formatDisplayName(selectedStudentForReport.fullName)}
+          report={studentReportData}
+          loading={loadingReportData}
+          onRetry={() => setReportReloads(n => n + 1)}
+          onBack={() => navigate(-1)}
+          onSchedule={() => handleScheduleForSingleStudent(selectedStudentForReport.email)}
+        />
+        {scheduleModal}
+      </>
+    );
+  }
+
   return (
     <CollegePortalShell
       college={currentCollege}
@@ -747,7 +785,7 @@ const CollegeAdminDashboard = () => {
                         <Button
                           size="sm"
                           variant="ghost"
-                          onClick={() => setSelectedStudentForReport(student)}
+                          onClick={() => openReport(student)}
                           title="View Assessment Report"
                         >
                           Report
@@ -1024,7 +1062,7 @@ const CollegeAdminDashboard = () => {
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => setSelectedStudentForReport(student)}
+                    onClick={() => openReport(student)}
                     className="bg-transparent"
                   >
                     View Profile
@@ -1256,19 +1294,7 @@ const CollegeAdminDashboard = () => {
         </DialogContent>
       </Dialog>
 
-      {/* Schedule Interview Modal */}
-      <ScheduleInterviewModal
-        isOpen={scheduleModalOpen}
-        onClose={() => {
-          setScheduleModalOpen(false);
-          setEditingDrive(null);
-        }}
-        college={college}
-        students={students}
-        preSelectedStudentEmails={preSelectedEmailsForSchedule}
-        existingDrive={editingDrive || undefined}
-        onDriveCreated={() => loadCollegeData(false)}
-      />
+      {scheduleModal}
 
       {/* Delete Drive Confirmation Dialog */}
       <Dialog open={!!driveToDelete} onOpenChange={(open) => !open && setDriveToDelete(null)}>
@@ -1309,585 +1335,7 @@ const CollegeAdminDashboard = () => {
       </Dialog>
 
 
-      {/* Candidate AI Evaluation Report Modal */}
-      {selectedCandidateForReport && (
-        <Dialog open={!!selectedCandidateForReport} onOpenChange={() => setSelectedCandidateForReport(null)}>
-          <DialogContent className="college-portal max-w-2xl max-h-[88vh] overflow-y-auto bg-card border-border text-foreground p-6 shadow-2xl rounded-2xl">
-            <DialogHeader className="border-b border-border pb-4">
-              <div className="flex items-center justify-between gap-3 pr-8">
-                <DialogTitle className="text-lg font-bold text-foreground flex items-center gap-2">
-                  <FileText className="w-5 h-5 text-voke-600 dark:text-voke-400" />
-                  Candidate Assessment Report
-                </DialogTitle>
-                <Badge className={
-                  (selectedCandidateForReport.candidate.score || 0) >= (selectedCandidateForReport.drive.passingScore || 75)
-                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40 text-xs px-2.5 py-0.5 font-bold"
-                    : "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/40 text-xs px-2.5 py-0.5 font-bold"
-                }>
-                  {(selectedCandidateForReport.candidate.score || 0) >= (selectedCandidateForReport.drive.passingScore || 75)
-                    ? "Selected"
-                    : "Not Selected"}
-                </Badge>
-              </div>
-              <DialogDescription className="text-xs text-muted-foreground mt-1">
-                {selectedCandidateForReport.drive.title} • {selectedCandidateForReport.drive.collegeName}
-              </DialogDescription>
-            </DialogHeader>
 
-            <div className="py-4 space-y-4">
-              {/* Candidate summary card */}
-              <div className="p-4 rounded-xl bg-card border border-border flex items-center justify-between gap-4">
-                <div>
-                  <h3 className="font-bold text-base text-foreground">
-                    {formatDisplayName(selectedCandidateForReport.candidate.studentName) || selectedCandidateForReport.candidate.studentEmail}
-                  </h3>
-                  <p className="text-xs text-muted-foreground tabular-nums">
-                    {selectedCandidateForReport.candidate.studentEmail}
-                  </p>
-                  <p className="text-xs text-voke-600 dark:text-voke-400 mt-0.5">
-                    Completed: {formatCleanDate(selectedCandidateForReport.candidate.completedAt)}
-                  </p>
-                </div>
-
-                <div className="text-right">
-                  <div className="text-[10px] text-muted-foreground uppercase font-semibold">Overall Score</div>
-                  <div className={`text-2xl font-extrabold tabular-nums ${(selectedCandidateForReport.candidate.score || 0) >= (selectedCandidateForReport.drive.passingScore || 75)
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-rose-600 dark:text-rose-400"
-                    }`}>
-                    {selectedCandidateForReport.candidate.score}%
-                  </div>
-                  <div className="text-[10px] text-muted-foreground">
-                    Cutoff: {selectedCandidateForReport.drive.passingScore || 75}%
-                  </div>
-                </div>
-              </div>
-
-              {/* Feedback note */}
-              <div className="p-3.5 rounded-xl bg-muted/40 dark:bg-muted/20 border border-border text-xs space-y-1">
-                <span className="font-semibold text-foreground block">Assessment Summary</span>
-                <p className="text-muted-foreground leading-relaxed whitespace-pre-line">
-                  {selectedCandidateForReport.candidate.feedback}
-                </p>
-              </div>
-
-              <ThinkingProfile scores={selectedCandidateForReport.candidate.detailedScores?.thinking} />
-
-              {/* Proctoring & Anti-Cheat Integrity Report */}
-              {typeof selectedCandidateForReport.candidate.antiCheatViolations === "number" && (
-                <div className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${
-                  selectedCandidateForReport.candidate.antiCheatViolations === 0
-                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
-                    : "bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300"
-                }`}>
-                  <span className="font-semibold flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4" />
-                    Proctoring &amp; Tab-Focus Integrity
-                  </span>
-                  <span className="tabular-nums font-bold">
-                    {selectedCandidateForReport.candidate.antiCheatViolations === 0
-                      ? "Clean (0 Tab-Switch Violations)"
-                      : `${selectedCandidateForReport.candidate.antiCheatViolations} Violation${selectedCandidateForReport.candidate.antiCheatViolations > 1 ? "s" : ""} Flagged`}
-                  </span>
-                </div>
-              )}
-
-              {/* Recorded Candidate Interview Video (Stored in Supabase Storage) */}
-              {selectedCandidateForReport.candidate.videoUrl ? (
-                <RecordedVideoPlayer
-                  videoUrl={selectedCandidateForReport.candidate.videoUrl}
-                  title="Recorded Candidate Interview Video"
-                  subtitle="Supabase Storage • Compressed"
-                  maxHeightClass="max-h-64"
-                />
-              ) : (
-                <div className="p-3 rounded-xl bg-muted/30 border border-border/70 text-xs text-muted-foreground flex items-center gap-2">
-                  <Video className="w-4 h-4 shrink-0 text-muted-foreground/70" />
-                  <span>
-                    No recorded video attached for this attempt (camera was unavailable or upload timed out before tab closed).
-                  </span>
-                </div>
-              )}
-
-              {/* AI & Candidate Conversation Transcript (Below Video) */}
-              <InterviewConversationTranscript
-                transcript={selectedCandidateForReport.candidate.transcript}
-                answers={selectedCandidateForReport.candidate.answers}
-                videoUrl={selectedCandidateForReport.candidate.videoUrl}
-                studentEmail={selectedCandidateForReport.candidate.studentEmail}
-                candidateName={selectedCandidateForReport.candidate.studentName}
-                completedAt={selectedCandidateForReport.candidate.completedAt}
-              />
-
-              {/* Full AI Vision & Non-Verbal Telemetry Scorecard */}
-              {selectedCandidateForReport.candidate.visionReport && (
-                <NonVerbalScorecard report={selectedCandidateForReport.candidate.visionReport} />
-              )}
-
-              {/* Question Breakdown */}
-              {selectedCandidateForReport.candidate.answers && selectedCandidateForReport.candidate.answers.length > 0 && (
-                <div className="space-y-3 pt-2">
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-foreground/80">
-                    Question Breakdown ({selectedCandidateForReport.candidate.answers.length})
-                  </h4>
-
-                  {selectedCandidateForReport.candidate.answers.map((ans, idx) => (
-                    <div key={idx} className="p-3.5 rounded-xl bg-muted/40 dark:bg-muted/20 border border-border/70 space-y-2 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-foreground">
-                          Q{idx + 1}: {ans.question}
-                        </span>
-                        <Badge className={`text-[10px] tabular-nums font-bold ${ans.score >= (selectedCandidateForReport.drive.passingScore || 75)
-                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
-                            : "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30"
-                          }`}>
-                          Score: {ans.score}%
-                        </Badge>
-                      </div>
-
-                      <div className="bg-background/80 dark:bg-black/20 p-2.5 rounded-lg border border-border/60 text-foreground/90">
-                        <strong className="text-muted-foreground block text-[10px] uppercase mb-0.5">Submitted Answer:</strong>
-                        <p className="italic text-foreground/90">{ans.studentAnswer}</p>
-                      </div>
-
-                      <div className="p-2.5 rounded-lg bg-muted border border-border text-voke-800 dark:text-voke-300">
-                        <strong className="text-voke-700 dark:text-voke-300 block text-[10px] uppercase mb-0.5">AI Feedback:</strong>
-                        <p>{ans.aiFeedback}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </DialogContent>
-        </Dialog>
-      )}
-
-      {/* Comprehensive Student Interview Assessment & Feedback Report Dialog */}
-      {selectedStudentForReport && (
-        <Dialog open={!!selectedStudentForReport} onOpenChange={() => setSelectedStudentForReport(null)}>
-          <DialogContent className="college-portal max-w-4xl max-h-[90vh] overflow-y-auto bg-card border-border text-foreground p-0 rounded-2xl shadow-2xl">
-            {/* Clean Modal Header */}
-            <div className="p-6 border-b border-border/80 bg-muted/20">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-xl bg-primary flex items-center justify-center font-bold text-base text-white shadow-sm">
-                    {selectedStudentForReport.fullName.slice(0, 2).toUpperCase()}
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <DialogTitle className="text-lg font-bold text-foreground">
-                        {formatDisplayName(selectedStudentForReport.fullName)}
-                      </DialogTitle>
-                      <Badge className={`text-[11px] px-2 py-0.5 border ${
-                        (studentReportData?.overallScore || selectedStudentForReport.averageScore) >= 80
-                          ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30"
-                          : (studentReportData?.overallScore || selectedStudentForReport.averageScore) >= 60
-                            ? "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30"
-                            : "bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30"
-                      }`}>
-                        {(studentReportData?.overallScore || selectedStudentForReport.averageScore) >= 80 ? "Placement Ready" : (studentReportData?.overallScore || selectedStudentForReport.averageScore) >= 60 ? "Intermediate" : "Needs Practice"}
-                      </Badge>
-                    </div>
-                    <DialogDescription className="text-xs text-muted-foreground flex items-center gap-2 mt-0.5">
-                      <span>{selectedStudentForReport.email}</span>
-                      <span>•</span>
-                      <span>{selectedStudentForReport.branch || "Computer Science"} ({selectedStudentForReport.batch || "2025"})</span>
-                    </DialogDescription>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={handlePrintReport}
-                    className="border-border text-xs gap-1.5 h-8 bg-card shadow-2xs"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    Print / Export
-                  </Button>
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      handleScheduleForSingleStudent(selectedStudentForReport.email);
-                      setSelectedStudentForReport(null);
-                    }}
-                    className="bg-primary hover:bg-primary/90 text-white text-xs gap-1.5 h-8 shadow-xs"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    Schedule Interview
-                  </Button>
-                </div>
-              </div>
-            </div>
-
-            {loadingReportData ? (
-              <div className="py-20 flex flex-col items-center justify-center gap-3 text-muted-foreground">
-                <RefreshCw className="w-8 h-8 animate-spin text-voke-500" />
-                <p className="text-sm">Loading evaluation report...</p>
-              </div>
-            ) : (
-              <div className="p-6 space-y-6">
-                {/* 1. Key Metrics Cards */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
-                  {/* Overall Score */}
-                  <div className="p-4 rounded-xl bg-card border border-border/70 flex flex-col justify-between shadow-2xs">
-                    <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Overall Score</span>
-                    <div className={`text-3xl font-extrabold tabular-nums my-1 ${
-                      (studentReportData?.overallScore || selectedStudentForReport.averageScore) >= 80
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : (studentReportData?.overallScore || selectedStudentForReport.averageScore) >= 60
-                          ? "text-amber-600 dark:text-amber-400"
-                          : "text-rose-600 dark:text-rose-400"
-                    }`}>
-                      {studentReportData?.overallScore || selectedStudentForReport.averageScore}%
-                    </div>
-                    <span className="text-[10px] text-muted-foreground">
-                      Benchmark: 75%
-                    </span>
-                  </div>
-
-                  {/* Target Role */}
-                  <div className="p-4 rounded-xl bg-card border border-border/70 flex flex-col justify-between shadow-2xs">
-                    <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Target Role</span>
-                    <div className="font-semibold text-foreground text-xs line-clamp-2 my-1">
-                      {selectedStudentForReport.targetRole}
-                    </div>
-                    <span className="text-[10px] text-muted-foreground">
-                      Campus Placement
-                    </span>
-                  </div>
-
-                  {/* Assessments Taken */}
-                  <div className="p-4 rounded-xl bg-card border border-border/70 flex flex-col justify-between shadow-2xs">
-                    <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Assessments</span>
-                    <div className="font-extrabold text-3xl tabular-nums text-foreground my-1">
-                      {studentReportData?.interviewsCompleted || selectedStudentForReport.interviewsCompleted || 0}
-                    </div>
-                    <span className="text-[10px] text-muted-foreground">
-                      {studentReportData?.durationMinutes ? `Latest took ${studentReportData.durationMinutes} min` : "Interviews finished"}
-                    </span>
-                  </div>
-
-                  {/* Readiness Status */}
-                  <div className="p-4 rounded-xl bg-card border border-border/70 flex flex-col justify-between shadow-2xs">
-                    <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Placement Status</span>
-                    <div className="my-1 flex items-center gap-1.5">
-                      {(studentReportData?.overallScore || selectedStudentForReport.averageScore) >= 80 ? (
-                        <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-xs font-semibold px-2 py-0.5">
-                          Shortlisted
-                        </Badge>
-                      ) : (
-                        <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30 text-xs font-semibold px-2 py-0.5">
-                          In Training
-                        </Badge>
-                      )}
-                    </div>
-                    <span className="text-[10px] text-muted-foreground">
-                      Active: {formatCleanDate(studentReportData?.latestAssessmentDate || selectedStudentForReport.lastActive)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* 2. AI Evaluation Summary */}
-                <div className="p-4 rounded-xl bg-card border border-border/70 space-y-2">
-                  <div className="flex items-center gap-2 text-xs font-bold text-foreground uppercase tracking-wider">
-                    <Sparkles className="w-4 h-4 text-voke-500" />
-                    AI Evaluation Summary
-                  </div>
-                  <p className="text-sm text-foreground/90 leading-relaxed font-normal">
-                    {studentReportData?.feedbackSummary || "No feedback yet. It appears here after the student finishes an interview."}
-                  </p>
-                </div>
-
-                {/* 2.5 Recorded Interview Video, Transcript & Integrity Signals */}
-                {(() => {
-                  const driveItems = (studentReportData?.driveEvaluations || []).map((d) => ({
-                    title: d.driveTitle,
-                    subtitle: d.interviewType.replace(/_/g, " ").toUpperCase(),
-                    completedAt: d.completedAt,
-                    videoUrl: d.videoUrl,
-                    transcript: d.transcript,
-                    answers: d.answers,
-                    visionReport: d.visionReport,
-                    antiCheatViolations: d.antiCheatViolations,
-                    proctoring: d.proctoring,
-                  }));
-
-                  const extraSessions = (studentReportData?.interviewSessions || [])
-                    .filter((s) => {
-                      const sMs = new Date(s.createdAt).getTime();
-                      return !driveItems.some(
-                        (d) =>
-                          (s.videoUrl && d.videoUrl && s.videoUrl === d.videoUrl) ||
-                          Math.abs(new Date(d.completedAt).getTime() - sMs) < 180_000
-                      );
-                    })
-                    .map((s) => ({
-                      title: s.role || "AI Mock Interview",
-                      subtitle: (s.interviewType || "pro_interview").replace(/_/g, " ").toUpperCase(),
-                      completedAt: s.createdAt,
-                      videoUrl: s.videoUrl,
-                      transcript: s.transcript,
-                      answers: undefined,
-                      visionReport: undefined,
-                      antiCheatViolations: undefined,
-                      proctoring: undefined,
-                    }));
-
-                  const allInterviews = [...driveItems, ...extraSessions];
-                  const safeIdx = Math.min(activeReportSessionIdx, Math.max(0, allInterviews.length - 1));
-                  const activeItem = allInterviews[safeIdx];
-
-                  const latestVideoUrl =
-                    activeItem?.videoUrl ||
-                    studentReportData?.driveEvaluations?.find(d => !!d.videoUrl)?.videoUrl ||
-                    studentReportData?.interviewSessions?.find(s => !!s.videoUrl)?.videoUrl;
-                  const latestVision = activeItem?.visionReport;
-                  const latestViolations = activeItem?.antiCheatViolations;
-                  const matchedFallbackSessTx = studentReportData?.interviewSessions?.find(
-                    s => (latestVideoUrl && s.videoUrl === latestVideoUrl) || (Array.isArray(s.transcript) && s.transcript.length > 0)
-                  )?.transcript;
-
-                  return (
-                    <div className="space-y-3">
-                      {allInterviews.length > 1 && (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[11px] font-semibold text-muted-foreground mr-1">
-                            Interview Attempt:
-                          </span>
-                          {allInterviews.map((item, idx) => (
-                            <Button
-                              key={`${item.title}-${idx}`}
-                              type="button"
-                              size="sm"
-                              variant={safeIdx === idx ? "default" : "outline"}
-                              onClick={() => setActiveReportSessionIdx(idx)}
-                              className={`h-7 px-2.5 text-[11px] rounded-full ${
-                                safeIdx === idx
-                                  ? "bg-primary hover:bg-primary/90 text-white"
-                                  : "border-border text-muted-foreground hover:text-foreground"
-                              }`}
-                            >
-                              {item.title} ({formatCleanDate(item.completedAt)})
-                            </Button>
-                          ))}
-                        </div>
-                      )}
-
-                      <ProctoringReview proctoring={activeItem?.proctoring} antiCheatViolations={latestViolations} />
-
-                      {latestVideoUrl ? (
-                        <RecordedVideoPlayer
-                          videoUrl={latestVideoUrl}
-                          title={`Recorded Interview Video${activeItem ? ` • ${activeItem.title}` : ""}`}
-                          maxHeightClass="max-h-72"
-                        />
-                      ) : (
-                        <div className="p-3.5 rounded-xl bg-muted/30 border border-border/70 text-xs text-muted-foreground flex items-center gap-2">
-                          <Video className="w-4 h-4 shrink-0 text-muted-foreground/70" />
-                          <span>
-                            No recorded video attached yet (camera was unavailable or upload timed out before tab closed).
-                          </span>
-                        </div>
-                      )}
-
-                      {/* AI & Candidate Conversation Transcript (Directly Below Video) */}
-                      <InterviewConversationTranscript
-                        transcript={activeItem?.transcript}
-                        fallbackSessionTranscript={matchedFallbackSessTx}
-                        answers={activeItem?.answers}
-                        videoUrl={latestVideoUrl}
-                        studentEmail={selectedStudentForReport.email}
-                        candidateName={formatDisplayName(selectedStudentForReport.fullName)}
-                        completedAt={activeItem?.completedAt || studentReportData?.latestAssessmentDate}
-                        title={
-                          activeItem
-                            ? `Conversation Transcript • ${activeItem.title}`
-                            : "Interview Conversation Transcript"
-                        }
-                      />
-
-                      {latestVision && <NonVerbalScorecard report={latestVision} />}
-                    </div>
-                  );
-                })()}
-
-                {/* 3. Strengths & Focus Areas */}
-                {(!!studentReportData?.strengths.length || !!studentReportData?.weaknesses.length) && <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* Key Strengths */}
-                  <div className="p-4 rounded-xl bg-card border border-border/70 space-y-3">
-                    <div className="flex items-center gap-2 text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">
-                      <CheckCircle2 className="w-4 h-4" />
-                      Key Strengths
-                    </div>
-                    <ul className="space-y-2">
-                      {(studentReportData?.strengths || []).map((st, i) => (
-                        <li key={i} className="text-xs text-foreground/85 flex items-start gap-2 leading-relaxed">
-                          <span className="text-emerald-600 dark:text-emerald-400 font-bold mt-0.5">•</span>
-                          <span>{st}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  {/* Focus Areas */}
-                  <div className="p-4 rounded-xl bg-card border border-border/70 space-y-3">
-                    <div className="flex items-center gap-2 text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
-                      <AlertCircle className="w-4 h-4" />
-                      Focus Areas
-                    </div>
-                    <ul className="space-y-2">
-                      {(studentReportData?.weaknesses || []).map((wk, i) => (
-                        <li key={i} className="text-xs text-foreground/85 flex items-start gap-2 leading-relaxed">
-                          <span className="text-amber-600 dark:text-amber-400 font-bold mt-0.5">•</span>
-                          <span>{wk}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>}
-
-                {/* 4. Core Competencies */}
-                {!!studentReportData && Object.values(studentReportData.detailedScores).some((v) => typeof v === "number") && <div className="p-5 rounded-xl bg-card border border-border/70 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
-                      <Award className="w-4 h-4 text-voke-500" />
-                      Core Competencies
-                    </h4>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    {[
-                      { name: "Technical accuracy", score: studentReportData.detailedScores.technicalAccuracy },
-                      { name: "Problem solving", score: studentReportData.detailedScores.problemSolving },
-                      { name: "Communication", score: studentReportData.detailedScores.communication },
-                      { name: "Body language", score: studentReportData.detailedScores.bodyLanguage },
-                    ].filter((comp) => typeof comp.score === "number").map(comp => (
-                      <div key={comp.name} className="space-y-1.5 p-3 rounded-lg bg-muted/30 border border-border/40">
-                        <div className="flex justify-between items-center text-xs">
-                          <span className="text-foreground/90 font-medium">{comp.name}</span>
-                          <span className="font-bold tabular-nums text-foreground">{comp.score}%</span>
-                        </div>
-                        <div className="w-full h-1.5 bg-muted rounded-full overflow-hidden">
-                          <div className={"h-full bg-primary rounded-full transition-all duration-500"} style={{ width: `${comp.score}%` }} />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>}
-
-                {/* 5. 6Q Intelligence Matrix */}
-                {studentReportData?.sixQScore && (
-                  <div className="p-5 rounded-xl bg-card border border-border/70 space-y-4">
-                    <div className="flex items-center justify-between">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
-                        <Sparkles className="w-4 h-4 text-voke-500" />
-                        6Q Intelligence Matrix
-                      </h4>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
-                      {[
-                        { code: "IQ", title: "Intellectual", score: studentReportData.sixQScore.iq, desc: "Algorithmic Logic" },
-                        { code: "EQ", title: "Emotional", score: studentReportData.sixQScore.eq, desc: "Communication" },
-                        { code: "CQ", title: "Coding", score: studentReportData.sixQScore.cq, desc: "Syntax & Quality" },
-                        { code: "AQ", title: "Adversity", score: studentReportData.sixQScore.aq, desc: "Adaptability" },
-                        { code: "SQ", title: "System", score: studentReportData.sixQScore.sq, desc: "Scalability" },
-                        { code: "MQ", title: "Mindset", score: studentReportData.sixQScore.mq, desc: "Growth & Grit" },
-                      ].map(q => (
-                        <div key={q.code} className="p-3 rounded-lg bg-muted/30 border border-border/40 text-center space-y-1">
-                          <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">{q.code} • {q.title}</div>
-                          <div className="text-xl font-extrabold tabular-nums text-foreground">{q.score}</div>
-                          <div className="text-[10px] text-muted-foreground line-clamp-1">{q.desc}</div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* 6. Question Breakdown */}
-                {studentReportData?.driveEvaluations && studentReportData.driveEvaluations.some(d => d.answers && d.answers.length > 0) && (
-                  <div className="p-5 rounded-xl bg-card border border-border/70 space-y-4">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
-                      <FileText className="w-4 h-4 text-voke-500" />
-                      Question Breakdown
-                    </h4>
-
-                    <div className="space-y-3">
-                      {studentReportData.driveEvaluations.flatMap(d => d.answers || []).map((ans, idx) => (
-                        <div key={idx} className="p-3.5 rounded-lg bg-muted/30 border border-border/50 space-y-2 text-xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-foreground">
-                              Q{idx + 1}: {ans.question}
-                            </span>
-                            <Badge className={`text-[10px] tabular-nums font-bold ${
-                              ans.score >= 75
-                                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30"
-                                : "bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30"
-                            }`}>
-                              Score: {ans.score}%
-                            </Badge>
-                          </div>
-
-                          <div className="bg-background/80 dark:bg-black/20 p-2.5 rounded-md border border-border/50 text-foreground/90">
-                            <strong className="text-muted-foreground block text-[10px] uppercase mb-0.5">Submitted Answer:</strong>
-                            <p className="italic text-foreground/80">{ans.studentAnswer}</p>
-                          </div>
-
-                          <div className="p-2.5 rounded-md bg-voke-500/10 border border-voke-500/20 text-voke-900 dark:text-voke-300">
-                            <strong className="text-voke-700 dark:text-voke-400 block text-[10px] uppercase mb-0.5">AI Feedback:</strong>
-                            <p>{ans.aiFeedback}</p>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* 7. Completed Assessment History */}
-                {studentReportData?.driveEvaluations && studentReportData.driveEvaluations.length > 0 && (
-                  <div className="p-5 rounded-xl bg-card border border-border/70 space-y-3">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
-                      <Clock className="w-4 h-4 text-muted-foreground" />
-                      Assessment History
-                    </h4>
-
-                    <div className="divide-y divide-border/50">
-                      {studentReportData.driveEvaluations.map((evalItem, idx) => (
-                        <div key={idx} className="py-2.5 flex items-center justify-between gap-4 text-xs">
-                          <div>
-                            <div className="font-semibold text-foreground">{evalItem.driveTitle}</div>
-                            <div className="text-[11px] text-muted-foreground">
-                              {evalItem.interviewType.replace(/_/g, " ").toUpperCase()} • {formatCleanDate(evalItem.completedAt)}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-3">
-                            <div className="text-right tabular-nums">
-                              <span className="font-bold text-foreground text-sm">{evalItem.score}%</span>
-                              <span className="text-[10px] text-muted-foreground block">Pass: {evalItem.passingScore}%</span>
-                            </div>
-                            <Badge className={`text-[10px] font-bold ${
-                              evalItem.isPassed
-                                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30"
-                                : "bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30"
-                            }`}>
-                              {evalItem.proctoring?.review === "pending"
-                                ? "NEEDS REVIEW"
-                                : evalItem.proctoring?.review === "disqualified" ? "DISQUALIFIED" : evalItem.selectionVerdict}
-                            </Badge>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </DialogContent>
-        </Dialog>
-      )}
     </CollegePortalShell>
   );
 };

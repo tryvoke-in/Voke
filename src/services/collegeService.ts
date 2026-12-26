@@ -56,6 +56,9 @@ export interface InterviewTranscriptEntry {
   timestamp?: string;
 }
 
+/** An interview and its saved session are written within this long of each other. */
+const SAME_INTERVIEW_WINDOW_MS = 60 * 60 * 1000;
+
 export function normalizeTranscriptEntries(raw: any): InterviewTranscriptEntry[] {
   if (!raw) return [];
   let list: any[] = [];
@@ -1211,12 +1214,13 @@ export const collegeService = {
       const hasRichTranscript = Array.isArray(ev.transcript) && ev.transcript.some(t => !String(t.id || '').startsWith('qa-'));
       if (hasRichTranscript) continue;
 
-      const matchingSess = interviewSessions.find(s =>
-        s.transcript && s.transcript.length > 0 && (
-          (ev.videoUrl && s.videoUrl && ev.videoUrl === s.videoUrl) ||
-          (s.interviewType === 'college_assessment' && ev.completedAt && Math.abs(new Date(s.createdAt).getTime() - new Date(ev.completedAt).getTime()) < 60 * 60 * 1000)
-        )
-      ) || interviewSessions.find(s => s.interviewType === 'college_assessment' && s.transcript && s.transcript.length > 0);
+      // Only this interview's own conversation: the same recording, else the closest one in time.
+      const timeApart = (s: { createdAt: string }) => Math.abs(new Date(s.createdAt).getTime() - new Date(ev.completedAt).getTime());
+      const withTranscript = interviewSessions.filter(s => s.transcript && s.transcript.length > 0);
+      const matchingSess = withTranscript.find(s => ev.videoUrl && s.videoUrl === ev.videoUrl) ||
+        withTranscript
+          .filter(s => s.interviewType === 'college_assessment' && timeApart(s) < SAME_INTERVIEW_WINDOW_MS)
+          .sort((a, b) => timeApart(a) - timeApart(b))[0];
 
       if (matchingSess?.transcript && matchingSess.transcript.length > 0) {
         ev.transcript = matchingSess.transcript;
@@ -1379,7 +1383,11 @@ export const collegeService = {
           .limit(20);
 
         if (userSessions && userSessions.length > 0) {
-          const scored = [...userSessions].sort((a: any, b: any) => {
+          // A session from another time is a different interview, so it is never shown as this one.
+          const scored = userSessions.filter((s: any) =>
+            (cleanVideo && s.analysis_result?.video_url === cleanVideo) ||
+            Math.abs(new Date(s.created_at || 0).getTime() - completedMs) < SAME_INTERVIEW_WINDOW_MS
+          ).sort((a: any, b: any) => {
             const aVid = a.analysis_result?.video_url;
             const bVid = b.analysis_result?.video_url;
             if (cleanVideo) {
@@ -1406,14 +1414,12 @@ export const collegeService = {
         }
       }
 
-      // 3. Another saved attempt by the same student in this college's drives
-      if (cleanEmail) {
-        const sameDriveFirst = [...(_drivesCache?.drives || [])].sort((a, b) => Number(b.id === params.driveId) - Number(a.id === params.driveId));
-        for (const drive of sameDriveFirst) {
-          const cand = drive.candidates?.find(c => emailKey(c.studentEmail) === cleanEmail);
-          const tx = normalizeTranscriptEntries(cand?.transcript);
-          if (tx.length > 0) return { entries: tx, source: "recorded_transcript" };
-        }
+      // 3. The copy saved with this same drive
+      if (cleanEmail && params.driveId) {
+        const drive = _drivesCache?.drives.find(d => d.id === params.driveId);
+        const cand = drive?.candidates?.find(c => emailKey(c.studentEmail) === cleanEmail);
+        const tx = normalizeTranscriptEntries(cand?.transcript);
+        if (tx.length > 0) return { entries: tx, source: "recorded_transcript" };
       }
 
       // 4. Optional video_interview_sessions match by video_url
