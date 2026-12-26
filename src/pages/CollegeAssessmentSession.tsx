@@ -6,7 +6,7 @@ import { motion } from "motion/react";
 import {
   Clock, Send, Mic, CheckCircle2, AlertCircle, Sparkles,
   ArrowLeft, Loader2, Play, Volume2, Video, VideoOff, Camera, Code2, RefreshCw,
-  Terminal, User, LogOut, ShieldCheck, ShieldAlert,
+  Terminal, User, FileText, LogOut, ShieldCheck, ShieldAlert,
   BookOpen, MessageSquare, Award
 } from "lucide-react";
 import { toast } from "sonner";
@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { extractResumeText } from "@/utils/pdfParser";
 import { AudioVisualizerSimple } from "@/components/AudioVisualizerSimple";
 import { FeedbackFormDialog } from "@/components/FeedbackFormDialog";
 import { VisionTelemetryHUD } from "@/components/vision/VisionTelemetryHUD";
@@ -132,6 +133,22 @@ export default function CollegeAssessmentSession() {
   const [studentEmail, setStudentEmail] = useState<string>("");
   const [studentName, setStudentName] = useState<string>("Candidate");
   const [resumeContextText, setResumeContextText] = useState<string>("");
+  // Business interviews ask about the résumé. Its text goes to the interviewer and is not stored by us.
+  const [resumeText, setResumeText] = useState("");
+  const resumeTextRef = useRef("");
+  const [isReadingResume, setIsReadingResume] = useState(false);
+  const readResume = async (file: File) => {
+    setIsReadingResume(true);
+    try {
+      const text = (await extractResumeText(file)).trim();
+      resumeTextRef.current = text;
+      setResumeText(text);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not read that PDF. Please try another one.");
+    } finally {
+      setIsReadingResume(false);
+    }
+  };
   const [alreadyCompletedRecord, setAlreadyCompletedRecord] = useState<ScheduledDriveCandidate | null>(null);
 
   // Voice Studio & Brain (Exact Pro conversational flow)
@@ -237,10 +254,21 @@ export default function CollegeAssessmentSession() {
   const triggerEndRef = useRef<((force?: boolean) => void) | null>(null);
 
   // With the voice muted or broken there is nothing to hear, so the whole line stays on screen.
+  // The last line stays for a moment after the voice stops, so it can be read to the end.
+  const [subtitleLingers, setSubtitleLingers] = useState(false);
+  useEffect(() => {
+    if (isAiSpeaking) {
+      setSubtitleLingers(true);
+      return;
+    }
+    const timer = setTimeout(() => setSubtitleLingers(false), 1500);
+    return () => clearTimeout(timer);
+  }, [isAiSpeaking]);
+
   const lastAiLine = isSilentMode ? [...logs].reverse().find((l) => l.role === "assistant")?.text : undefined;
   const subtitle = !isConnected
     ? ""
-    : stripControlTags(lastAiLine || (isAiSpeaking || speechFailed ? caption : "")).replace(/[*_`#]+/g, "").trim();
+    : stripControlTags(lastAiLine || (isAiSpeaking || subtitleLingers || speechFailed ? caption : "")).replace(/[*_`#]+/g, "").trim();
 
   // Vision & Non-Verbal Telemetry Engine (Eye contact, reading detection, posture, composure)
   const activeVisionVideoRef = interviewMode === "coding" ? miniVideoRef : videoRef;
@@ -521,6 +549,22 @@ export default function CollegeAssessmentSession() {
       } catch { }
       setStudentName(displayName);
 
+      // A résumé already on their profile is used without asking again.
+      void (async () => {
+        try {
+          const { data } = await supabase.from("profiles").select("resume_url").eq("id", resolvedUser.id).maybeSingle();
+          const url = (data as { resume_url?: string } | null)?.resume_url;
+          if (!url) return;
+          const file = await (await fetch(url)).blob();
+          const text = (await extractResumeText(new File([file], "resume.pdf", { type: "application/pdf" }))).trim();
+          if (resumeTextRef.current) return; // one they just added wins
+          resumeTextRef.current = text;
+          setResumeText(text);
+        } catch (err) {
+          console.warn("Could not read the profile résumé:", err);
+        }
+      })();
+
       if (!driveId) {
         setDriveLoadError("Invalid or incomplete interview link (missing drive ID). Please open the exact assessment URL shared with you.");
         return;
@@ -750,7 +794,7 @@ export default function CollegeAssessmentSession() {
     if (isBusinessTrack) {
       const totalSeconds = (drive.durationMinutes || 20) * 60;
       setTimeLeftSeconds(totalSeconds);
-      businessBrainRef.current = new BusinessThinkingBrain(drive.id, studentName, () => totalSeconds - timeLeftRef.current);
+      businessBrainRef.current = new BusinessThinkingBrain(drive.id, studentName, () => totalSeconds - timeLeftRef.current, () => resumeTextRef.current);
       toast.info("Just talk naturally. The interviewer replies when you stop. Need a moment? Say \"let me think\".", { duration: 9000 });
       await connect({
         // The unique start keeps an earlier, unfinished attempt from being mixed into this one.
@@ -1638,15 +1682,39 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
             {/* Sticky Interactive Dock */}
             <div className={isConnected ? "sticky bottom-3 z-30 flex flex-col items-center gap-2 my-1" : "flex items-center justify-center my-1 z-20"}>
               {!isConnected ? (
+                <div className="flex flex-col items-center gap-3">
+                {isBusinessTrack && (
+                  <label className="flex w-full max-w-md cursor-pointer items-center gap-3 rounded-2xl border border-dashed border-[#0F6B38]/40 bg-card px-4 py-3 text-left transition-colors hover:bg-[#0F6B38]/5">
+                    {isReadingResume ? <Loader2 className="h-5 w-5 shrink-0 animate-spin text-[#0F6B38]" /> : <FileText className="h-5 w-5 shrink-0 text-[#0F6B38]" />}
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold text-foreground">
+                        {isReadingResume ? "Reading your résumé..." : resumeText ? "Résumé added. Choose a file to replace it" : "Add your résumé (PDF)"}
+                      </span>
+                      <span className="block text-xs text-muted-foreground">The interviewer will ask about your internships and projects.</span>
+                    </span>
+                    <input
+                      type="file"
+                      accept="application/pdf"
+                      className="sr-only"
+                      disabled={isReadingResume}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) void readResume(file);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                )}
                 <Button
                   onClick={handleStartCollegeInterview}
-                  disabled={status === LiveStatus.CONNECTING || loading}
+                  disabled={status === LiveStatus.CONNECTING || loading || isReadingResume}
                   size="lg"
                   className="h-14 px-8 rounded-2xl bg-[#0F6B38] hover:bg-[#0B572D] text-white font-bold text-sm shadow-xl shadow-[#0F6B38]/30 transition-all hover:scale-105 active:scale-95 flex items-center gap-2.5 cursor-pointer"
                 >
                   <Mic className="w-5 h-5 text-white" />
                   <span>Start College Interview</span>
                 </Button>
+                </div>
               ) : (
                 <>
                   {isAllQuestionsDone && (

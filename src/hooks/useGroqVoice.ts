@@ -438,6 +438,8 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                 lastUtterance.onend = () => {
                     if (activeUtteranceRef.current !== lastUtterance) return;
                     console.log('DEBUG: AI speech finished.');
+                    // Paced words may lag the voice; end on the whole line.
+                    captioner.showAll(chunks[chunks.length - 1]);
                     if (resumeTimerRef.current) {
                         clearInterval(resumeTimerRef.current);
                         resumeTimerRef.current = null;

@@ -78,6 +78,7 @@ Deno.serve(async (req: Request) => {
       studentName: cleanText(body.studentName, 60) || "there",
       collegeName: cleanText(drive.collegeName, 120) || "your college",
       focus: cleanText(drive.instructions, 800),
+      resume: cleanText(body.resume, 4000),
       durationSeconds: (Number(drive.durationMinutes) || 20) * 60,
       elapsedSeconds: Math.max(0, Number(body.elapsedSeconds) || 0),
       seed: `${auth.user.id}:${drive.id}`,

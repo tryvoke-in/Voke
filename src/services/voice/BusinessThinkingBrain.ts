@@ -19,7 +19,8 @@ export class BusinessThinkingBrain implements IVoiceBrain {
   constructor(
     private driveId: string,
     private studentName: string,
-    private getElapsedSeconds: () => number
+    private getElapsedSeconds: () => number,
+    private getResume: () => string = () => ""
   ) {}
 
   async generateNextQuestion(fullMessages: { role: "user" | "assistant" | "system"; content: string }[]) {
@@ -29,6 +30,7 @@ export class BusinessThinkingBrain implements IVoiceBrain {
           action: "turn",
           driveId: this.driveId,
           studentName: this.studentName,
+          resume: this.getResume().slice(0, 4000),
           elapsedSeconds: Math.round(this.getElapsedSeconds()),
           messages: fullMessages.filter((m) => m.role !== "system"),
         },
