@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { 
   Calendar, Clock, Lightbulb, Sparkles, Users, Award, Briefcase, Bot, Video, Code, Layers, 
   CheckCircle2, Plus, Trash2, BookOpen, ShieldCheck, FileText, UploadCloud, Check, HelpCircle, 
-  FileSpreadsheet, ArrowLeft, Download, Code2, Filter, Mail, RefreshCw, Search, Pencil, ArrowUp, ArrowDown
+  FileSpreadsheet, ArrowLeft, ArrowRight, Download, Code2, Filter, Mail, RefreshCw, Search, Pencil, ArrowUp, ArrowDown
 } from "lucide-react";
 import { College, CollegeStudent, CollegeCustomQuestion, CollegeScheduledDrive, collegeService } from "@/services/collegeService";
 import { toast } from "sonner";
@@ -188,10 +188,10 @@ const STEP_LABELS: Record<Step, string> = { type: "Type", details: "Details", qu
 const STEP_HEADINGS: Record<Step, string> = { type: "Interview type", details: "Details", questions: "Questions", students: "Students" };
 
 const TRACKS = [
-  { id: "technical", title: "Technical", tag: "Coding + theory", Icon: Code2 },
-  { id: "business", title: "Business (BBA)", tag: "AI questions", Icon: Lightbulb },
-  { id: "role_hiring", title: "Role hiring", tag: "Open link", Icon: Briefcase },
-  { id: "ambassador", title: "Ambassador", tag: "Open link", Icon: Users },
+  { id: "technical", title: "Technical", tag: "Coding + theory", Icon: Code2, chip: "from-violet-500 to-indigo-600", text: "text-indigo-600 dark:text-indigo-300", card: "border-indigo-200 from-indigo-50 to-violet-100/70 dark:border-indigo-500/30 dark:from-indigo-500/10 dark:to-violet-500/10" },
+  { id: "business", title: "Business (BBA)", tag: "AI questions", Icon: Lightbulb, chip: "from-amber-400 to-orange-500", text: "text-orange-600 dark:text-orange-300", card: "border-orange-200 from-amber-50 to-orange-100/70 dark:border-orange-500/30 dark:from-amber-500/10 dark:to-orange-500/10" },
+  { id: "role_hiring", title: "Role hiring", tag: "Open link", Icon: Briefcase, chip: "from-sky-400 to-blue-600", text: "text-blue-600 dark:text-blue-300", card: "border-sky-200 from-sky-50 to-blue-100/70 dark:border-sky-500/30 dark:from-sky-500/10 dark:to-blue-500/10" },
+  { id: "ambassador", title: "Ambassador", tag: "Open link", Icon: Users, chip: "from-pink-500 to-rose-500", text: "text-rose-600 dark:text-rose-300", card: "border-rose-200 from-pink-50 to-rose-100/70 dark:border-rose-500/30 dark:from-pink-500/10 dark:to-rose-500/10" },
 ] as const;
 
 export const ScheduleInterviewModal = ({
@@ -1020,12 +1020,15 @@ export const ScheduleInterviewModal = ({
   };
 
   const pill = (active: boolean) =>
-    `h-10 rounded-full px-4 text-sm font-semibold transition-colors ${
-      active ? "bg-voke-600 text-white shadow-sm" : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
+    `h-8 rounded-full border px-3.5 text-xs font-semibold transition-all ${
+      active
+        ? "border-transparent bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-sm shadow-indigo-500/30"
+        : "border-indigo-100 bg-indigo-50/70 text-indigo-700 hover:border-indigo-300 dark:border-indigo-500/20 dark:bg-indigo-500/10 dark:text-indigo-200"
     }`;
-  const panel = "rounded-3xl border border-border/70 bg-card p-5 sm:p-7 shadow-sm";
-  const field = "h-12 rounded-xl border-border bg-background text-base text-foreground";
-  const caption = "text-xs font-semibold uppercase tracking-wider text-muted-foreground";
+  const panel = "rounded-2xl border border-indigo-100 bg-card p-5 shadow-sm shadow-indigo-500/5 dark:border-indigo-500/20";
+  const field = "h-10 rounded-lg border-indigo-100 bg-background text-sm text-foreground focus-visible:ring-indigo-500 dark:border-indigo-500/20";
+  const caption = "text-[11px] font-bold uppercase tracking-wider text-indigo-500 dark:text-indigo-300";
+  const tick = "border-indigo-300 data-[state=checked]:border-indigo-600 data-[state=checked]:bg-indigo-600 data-[state=checked]:text-white";
 
   /** A short list of common values, plus whatever this drive already uses. */
   const choices = (common: number[], current: number) => Array.from(new Set([...common, current])).filter(Boolean).sort((a, b) => a - b);
@@ -1046,9 +1049,13 @@ export const ScheduleInterviewModal = ({
 
   return (
     <Dialog open={isOpen} onOpenChange={open => !open && onClose()}>
-      <DialogContent className="college-portal flex flex-col gap-0 left-0 top-0 translate-x-0 translate-y-0 w-screen max-w-none h-[100dvh] sm:rounded-none rounded-none border-0 p-0 bg-background text-foreground data-[state=open]:animate-none data-[state=closed]:animate-none">
-        <header className="shrink-0 px-5 sm:px-8 pt-5">
-          <div className="mx-auto flex max-w-3xl items-center gap-2 pr-8" aria-label={`Step ${stepIndex + 1} of ${steps.length}`}>
+      <DialogContent className="college-portal flex flex-col md:flex-row overflow-hidden gap-0 left-0 top-0 translate-x-0 translate-y-0 w-screen max-w-none h-[100dvh] sm:rounded-none rounded-none border-0 p-0 bg-background bg-gradient-to-br from-indigo-50 via-violet-50/60 to-sky-50 dark:from-background dark:via-background dark:to-background text-foreground [&>button]:text-white md:[&>button]:text-foreground data-[state=open]:animate-none data-[state=closed]:animate-none">
+        <aside className="relative shrink-0 overflow-hidden bg-gradient-to-b from-violet-600 via-indigo-600 to-blue-600 px-5 py-4 text-white md:w-60 md:px-6 md:py-8">
+          <span aria-hidden className="pointer-events-none absolute -bottom-16 -left-12 h-52 w-52 rounded-full bg-white/10" />
+          <span aria-hidden className="pointer-events-none absolute bottom-24 -right-14 h-36 w-36 rounded-full bg-fuchsia-400/20" />
+          <p className="text-base font-bold leading-tight">{existingDrive ? "Edit interview" : "New interview"}</p>
+          <p className="mt-0.5 truncate pr-8 text-xs text-white/70 md:pr-0">{college.name}</p>
+          <nav aria-label={`Step ${stepIndex + 1} of ${steps.length}`} className="relative mt-3 flex gap-1 md:mt-8 md:flex-col">
             {steps.map((s, i) => (
               <button
                 key={s}
@@ -1056,25 +1063,31 @@ export const ScheduleInterviewModal = ({
                 disabled={i > reached}
                 onClick={() => goTo(i)}
                 aria-current={i === stepIndex ? "step" : undefined}
-                className="group flex-1 py-1 text-left disabled:cursor-default"
+                className={`flex flex-1 items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-semibold transition-colors md:flex-none ${
+                  i === stepIndex ? "bg-white/20 text-white" : "text-white/65 enabled:hover:bg-white/10"
+                }`}
               >
-                <span className={`block h-1.5 rounded-full transition-colors ${i <= stepIndex ? "bg-voke-600" : "bg-muted"}`} />
-                <span className={`mt-2 block text-xs font-semibold ${i === stepIndex ? "text-foreground" : "text-muted-foreground"}`}>{STEP_LABELS[s]}</span>
+                <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                  i === stepIndex ? "bg-white text-indigo-700" : i < stepIndex ? "bg-emerald-400 text-emerald-950" : "bg-white/15"
+                }`}>
+                  {i < stepIndex ? <Check className="h-3.5 w-3.5" /> : i + 1}
+                </span>
+                <span className={i === stepIndex ? "" : "hidden sm:inline"}>{STEP_LABELS[s]}</span>
               </button>
             ))}
-          </div>
-        </header>
+          </nav>
+        </aside>
         <DialogTitle className="sr-only">{existingDrive ? "Edit interview" : "New interview"}</DialogTitle>
         <DialogDescription className="sr-only">{college.name}</DialogDescription>
 
-        <form noValidate onSubmit={handleStepSubmit} className="flex min-h-0 flex-1 flex-col">
-          <div ref={bodyRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 sm:px-8 py-6">
-            <div className={`mx-auto my-auto w-full min-w-0 shrink-0 space-y-6 ${step === "type" ? "max-w-4xl" : "max-w-3xl"}`}>
-              <h2 className="text-center text-3xl font-bold tracking-tight text-foreground">{STEP_HEADINGS[steps[stepIndex]]}</h2>
+        <form noValidate onSubmit={handleStepSubmit} className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div ref={bodyRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 sm:px-10 py-8">
+            <div className="mx-auto w-full max-w-2xl min-w-0 shrink-0 space-y-4">
+              <h2 className="w-fit bg-gradient-to-r from-violet-600 to-blue-600 bg-clip-text text-xl font-bold tracking-tight text-transparent dark:from-violet-300 dark:to-blue-300">{STEP_HEADINGS[steps[stepIndex]]}</h2>
 
               {step === "type" && (
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-4">
-                  {TRACKS.map(({ id, title: name, tag, Icon }) => {
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {TRACKS.map(({ id, title: name, tag, Icon, card, chip, text }) => {
                     const chosen = driveTrack === id;
                     return (
                       <button
@@ -1086,17 +1099,19 @@ export const ScheduleInterviewModal = ({
                           setStep("details");
                           setReached(r => Math.max(r, 1));
                         }}
-                        className={`group flex aspect-square flex-col items-center justify-center gap-4 rounded-3xl border-2 bg-card p-4 text-center shadow-sm transition-all hover:-translate-y-1 hover:shadow-lg ${
-                          chosen ? "border-voke-600" : "border-transparent"
+                        className={`group relative flex items-center gap-3.5 overflow-hidden rounded-2xl border bg-gradient-to-br p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-lg ${card} ${
+                          chosen ? "ring-2 ring-indigo-500 ring-offset-2 ring-offset-background" : ""
                         }`}
                       >
-                        <span className={`flex h-16 w-16 items-center justify-center rounded-2xl transition-colors ${chosen ? "bg-voke-600 text-white" : "bg-voke-500/10 text-voke-700 dark:text-voke-300 group-hover:bg-voke-600 group-hover:text-white"}`}>
-                          <Icon className="h-8 w-8" />
+                        <span aria-hidden className={`pointer-events-none absolute -right-6 -top-8 h-24 w-24 rounded-full bg-gradient-to-br opacity-15 transition-transform group-hover:scale-125 ${chip}`} />
+                        <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-md ${chip}`}>
+                          <Icon className="h-5 w-5" />
                         </span>
-                        <span>
-                          <span className="block text-base font-bold leading-tight text-foreground">{name}</span>
-                          <span className="mt-1 block text-xs text-muted-foreground">{tag}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-bold leading-tight text-foreground">{name}</span>
+                          <span className={`mt-0.5 block text-xs font-medium ${text}`}>{tag}</span>
                         </span>
+                        <ArrowRight className={`h-4 w-4 shrink-0 transition-transform group-hover:translate-x-1 ${text}`} />
                       </button>
                     );
                   })}
@@ -1104,7 +1119,7 @@ export const ScheduleInterviewModal = ({
               )}
 
               {step === "details" && (
-                <div className={`${panel} space-y-6`}>
+                <div className={`${panel} space-y-5`}>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Input id="title" aria-label="Interview name" placeholder="Interview name" value={title} onChange={e => setTitle(e.target.value)} className={field} />
                     <Input id="targetRole" aria-label="Role" placeholder="Role" value={targetRole} onChange={e => setTargetRole(e.target.value)} className={field} />
@@ -1203,11 +1218,11 @@ export const ScheduleInterviewModal = ({
                     </div>
                   )}
 
-                  <ul className="max-h-[42vh] divide-y divide-border/60 overflow-y-auto">
+                  <ul className="max-h-[42vh] divide-y divide-indigo-50 overflow-y-auto dark:divide-indigo-500/10">
                     {filteredQuestions.map((q, idx) => (
                       <li key={q.id} className="group flex items-center gap-3 py-2.5">
-                        <Checkbox checked={selectedQuestionIds.includes(q.id)} onCheckedChange={() => toggleQuestionSelection(q.id)} aria-label={q.question} />
-                        <span className="text-muted-foreground" title={isTheory(q) ? "Theory" : "Coding"}>
+                        <Checkbox className={tick} checked={selectedQuestionIds.includes(q.id)} onCheckedChange={() => toggleQuestionSelection(q.id)} aria-label={q.question} />
+                        <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md ${isTheory(q) ? "bg-violet-100 text-violet-600 dark:bg-violet-500/15 dark:text-violet-300" : "bg-sky-100 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300"}`} title={isTheory(q) ? "Theory" : "Coding"}>
                           {isTheory(q) ? <BookOpen className="h-4 w-4" /> : <Code2 className="h-4 w-4" />}
                         </span>
                         <button type="button" title={q.question} onClick={() => toggleQuestionSelection(q.id)} className={`min-w-0 flex-1 truncate text-left text-sm ${selectedQuestionIds.includes(q.id) ? "text-foreground" : "text-muted-foreground"}`}>
@@ -1278,7 +1293,7 @@ export const ScheduleInterviewModal = ({
                       <div className="flex items-center gap-2">
                         <div className="relative flex-1">
                           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                          <Input aria-label="Search students" placeholder="Search" value={studentSearchQuery} onChange={e => setStudentSearchQuery(e.target.value)} className="h-11 rounded-xl bg-background pl-9 text-sm" />
+                          <Input aria-label="Search students" placeholder="Search" value={studentSearchQuery} onChange={e => setStudentSearchQuery(e.target.value)} className={`${field} pl-9`} />
                         </div>
                         <Button type="button" variant="ghost" size="sm" onClick={handleSelectAllEmails}>All</Button>
                         <Button type="button" variant="ghost" size="sm" onClick={handleDeselectAllEmails}>None</Button>
@@ -1288,8 +1303,9 @@ export const ScheduleInterviewModal = ({
                           const checked = selectedEmails.includes(s.email);
                           return (
                             <li key={s.email}>
-                              <label className={`flex cursor-pointer items-center gap-3 rounded-2xl px-3 py-2.5 ${checked ? "bg-voke-500/10" : "hover:bg-muted/50"}`}>
-                                <Checkbox checked={checked} onCheckedChange={() => toggleEmail(s.email)} />
+                              <label className={`flex cursor-pointer items-center gap-3 rounded-2xl px-3 py-2.5 ${checked ? "bg-indigo-50 dark:bg-indigo-500/10" : "hover:bg-muted/50"}`}>
+                                <Checkbox className={tick} checked={checked} onCheckedChange={() => toggleEmail(s.email)} />
+                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-violet-500 to-blue-500 text-[11px] font-bold text-white">{s.fullName.slice(0, 1).toUpperCase()}</span>
                                 <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">{s.fullName}</span>
                                 <span className="truncate text-xs text-muted-foreground">{s.email}</span>
                               </label>
@@ -1306,15 +1322,15 @@ export const ScheduleInterviewModal = ({
           </div>
 
           {step !== "type" && (
-            <DialogFooter className="shrink-0 px-5 sm:px-8 py-4">
-              <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3">
-                <Button type="button" variant="ghost" onClick={() => goTo(stepIndex - 1)} className="h-12 rounded-full px-5">
+            <DialogFooter className="shrink-0 px-5 sm:px-10 pb-5 pt-3">
+              <div className="mx-auto flex w-full max-w-2xl items-center justify-between gap-3">
+                <Button type="button" variant="ghost" onClick={() => goTo(stepIndex - 1)} className="h-10 rounded-full px-4 text-indigo-700 hover:bg-indigo-100 hover:text-indigo-800 dark:text-indigo-200 dark:hover:bg-indigo-500/15">
                   <ArrowLeft className="mr-2 h-4 w-4" />Back
                 </Button>
                 <Button
                   type="submit"
                   disabled={isSubmitting || (isLastStep && !isSequentialProTrack && targetEmailsCount === 0)}
-                  className="h-12 rounded-full bg-primary px-10 text-base font-semibold text-white hover:bg-primary/90 disabled:opacity-50"
+                  className="h-10 rounded-full bg-gradient-to-r from-violet-600 to-blue-600 px-7 text-sm font-semibold text-white shadow-md shadow-indigo-500/30 hover:brightness-110 disabled:opacity-50"
                 >
                   {!isLastStep ? "Continue"
                     : isSubmitting ? "Saving..."
