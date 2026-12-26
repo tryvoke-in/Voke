@@ -31,7 +31,7 @@
       ]
     },
     {
-      "source": "/((?!assets/|images/|.*\\.(?:js|css|png|jpg|jpeg|gif|svg|ico|json|txt|xml|mjs|woff|woff2)$).*)",
+      "source": "/((?!assets/|static/|images/|.*\\.(?:js|css|png|jpg|jpeg|gif|svg|ico|json|txt|xml|mjs|woff|woff2)$).*)",
       "headers": [
         {
           "key": "Cache-Control",
@@ -40,11 +40,20 @@
       ]
     },
     {
-      "source": "/assets/(.*)",
+      "source": "/static/(.*)",
       "headers": [
         {
           "key": "Cache-Control",
           "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/assets/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
         }
       ]
     },
@@ -60,7 +69,7 @@
   ],
   "redirects": [
     {
-      "source": "/((?!assets/|images/|api/|.*\\.(?:js|css|png|jpg|jpeg|gif|svg|ico|json|txt|xml|mjs|woff|woff2)$).*)",
+      "source": "/((?!assets/|static/|images/|api/|.*\\.(?:js|css|png|jpg|jpeg|gif|svg|ico|json|txt|xml|mjs|woff|woff2)$).*)",
       "has": [
         {
           "type": "host",
@@ -89,7 +98,7 @@
       "destination": "/api/job-page?slug=:slug"
     },
     {
-      "source": "/(.*)",
+      "source": "/((?!assets/|static/).*)",
       "destination": "/index.html"
     }
   ]

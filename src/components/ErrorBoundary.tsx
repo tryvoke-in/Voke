@@ -1,5 +1,6 @@
 import React, { Component, ErrorInfo, ReactNode } from "react";
 import { AlertCircle, RefreshCw, Home, ArrowLeft } from "lucide-react";
+import { isStaleAssetError, recoverFromStaleAssets, refreshAssetsAndReload } from "@/lib/staleAssets";
 
 interface Props {
   children: ReactNode;
@@ -11,6 +12,8 @@ interface State {
   hasError: boolean;
   error: Error | null;
   errorInfo: ErrorInfo | null;
+  /** The page is fetching fresh files and will reload by itself. */
+  updating: boolean;
 }
 
 export class ErrorBoundary extends Component<Props, State> {
@@ -18,19 +21,21 @@ export class ErrorBoundary extends Component<Props, State> {
     hasError: false,
     error: null,
     errorInfo: null,
+    updating: false,
   };
 
   public static getDerivedStateFromError(error: Error): State {
-    return { hasError: true, error, errorInfo: null };
+    return { hasError: true, error, errorInfo: null, updating: isStaleAssetError(error) };
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("[ErrorBoundary] Uncaught exception:", error, errorInfo);
-    this.setState({ errorInfo });
+    this.setState({ errorInfo, updating: isStaleAssetError(error) && recoverFromStaleAssets(error) });
   }
 
   private handleReload = () => {
-    window.location.reload();
+    if (isStaleAssetError(this.state.error)) void refreshAssetsAndReload(this.state.error);
+    else window.location.reload();
   };
 
   private handleGoHome = () => {
@@ -42,6 +47,15 @@ export class ErrorBoundary extends Component<Props, State> {
   };
 
   public render() {
+    if (this.state.updating) {
+      return (
+        <div role="status" className="min-h-screen bg-background text-muted-foreground flex items-center justify-center gap-2 p-4 text-sm">
+          <RefreshCw className="w-4 h-4 animate-spin" />
+          Loading the latest version...
+        </div>
+      );
+    }
+
     if (this.state.hasError) {
       return (
         <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-4">

@@ -105,6 +105,8 @@ export default defineConfig(({ mode }) => ({
   },
   build: {
     target: "es2020",
+    // Not "assets": browsers may hold bad copies of files saved under that address.
+    assetsDir: "static",
     cssCodeSplit: true,
     chunkSizeWarningLimit: 1000,
     rollupOptions: {
