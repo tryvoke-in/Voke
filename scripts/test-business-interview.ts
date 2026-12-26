@@ -21,15 +21,15 @@ async function play(context: InterviewContext) {
 const kinds = await play(ctx);
 check('experience comes first after the intro', kinds[1] === 'resume', kinds.join(','));
 check('a guesstimate follows', kinds[2] === 'guesstimate', kinds.join(','));
-check('the résumé is asked about three times', kinds.slice(0, 9).filter((k) => k === 'resume').length === 3, kinds.join(','));
+check('the resume is asked about three times', kinds.slice(0, 9).filter((k) => k === 'resume').length === 3, kinds.join(','));
 check('there are still at least two guesstimates', kinds.filter((k) => k === 'guesstimate').length >= 2, kinds.join(','));
 
 const topics = readTopics([{ role: 'assistant', content: 'Tell me about yourself?' }, { role: 'user', content: 'I am Asha.' }]);
 const step = planStep(topics, ctx);
 const withResume = buildTurnPrompt(topics, { ...step, mode: 'advance' }, ctx);
-check('the résumé reaches the interviewer', withResume.includes('Acme Foods') && withResume.includes('a project of theirs') && withResume.includes('Never ask about experience they do not have'));
+check('the resume reaches the interviewer', withResume.includes('Acme Foods') && withResume.includes('a project of theirs') && withResume.includes('Never ask about experience they do not have'));
 const without = buildTurnPrompt(topics, { ...step, mode: 'advance' }, { ...ctx, resume: '' });
-check('without a résumé it still asks about experience', without.includes('NOT SHARED A RÉSUMÉ') && step.next === 'resume');
+check('without a resume it still asks about experience', without.includes('NOT SHARED A RESUME') && step.next === 'resume');
 const offline = await nextTurn([{ role: 'assistant', content: 'Hello?' }, { role: 'user', content: 'Hi' }], ctx, async () => { throw new Error('down'); });
 check('an experience question is asked even if the AI is down', offline.text.startsWith('[TOPIC:resume]') && offline.text.includes('project') && !offline.text.includes('internship'), offline.text);
 const before = [[], ['resume', 'guesstimate'], ['resume', 'guesstimate', 'resume', 'case', 'guesstimate']];

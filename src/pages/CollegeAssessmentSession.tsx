@@ -133,7 +133,7 @@ export default function CollegeAssessmentSession() {
   const [studentEmail, setStudentEmail] = useState<string>("");
   const [studentName, setStudentName] = useState<string>("Candidate");
   const [resumeContextText, setResumeContextText] = useState<string>("");
-  // Business interviews ask about the résumé. Its text goes to the interviewer and is not stored by us.
+  // Business interviews ask about the resume. Its text goes to the interviewer and is not stored by us.
   const [resumeText, setResumeText] = useState("");
   const resumeTextRef = useRef("");
   const [isReadingResume, setIsReadingResume] = useState(false);
@@ -549,7 +549,7 @@ export default function CollegeAssessmentSession() {
       } catch { }
       setStudentName(displayName);
 
-      // A résumé already on their profile is used without asking again.
+      // A resume already on their profile is used without asking again.
       void (async () => {
         try {
           const { data } = await supabase.from("profiles").select("resume_url").eq("id", resolvedUser.id).maybeSingle();
@@ -561,7 +561,7 @@ export default function CollegeAssessmentSession() {
           resumeTextRef.current = text;
           setResumeText(text);
         } catch (err) {
-          console.warn("Could not read the profile résumé:", err);
+          console.warn("Could not read the profile resume:", err);
         }
       })();
 
@@ -1356,10 +1356,6 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
             <h1 className="text-sm sm:text-base font-bold text-foreground tracking-tight truncate">
               {drive?.collegeName || "Campus Assessment"}
             </h1>
-            <p className="text-[11px] text-muted-foreground truncate max-w-[200px] sm:max-w-md">
-              {drive?.title || "Placement Interview"} •{" "}
-              <span className="text-primary font-medium">{drive?.targetRole || roleParam}</span>
-            </p>
           </div>
         </div>
 
@@ -1674,7 +1670,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                     {isReadingResume ? <Loader2 className="h-5 w-5 shrink-0 animate-spin text-[#0F6B38]" /> : <FileText className="h-5 w-5 shrink-0 text-[#0F6B38]" />}
                     <span className="min-w-0">
                       <span className="block text-sm font-semibold text-foreground">
-                        {isReadingResume ? "Reading your résumé..." : resumeText ? "Résumé added. Choose a file to replace it" : "Add your résumé (PDF)"}
+                        {isReadingResume ? "Reading your resume..." : resumeText ? "Resume added. Choose a file to replace it" : "Add your resume (PDF)"}
                       </span>
                       <span className="block text-xs text-muted-foreground">The interviewer will ask about your projects, skills and achievements.</span>
                     </span>
