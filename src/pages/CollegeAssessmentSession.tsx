@@ -287,7 +287,7 @@ export default function CollegeAssessmentSession() {
   });
 
   // Browser Proctoring & Anti-Cheat Engine (Tab switch, DevTools, copy-paste, 3-strike terminate)
-  const { violationCount: antiCheatViolations, isTerminated: isAntiCheatTerminated, AntiCheatOverlay } = useAntiCheat({
+  const { violationCount: antiCheatViolations, isTerminated: isAntiCheatTerminated, isDisabled: isProctoringOff, AntiCheatOverlay } = useAntiCheat({
     isActive: isConnected && !isCompleted && !loading && !alreadyCompletedRecord,
     watchFocus: true,
     isCameraLive: () => {
@@ -1374,7 +1374,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
               title="Proctoring & Anti-Cheat Monitor"
             >
               <ShieldAlert className="w-3.5 h-3.5" />
-              <span>Proctor Alerts: {antiCheatViolations}/3</span>
+              <span>{isProctoringOff ? "Proctoring off (developer switch)" : `Proctor Alerts: ${antiCheatViolations}/3`}</span>
             </div>
           )}
 
@@ -1601,20 +1601,6 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                             : "Standby • Click Start Below"}
                     </span>
                   </div>
-
-                  {logs.some((l) => l.role === "assistant") && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        const lastAi = [...logs].reverse().find((l) => l.role === "assistant");
-                        if (lastAi) void speakText(lastAi.text);
-                      }}
-                      className="text-[11px] h-7 px-3 rounded-full"
-                    >
-                      <Volume2 className="w-3 h-3 mr-1" /> Replay Voice
-                    </Button>
-                  )}
                 </div>
               </div>
 

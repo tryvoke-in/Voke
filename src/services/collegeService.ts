@@ -316,9 +316,21 @@ try {
     .forEach(k => localStorage.removeItem(k));
 } catch { /* no browser storage */ }
 
+/** Actions that only read, so asking again is always safe. */
+const RETRYABLE_ACTIONS = new Set(["directory", "session", "students", "drives", "results", "get_drive", "my_drives", "my_result"]);
+const RETRY_DELAYS_MS = [1000, 3000];
+
 async function callPortal<T>(action: string, body: Record<string, unknown> = {}): Promise<T> {
   const token = readStored<string>(STORAGE_KEYS.COLLEGE_TOKEN) || undefined;
-  const { data, error } = await supabase.functions.invoke("college-portal", { body: { ...body, action, token } });
+  const send = () => supabase.functions.invoke("college-portal", { body: { ...body, action, token } });
+  let { data, error } = await send();
+  // A busy database or a dropped connection usually clears in a few seconds. Refusals (4xx) do not.
+  for (const delay of RETRYABLE_ACTIONS.has(action) ? RETRY_DELAYS_MS : []) {
+    const status = (error as any)?.context?.status;
+    if (!error || (status && status < 500)) break;
+    await new Promise((done) => setTimeout(done, delay));
+    ({ data, error } = await send());
+  }
   if (!error && data?.success) return data as T;
 
   let message = data?.error || "Could not reach the college portal. Please check your connection and try again.";
@@ -783,10 +795,7 @@ export const collegeService = {
   async getStudentDrivesAsync(studentEmail: string): Promise<CollegeScheduledDrive[]> {
     if (!studentEmail) return [];
     const email = emailKey(studentEmail);
-    // One more try, so a single slow reply doesn't leave the calendar empty until a reload.
-    const { drives } = await callPortal<{ drives: CollegeScheduledDrive[] }>("my_drives")
-      .catch(() => new Promise<void>((done) => setTimeout(done, 1500))
-        .then(() => callPortal<{ drives: CollegeScheduledDrive[] }>("my_drives")));
+    const { drives } = await callPortal<{ drives: CollegeScheduledDrive[] }>("my_drives");
     const isHidden = (id: string) => {
       try {
         return [`voke_drive_hidden_${id}_${email}`, `voke_feedback_submitted_${id}`, `voke_feedback_submitted_${id}_${email}`]

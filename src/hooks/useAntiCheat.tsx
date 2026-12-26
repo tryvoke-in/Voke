@@ -7,6 +7,8 @@ export type ViolationType = 'TAB_SWITCH' | 'COPY_PASTE' | 'INSPECT' | 'CAMERA_OF
 export interface AntiCheatHookReturn {
   violationCount: number;
   isTerminated: boolean;
+  /** Switched off with the developer widget in this browser. */
+  isDisabled: boolean;
   AntiCheatOverlay: React.FC;
 }
 
@@ -343,5 +345,5 @@ export function useAntiCheat(options?: AntiCheatOptions): AntiCheatHookReturn {
     />
   ), [activeViolationType, isTerminated, violationCount, dismissWarning]);
 
-  return { violationCount, isTerminated, AntiCheatOverlay };
+  return { violationCount, isTerminated, isDisabled: isProctoringDisabled, AntiCheatOverlay };
 }
