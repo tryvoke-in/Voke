@@ -1089,8 +1089,8 @@ export const ScheduleInterviewModal = ({
           onKeyDown={e => { if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") e.preventDefault(); }}
           className="flex min-h-0 flex-1 flex-col"
         >
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5 pt-2 sm:px-8">
-            <div className="mx-auto grid max-w-[76.5rem] items-start gap-5 lg:gap-x-[52px] lg:grid-cols-[minmax(0,1fr)_360px]">
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5 pt-2 sm:px-8 lg:pt-8">
+            <div className="mx-auto grid max-w-[78.5rem] items-start gap-5 lg:gap-x-[52px] xl:gap-x-[84px] lg:grid-cols-[minmax(0,1fr)_360px]">
               <div className="min-w-0 space-y-4">
                 <div role="group" aria-label="Interview type" className="grid grid-cols-2 gap-3 xl:grid-cols-4">
                   {TRACKS.map(({ id, title: name, tag, Icon, icon, chosen, check }) => {
@@ -1338,39 +1338,43 @@ export const ScheduleInterviewModal = ({
                 )}
               </div>
 
-              <aside aria-label="Summary" className="hidden overflow-hidden rounded-2xl border border-border bg-card shadow-sm lg:sticky lg:top-12 lg:mt-12 lg:block">
-                <div className="bg-primary p-6 text-primary-foreground">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold">
-                    <chosenTrack.Icon className="h-3.5 w-3.5" />{chosenTrack.title}
-                  </span>
-                  <p className="mt-3 break-words text-xl font-bold leading-snug">{title.trim() || "Untitled interview"}</p>
-                  <p className="mt-1 break-words text-sm opacity-80">{targetRole.trim() || "No role yet"}</p>
-                </div>
-                <dl className="divide-y divide-border/60 px-6">
-                  {summaryRows.map(({ Icon, name, value }) => (
-                    <div key={name} className="flex items-center gap-2.5 py-3.5 text-sm">
-                      <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
-                      <dt className="text-muted-foreground">{name}</dt>
-                      <dd className="ml-auto text-right font-semibold text-foreground">{value}</dd>
-                    </div>
-                  ))}
-                  <div className="flex items-center gap-2.5 py-3.5 text-sm">
-                    <Users className="h-4 w-4 shrink-0 text-muted-foreground" />
-                    <dt className="text-muted-foreground">Students</dt>
-                    <dd className="ml-auto flex items-center font-semibold text-foreground">
-                      {targetEmails.slice(0, 4).map(email => (
-                        <span key={email} title={nameByEmail.get(email) || email} className="-ml-1.5 rounded-full bg-card p-0.5">
-                          <span className={`flex h-6 w-6 items-center justify-center rounded-full text-[9px] font-bold ${toneFor(email)}`}>{initialsOf(nameByEmail.get(email) || email)}</span>
-                        </span>
-                      ))}
-                      <span className="ml-2 tabular-nums">{targetEmailsCount}</span>
-                    </dd>
+              {/* A little shorter than the visible area, so the summary sits just above the middle. */}
+              <div className="hidden lg:sticky lg:top-0 lg:flex lg:min-h-[calc(100dvh-11rem)]">
+                <aside aria-label="Summary" className="my-auto w-full overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+                  <div className="relative isolate overflow-hidden bg-primary p-6 text-primary-foreground">
+                    <chosenTrack.Icon aria-hidden="true" strokeWidth={1.5} className={`pointer-events-none absolute -z-10 rotate-12 opacity-[0.14] ${driveTrack === "technical" ? "-right-1.5 -top-1.5 h-[4.5rem] w-[4.5rem]" : "-right-4 -top-4 h-24 w-24"}`} />
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold">
+                      <chosenTrack.Icon className="h-3.5 w-3.5" />{chosenTrack.title}
+                    </span>
+                    <p className="mt-3 break-words text-xl font-bold leading-snug">{title.trim() || "Untitled interview"}</p>
+                    <p className="mt-1 break-words text-sm opacity-80">{targetRole.trim() || "No role yet"}</p>
                   </div>
-                </dl>
-                <div className="p-6 pt-3">
-                  <Button type="submit" disabled={isSubmitting} className="h-12 w-full rounded-xl bg-primary text-[15px] font-semibold text-primary-foreground hover:bg-primary/90">{submitLabel}</Button>
-                </div>
-              </aside>
+                  <dl className="divide-y divide-border/60 px-6">
+                    {summaryRows.map(({ Icon, name, value }) => (
+                      <div key={name} className="flex items-center gap-2.5 py-3.5 text-sm">
+                        <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        <dt className="text-muted-foreground">{name}</dt>
+                        <dd className="ml-auto text-right font-semibold text-foreground">{value}</dd>
+                      </div>
+                    ))}
+                    <div className="flex items-center gap-2.5 py-3.5 text-sm">
+                      <Users className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      <dt className="text-muted-foreground">Students</dt>
+                      <dd className="ml-auto flex items-center font-semibold text-foreground">
+                        {targetEmails.slice(0, 4).map(email => (
+                          <span key={email} title={nameByEmail.get(email) || email} className="-ml-1.5 rounded-full bg-card p-0.5">
+                            <span className={`flex h-6 w-6 items-center justify-center rounded-full text-[9px] font-bold ${toneFor(email)}`}>{initialsOf(nameByEmail.get(email) || email)}</span>
+                          </span>
+                        ))}
+                        <span className="ml-2 tabular-nums">{targetEmailsCount}</span>
+                      </dd>
+                    </div>
+                  </dl>
+                  <div className="p-6 pt-3">
+                    <Button type="submit" disabled={isSubmitting} className="h-12 w-full rounded-xl bg-primary text-[15px] font-semibold text-primary-foreground hover:bg-primary/90">{submitLabel}</Button>
+                  </div>
+                </aside>
+              </div>
             </div>
           </div>
 
