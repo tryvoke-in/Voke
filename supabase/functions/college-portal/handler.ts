@@ -60,7 +60,12 @@ const EMAIL = /^[^\s@,;()"'%*\\]+@[^\s@,;()"'%*\\]+\.[^\s@,;()"'%*\\]+$/;
 const PUBLIC_EMAIL_DOMAINS = new Set([
   "gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "icloud.com", "aol.com",
   "zoho.com", "protonmail.com", "proton.me", "yandex.com", "mail.com", "gmx.com", "rediffmail.com",
+  "googlemail.com", "live.com", "live.in", "msn.com", "ymail.com", "yahoo.in", "yahoo.co.in", "yahoo.co.uk",
+  "hotmail.co.uk", "outlook.in", "me.com", "mac.com", "pm.me", "zohomail.in", "zohomail.com", "rediff.com",
 ]);
+/** Endings such as ac.in belong to many colleges, so no single college can hold one. */
+const SHARED_SUFFIX = /^(ac|edu|co|com|org|net|gov|gen|firm|ind|res|nic|mil|sch)\.[a-z]{2}$/;
+const isSharedDomain = (domain: string) => PUBLIC_EMAIL_DOMAINS.has(domain) || SHARED_SUFFIX.test(domain);
 
 // ─── Small helpers ───────────────────────────────────────────────────────────
 
@@ -112,7 +117,7 @@ function cleanDomains(value: unknown, already: string[] = []): string[] {
   const domains = list.map((d) => lower(d).replace(/^@/, "")).filter(Boolean);
   const bad = domains.find((d) => !DOMAIN.test(d) && !already.map(lower).includes(d));
   if (bad) throw new ApiError(400, `"${bad}" is not a valid email domain. Use a form like college.edu.in.`);
-  return Array.from(new Set(domains.filter((d) => !PUBLIC_EMAIL_DOMAINS.has(d)))).slice(0, 20);
+  return Array.from(new Set(domains.filter((d) => !isSharedDomain(d)))).slice(0, 20);
 }
 
 function emailInDomains(email: string, domains: unknown): boolean {
@@ -120,7 +125,7 @@ function emailInDomains(email: string, domains: unknown): boolean {
   if (!domain || PUBLIC_EMAIL_DOMAINS.has(domain) || !Array.isArray(domains)) return false;
   return domains.some((raw) => {
     const d = lower(raw).replace(/^@/, "");
-    return !!d && (domain === d || domain.endsWith(`.${d}`));
+    return !!d && !isSharedDomain(d) && (domain === d || domain.endsWith(`.${d}`));
   });
 }
 
@@ -200,6 +205,18 @@ async function fetchAll(build: () => any, what: string): Promise<any[]> {
   }
 }
 
+/** Voke accounts on these email domains, whether or not they have a student row yet. */
+async function loadDomainAccounts(db: any, domains: string[]): Promise<Json[]> {
+  if (domains.length === 0) return [];
+  const accounts: Json[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await db.rpc("college_domain_accounts", { p_domains: domains }).range(from, from + PAGE - 1);
+    check(error, "load domain accounts");
+    accounts.push(...(data || []));
+    if (!data || data.length < PAGE) return accounts;
+  }
+}
+
 async function loadColleges(db: any): Promise<CollegeRow[]> {
   const rows = await fetchAll(
     () => db.from("waitlist").select("id, email, phone_number").eq("status", REGISTRATION), "load colleges",
@@ -257,26 +274,13 @@ function collegeForDomain(email: string, colleges: CollegeRow[]): Json | null {
   return colleges.find((c) => emailInDomains(email, c.college.domains))?.college || null;
 }
 
-async function assertDomainsAvailable(deps: Deps, domains: string[], collegeId: string, colleges: CollegeRow[], already: string[]) {
+function assertDomainsAvailable(domains: string[], collegeId: string, colleges: CollegeRow[], already: string[]) {
   const added = domains.filter((d) => !already.map(lower).includes(d));
   if (added.length === 0) return;
   const overlaps = (a: string, b: string) => a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`);
   for (const domain of added) {
     const other = colleges.find((c) => c.college.id !== collegeId && (c.college.domains || []).some((d: string) => overlaps(domain, lower(d))));
     if (other) throw new ApiError(409, `The domain ${domain} is already used by another college on Voke.`);
-  }
-  // Claiming a domain reveals its students, so domains already in use need a Voke admin.
-  const user = await deps.getUser();
-  if (user?.email && deps.isVokeAdmin(lower(user.email))) return;
-  for (const domain of added) {
-    let taken = false;
-    {
-      const { data, error } = await deps.db.from("waitlist").select("id").eq("status", STUDENT)
-        .or(`email.like.%@${domain},email.like.%.${domain}`).limit(1);
-      check(error, "check domain");
-      taken = !!data?.length;
-    }
-    if (taken) throw new ApiError(409, `Students from ${domain} are already on Voke. Please ask the Voke team to link this domain to your college.`);
   }
 }
 
@@ -346,13 +350,17 @@ async function loadCollegeStudents(deps: Deps, college: Json, colleges: CollegeR
   ]);
   const removed = new Set(removedRows.map((r) => lower(parse(r.phone_number)?.email || String(r.email).split("#removed#")[0])));
   const students: Json[] = [];
+  const listed = new Set<string>();
   for (const row of rows) {
     const student = parse(row.phone_number) || {};
     const email = lower(student.email || String(row.email).split("#student")[0]);
     if (!email.includes("@")) continue;
+    listed.add(email);
     const enrolled = ownsRow(college, { collegeId: student.collegeId, collegeName: row.college_name }, colleges);
-    const byDomain = !enrolled && student.enrollmentType !== "manual" && collegeForDomain(email, colleges)?.id === college.id;
-    if ((!enrolled && !byDomain) || (removed.has(email) && student.enrollmentType !== "manual")) continue;
+    // A college's own entry holds a student only while that college exists.
+    const heldByOther = student.enrollmentType === "manual" && colleges.some((c) => c.college.id === student.collegeId);
+    const byDomain = !enrolled && !heldByOther && collegeForDomain(email, colleges)?.id === college.id;
+    if ((!enrolled && !byDomain) || (removed.has(email) && !(enrolled && student.enrollmentType === "manual"))) continue;
     removed.delete(email);
     students.push({
       ...student,
@@ -360,6 +368,29 @@ async function loadCollegeStudents(deps: Deps, college: Json, colleges: CollegeR
       collegeId: college.id,
       collegeName: college.name,
       registeredAt: student.registeredAt || String(row.created_at || "").split("T")[0],
+    });
+  }
+  // People on the college's domain who signed up but have no student row yet.
+  const domains = (Array.isArray(college.domains) ? college.domains : [])
+    .map((d: unknown) => lower(d).replace(/^@/, "")).filter((d: string) => DOMAIN.test(d) && !isSharedDomain(d));
+  for (const account of await loadDomainAccounts(deps.db, domains)) {
+    const email = lower(account.email);
+    if (listed.has(email) || removed.has(email) || collegeForDomain(email, colleges)?.id !== college.id) continue;
+    listed.add(email);
+    students.push({
+      id: `acct-${email}`,
+      email,
+      fullName: text(account.full_name, 120) || nameFromEmail(email),
+      branch: "",
+      batch: "",
+      targetRole: "",
+      interviewsCompleted: 0,
+      averageScore: 0,
+      readinessStatus: "Needs Practice",
+      enrollmentType: "domain_mapped",
+      collegeId: college.id,
+      collegeName: college.name,
+      registeredAt: String(account.created_at || "").split("T")[0],
     });
   }
   return { students, removed: Array.from(removed) };
@@ -762,7 +793,7 @@ async function register(deps: Deps, input: Json) {
     throw new ApiError(409, "A college with this name is already registered. Please sign in, or contact the Voke team.");
   }
   const id = `college-${crypto.randomUUID()}`;
-  await assertDomainsAvailable(deps, domains, id, colleges, []);
+  assertDomainsAvailable(domains, id, colleges, []);
 
   const college: Json = {
     id,
@@ -807,7 +838,7 @@ async function updateProfile(deps: Deps, row: CollegeRow, colleges: CollegeRow[]
   }
   if (updates?.domains !== undefined) {
     college.domains = cleanDomains(updates.domains, row.college.domains || []);
-    await assertDomainsAvailable(deps, college.domains, college.id, colleges, row.college.domains || []);
+    assertDomainsAvailable(college.domains, college.id, colleges, row.college.domains || []);
   }
   if (updates?.adminName !== undefined) college.adminName = text(updates.adminName, 120);
   if (updates?.location !== undefined) college.location = text(updates.location, 160);
