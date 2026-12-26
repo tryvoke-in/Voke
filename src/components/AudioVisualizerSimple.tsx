@@ -23,15 +23,27 @@ export const AudioVisualizerSimple: React.FC<AudioVisualizerSimpleProps> = ({
         if (!ctx) return;
 
         const dpr = window.devicePixelRatio || 1;
-        const rect = canvas.getBoundingClientRect();
-        canvas.width = rect.width * dpr;
-        canvas.height = rect.height * dpr;
-        ctx.scale(dpr, dpr);
+        const rect = { width: 0, height: 0 };
+        let centerX = 0;
+        let centerY = 0;
+        // The canvas covers the whole card, so follow the card when it changes size.
+        const fit = () => {
+            const width = canvas.clientWidth;
+            const height = canvas.clientHeight;
+            if (width === rect.width && height === rect.height) return;
+            rect.width = width;
+            rect.height = height;
+            canvas.width = width * dpr;
+            canvas.height = height * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            centerX = width / 2;
+            centerY = height / 2;
+        };
+        fit();
 
-        const centerX = rect.width / 2;
-        const centerY = rect.height / 2;
-        
-        const baseRadius = size === 'sm' ? 36 : size === 'lg' ? 68 : 52;
+        // Shrinks on small cards so the rings stay inside them.
+        const maxRadius = size === 'sm' ? 36 : size === 'lg' ? 68 : 52;
+        const baseRadius = Math.min(maxRadius, Math.min(rect.width, rect.height) / 6.4);
         let phase = 0;
 
         // Particle system for ambient depth
@@ -46,6 +58,7 @@ export const AudioVisualizerSimple: React.FC<AudioVisualizerSimpleProps> = ({
         }));
 
         const render = () => {
+            fit();
             ctx.clearRect(0, 0, rect.width, rect.height);
 
             // Palette definitions based on speaking state (Brand Emerald Green Theme)
@@ -74,17 +87,18 @@ export const AudioVisualizerSimple: React.FC<AudioVisualizerSimpleProps> = ({
 
             phase += pulseSpeed;
 
-            // 1. Far Ambient Glow
+            // 1. Far Ambient Glow, faded out before the card edge so it is never cut off
+            const glowRadius = Math.max(1, Math.min(baseRadius * radiusMultiplier * 2.4, Math.min(centerX, centerY)));
             const ambientGrad = ctx.createRadialGradient(
                 centerX, centerY, baseRadius * 0.2,
-                centerX, centerY, baseRadius * radiusMultiplier * 2.4
+                centerX, centerY, glowRadius
             );
             ambientGrad.addColorStop(0, primaryGlow + '25');
             ambientGrad.addColorStop(0.5, secondaryGlow + '12');
             ambientGrad.addColorStop(1, 'transparent');
 
             ctx.beginPath();
-            ctx.arc(centerX, centerY, baseRadius * radiusMultiplier * 2.4, 0, Math.PI * 2);
+            ctx.arc(centerX, centerY, glowRadius, 0, Math.PI * 2);
             ctx.fillStyle = ambientGrad;
             ctx.fill();
 
@@ -163,14 +177,10 @@ export const AudioVisualizerSimple: React.FC<AudioVisualizerSimpleProps> = ({
         };
     }, [isUserSpeaking, isAiSpeaking, volume, size]);
 
-    const containerHeight = size === 'sm' ? 'h-44' : size === 'lg' ? 'h-72' : 'h-60';
-
+    // Fills the nearest positioned parent; anything meant to sit on top needs its own z-index.
     return (
-        <div className={`w-full ${containerHeight} flex items-center justify-center relative select-none`}>
-            <canvas
-                ref={canvasRef}
-                className="w-full h-full"
-            />
+        <div className="absolute inset-0 select-none pointer-events-none">
+            <canvas ref={canvasRef} className="w-full h-full" />
         </div>
     );
 };

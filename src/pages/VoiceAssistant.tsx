@@ -1415,7 +1415,7 @@ CRITICAL INTERVIEW GUIDELINES:
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 flex-1 min-h-[340px] items-stretch">
 
                   {/* Card 1: AI Interviewer */}
-                  <div className="relative bg-card/90 dark:bg-card/70 border border-border/80 rounded-3xl overflow-hidden backdrop-blur-2xl shadow-xl flex flex-col items-center justify-center min-h-[320px] p-6 group transition-all">
+                  <div className="relative bg-card/90 dark:bg-card/70 border border-border/80 rounded-3xl overflow-hidden backdrop-blur-2xl shadow-xl flex flex-col items-center justify-end min-h-[320px] p-6 group transition-all">
 
                     {/* Top Status Header Pill */}
                     <div className="absolute top-4 left-4 z-20 flex items-center gap-2 bg-background/90 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-border/80 text-xs font-bold text-foreground shadow-xs">
@@ -1450,7 +1450,7 @@ CRITICAL INTERVIEW GUIDELINES:
                     />
 
                     {/* Dynamic AI Status Footer */}
-                    <div className="mt-4 flex items-center justify-center gap-2 flex-wrap">
+                    <div className="relative z-10 flex items-center justify-center gap-2 flex-wrap">
                       <div className={`text-xs font-bold px-3.5 py-1 rounded-full border flex items-center gap-2 transition-all ${isAiSpeaking
                           ? 'bg-[#F5F1E9]/15 dark:bg-[#F5F1E9]/10 text-black dark:text-white border-[#D8D3C9] dark:border-[#BDB8AD]/30 shadow-xs'
                           : isUserSpeaking
