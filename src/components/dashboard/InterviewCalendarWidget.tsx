@@ -443,17 +443,7 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
           {/* SECTION 1: SCHEDULED INTERVIEWS (Rendered ONLY if items exist) */}
           {interviewEvents.length > 0 && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <div className="w-2 h-2 rounded-full bg-[#0F6B38]"></div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                    Scheduled Interviews
-                  </h4>
-                  <Badge className="text-[10px] bg-[#EAF3ED] dark:bg-emerald-500/20 text-[#0F6B38] dark:text-emerald-300 border border-[#CFDDD2] font-bold px-1.5 py-0 rounded-md">
-                    {interviewEvents.length}
-                  </Badge>
-                </div>
-
+              <div className="flex items-center justify-end">
                 <Button
                   variant="ghost"
                   size="sm"
@@ -529,7 +519,7 @@ export const InterviewCalendarWidget: React.FC<InterviewCalendarWidgetProps> = (
                               {evt.durationMinutes} Mins
                             </span>
                           )}
-                          {evt.questionCountLimit && (
+                          {Number(evt.questionCountLimit) > 0 && (
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#E3DFD6] dark:bg-gray-900/90 text-foreground/80">
                               Max {evt.questionCountLimit} Qs
                             </span>
