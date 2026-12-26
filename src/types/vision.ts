@@ -3,20 +3,15 @@
  * Used across Pro Interview, Elite Prep, College Assessment, and Peer Interview
  */
 
-export type GazeState = 'camera' | 'screen' | 'away' | 'second_monitor' | 'reading';
+export type GazeState = 'camera' | 'away';
 export type FramingStatus = 'optimal' | 'too_close' | 'too_far';
 export type LightingStatus = 'optimal' | 'backlit' | 'underexposed' | 'glare';
-export type PostureState = 'upright' | 'slouching' | 'leaning' | 'fidgeting';
+export type PostureState = 'upright' | 'fidgeting';
 
 export type VisionAlertType = 
-  | 'READING_DETECTED'
-  | 'SECOND_MONITOR_GAZE'
-  | 'SUSPICIOUS_FREEZE'
-  | 'SLOUCHING'
   | 'EXCESSIVE_FIDGETING'
   | 'BACKLIT_WARNING'
   | 'LOW_LIGHT_WARNING'
-  | 'FACE_TOUCHING'
   | 'TOO_CLOSE'
   | 'TOO_FAR';
 
@@ -35,11 +30,7 @@ export interface VisionTelemetry {
   currentPosture: PostureState;
   framingStatus: FramingStatus;
   lightingStatus: LightingStatus;
-  facialWarmthScore: number;        // 0 - 100 (smile / composure)
-  composureScore: number;           // 0 - 100 (stress resilience)
   isBlinking: boolean;
-  isReadingDetected: boolean;
-  isSecondMonitorGaze: boolean;
   isFidgeting: boolean;
   headYawDegrees: number;           // Left/Right rotation
   headPitchDegrees: number;         // Up/Down tilt
@@ -47,24 +38,27 @@ export interface VisionTelemetry {
 }
 
 export interface FinalVisionReport {
+  /** 2 = measured against the student's own normal position. Older reports have no version. */
+  version?: 2;
   overallNonVerbalScore: number;    // 0 - 100
+  /** How long the student's face could be measured. */
+  measuredSeconds?: number;
+  inFramePercentage?: number;
+
+  eyeContactPercentage: number;     // Share of time facing the screen
   eyeContactScore: number;          // 0 - 100
-  composureScore: number;           // 0 - 100
+  lookAwayCount?: number;           // Looks away of 1.5 seconds or more
+  longestLookAwaySeconds?: number;
+
   postureScore: number;             // 0 - 100
-  integrityScore: number;           // 0 - 100
-  
-  // Specific event aggregates
-  eyeContactPercentage: number;
-  readingPatternAlerts: number;
-  secondMonitorGazeSeconds: number;
   slouchDurationSeconds: number;
+  headTiltSeconds?: number;
+
+  steadinessScore?: number;         // 0 - 100
   fidgetEventsCount: number;
-  faceTouchingCount: number;
-  stressReactionCount: number;
+
   lightingQuality: LightingStatus;
   framingQuality: FramingStatus;
-  
-  // Qualitative feedback tags for the recruiter/student
   strengths: string[];
   areasOfImprovement: string[];
   flags: Array<{
@@ -76,9 +70,5 @@ export interface FinalVisionReport {
 
 export interface VisionConfig {
   sampleRateFps?: number;             // Target FPS (default: 7)
-  enableReadingDetection?: boolean;   // Saccadic eye tracking (default: true)
-  enableSecondMonitorAlert?: boolean; // Head yaw > 22 deg (default: true)
-  enablePostureAlerts?: boolean;      // Slouch & fidget check (default: true)
   enableLightingCheck?: boolean;      // Silhouette check (default: true)
-  minCameraFocusScore?: number;       // Default threshold: 0.15
 }

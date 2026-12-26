@@ -55,6 +55,26 @@ const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floo
 const combine = (head: number, eyes: number) =>
   head * eyes >= 0 ? head + eyes : Math.abs(head) > Math.abs(eyes) ? head : eyes;
 
+/** Where this student normally points their head and eyes, limited so that a second screen is never "normal". */
+export function usualPose(frames: Pose[]): Pose {
+  const usual = { ...MAX_BASELINE };
+  for (const axis of AXES) {
+    const limit = MAX_BASELINE[axis];
+    usual[axis] = Math.max(-limit, Math.min(limit, median(frames.map((f) => f[axis]))));
+  }
+  return usual;
+}
+
+/** Null when facing the screen. */
+export function lookDirection(frame: Pose, usual: Pose, allowLookingDown = false) {
+  const dx = combine(frame.yaw - usual.yaw, (frame.eyeX - usual.eyeX) * EYE_RANGE_X);
+  const dy = combine(frame.pitch - usual.pitch, (frame.eyeY - usual.eyeY) * EYE_RANGE_Y);
+  if (Math.abs(dx) > SIDE_LIMIT) return dx > 0 ? "LOOK_LEFT" as const : "LOOK_RIGHT" as const;
+  if (dy > UP_LIMIT) return "LOOK_UP" as const;
+  if (dy < -DOWN_LIMIT && !allowLookingDown) return "LOOK_DOWN" as const;
+  return null;
+}
+
 /** Turns camera frames into "looked away" episodes, using the head and the eyes together. */
 export class GazeMonitor {
   /** Set while coding, when looking down at the keyboard is normal. */
@@ -115,18 +135,8 @@ export class GazeMonitor {
     if (!this.baseline) {
       this.calibration.push(frame);
       if (this.calibration.length < CALIBRATION_FRAMES) return null;
-      const usual = { ...MAX_BASELINE };
-      for (const axis of AXES) {
-        const limit = MAX_BASELINE[axis];
-        usual[axis] = Math.max(-limit, Math.min(limit, median(this.calibration.map((c) => c[axis]))));
-      }
-      this.baseline = usual;
+      this.baseline = usualPose(this.calibration);
     }
-    const dx = combine(frame.yaw - this.baseline.yaw, (frame.eyeX - this.baseline.eyeX) * EYE_RANGE_X);
-    const dy = combine(frame.pitch - this.baseline.pitch, (frame.eyeY - this.baseline.eyeY) * EYE_RANGE_Y);
-    if (Math.abs(dx) > SIDE_LIMIT) return dx > 0 ? "LOOK_LEFT" : "LOOK_RIGHT";
-    if (dy > UP_LIMIT) return "LOOK_UP";
-    if (dy < -DOWN_LIMIT && !this.allowLookingDown) return "LOOK_DOWN";
-    return null;
+    return lookDirection(frame, this.baseline, this.allowLookingDown);
   }
 }

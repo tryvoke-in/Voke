@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { VisionTelemetry, VisionAlert } from '@/types/vision';
 import { Badge } from '@/components/ui/badge';
-import { Eye, ShieldAlert, Sparkles, UserCheck, AlertTriangle, Sun, Moon } from 'lucide-react';
+import { Eye, UserCheck, AlertTriangle, Sun } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface VisionTelemetryHUDProps {
@@ -34,8 +34,6 @@ export const VisionTelemetryHUD: React.FC<VisionTelemetryHUDProps> = ({
   if (!showHud || !telemetry) return null;
 
   const isCameraFocus = telemetry.currentGaze === 'camera';
-  const isSecondMonitor = telemetry.currentGaze === 'second_monitor';
-  const isReading = telemetry.isReadingDetected;
 
   return (
     <div className="absolute inset-0 pointer-events-none p-3 flex flex-col justify-between z-20">
@@ -47,20 +45,18 @@ export const VisionTelemetryHUD: React.FC<VisionTelemetryHUDProps> = ({
             className={`text-[10px] font-mono px-2 py-0.5 backdrop-blur-md border transition-all ${
               isCameraFocus
                 ? "bg-emerald-500/20 text-emerald-300 border-emerald-500/40"
-                : isSecondMonitor || isReading
-                ? "bg-rose-500/20 text-rose-300 border-rose-500/40 animate-pulse"
                 : "bg-amber-500/20 text-amber-300 border-amber-500/40"
             }`}
           >
             <Eye className="w-3 h-3 mr-1" />
-            {isCameraFocus ? "Eye Contact: Lens" : isSecondMonitor ? "2nd Screen Gaze" : isReading ? "Reading Detected" : "Screen Gaze"} ({telemetry.eyeContactPercent}%)
+            {isCameraFocus ? "Facing the screen" : "Looking away"} ({telemetry.eyeContactPercent}%)
           </Badge>
 
           {/* Posture Badge */}
           {telemetry.currentPosture !== 'upright' && (
             <Badge className="bg-amber-500/20 text-amber-300 border-amber-500/40 text-[10px] font-mono">
               <UserCheck className="w-3 h-3 mr-1" />
-              {telemetry.currentPosture === 'slouching' ? 'Slouching' : 'Fidgeting'}
+              Moving around
             </Badge>
           )}
 
@@ -71,12 +67,6 @@ export const VisionTelemetryHUD: React.FC<VisionTelemetryHUDProps> = ({
             </Badge>
           )}
         </div>
-
-        {/* AI Confidence / Composure Score */}
-        <Badge className="bg-black/60 text-blue-300 border border-blue-500/30 text-[10px] font-mono flex items-center gap-1">
-          <Sparkles className="w-2.5 h-2.5 text-blue-400" />
-          Composure: {telemetry.composureScore}%
-        </Badge>
       </div>
 
       {/* Floating Alert Notifications (Bottom Left of Video) */}
@@ -100,7 +90,7 @@ export const VisionTelemetryHUD: React.FC<VisionTelemetryHUDProps> = ({
               }`} />
               <div className="space-y-0.5">
                 <p className="font-semibold text-[11px] leading-tight">
-                  {alert.type === 'READING_DETECTED' ? 'Anti-Cheating Notice' : 'Posture Coach'}
+                  Camera hint
                 </p>
                 <p className="text-[10px] text-white/80 leading-normal">{alert.message}</p>
               </div>

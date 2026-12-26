@@ -170,6 +170,8 @@ export interface ScheduledDriveCandidate {
     confidence?: number;
     /** Business Thinking interviews only. */
     thinking?: ThinkingScore[];
+    strengths?: string[];
+    improvements?: string[];
   };
   answers?: CandidateQuestionAnswer[];
   transcript?: InterviewTranscriptEntry[];
@@ -1150,11 +1152,15 @@ export const collegeService = {
           transcript: directTx.length > 0 ? directTx : buildTranscriptFromAnswers(cand.answers, cand.completedAt),
           videoUrl: cand.videoUrl,
           visionReport: cand.visionReport,
+          detailedScores: cand.detailedScores,
+          durationMinutes: cand.durationMinutes,
           antiCheatViolations: cand.antiCheatViolations,
           proctoring: cand.proctoring
         });
       }
     }
+
+    driveEvaluations.sort((a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime());
 
     // 2. Query Supabase interview_sessions
     const interviewSessions: StudentDetailedAssessmentReport["interviewSessions"] = [];
@@ -1231,63 +1237,32 @@ export const collegeService = {
     const isIntermediate = primaryScore >= 60 && primaryScore < 80;
     const readinessStatus = isReady ? "Placement Ready" : (isIntermediate ? "Intermediate" : "Needs Practice");
 
-    // Dynamic competency metrics
+    // Only what was really measured in the latest interview. Anything missing is left out, never estimated.
+    const latest = driveEvaluations[0];
+    const measured = latest ? latest.detailedScores : {
+      technicalAccuracy: dbSessionEval?.analysis_result?.metrics?.technical_accuracy,
+      communication: dbSessionEval?.analysis_result?.metrics?.communication,
+      problemSolving: dbSessionEval?.analysis_result?.metrics?.problem_solving,
+    };
+    const vision = latest?.visionReport;
     const detailedScores = {
-      technicalAccuracy: primaryScore > 0 ? Math.min(100, Math.round(primaryScore * 1.02)) : (student.skills?.DSA || 75),
-      dsa: primaryScore > 0 ? Math.min(100, Math.round(primaryScore * 0.98)) : (student.skills?.DSA || 78),
-      problemSolving: primaryScore > 0 ? Math.min(100, Math.round(primaryScore * 0.95)) : (student.skills?.ProblemSolving || 72),
-      systemDesign: primaryScore > 0 ? Math.min(100, Math.round(primaryScore * 0.92)) : (student.skills?.SystemDesign || 70),
-      communication: primaryScore > 0 ? Math.min(100, Math.round(primaryScore * 1.05)) : (student.skills?.Communication || 80),
-      confidence: primaryScore > 0 ? Math.min(100, Math.round(primaryScore * 1.01)) : 82
+      technicalAccuracy: measured?.technicalAccuracy,
+      communication: measured?.communication,
+      problemSolving: measured?.problemSolving,
+      bodyLanguage: vision?.version === 2 ? vision.overallNonVerbalScore : undefined,
     };
-
-    // 6Q Matrix
-    const sixQScore = dbSessionEval?.six_q_score || {
-      iq: Math.min(100, Math.round(primaryScore * 0.96)),
-      eq: Math.min(100, Math.round(primaryScore * 1.02)),
-      cq: Math.min(100, Math.round(primaryScore * 0.94)),
-      aq: Math.min(100, Math.round(primaryScore * 0.98)),
-      sq: Math.min(100, Math.round(primaryScore * 1.04)),
-      mq: Math.min(100, Math.round(primaryScore * 1.01))
-    };
-
-    // Feedback, strengths & weaknesses
-    let candidateFeedback = driveEvaluations.length > 0 && driveEvaluations[0].feedback
-      ? driveEvaluations[0].feedback
-      : (dbSessionEval?.feedback_summary || "");
-
-    const isInvalidFeedbackText = candidateFeedback.toLowerCase().includes("invalid") || candidateFeedback.toLowerCase().includes("did not speak");
-    if (!candidateFeedback || (isInvalidFeedbackText && (primaryScore >= 50 || driveEvaluations[0]?.isPassed))) {
-      candidateFeedback = isReady
-        ? "Demonstrated strong algorithmic reasoning, problem-solving clarity, and structured technical articulation throughout the evaluation."
-        : isIntermediate
-          ? "Demonstrated solid technical understanding with sound problem-solving instincts. Shows strong readiness with minor refinements in optimization and edge cases."
-          : "Demonstrated fundamental technical awareness. Recommended to focus on core data structures and structured technical explanations.";
-    }
-    const feedbackSummary = candidateFeedback;
-
-    const strengths = (dbSessionEval?.whats_good && Array.isArray(dbSessionEval.whats_good) && dbSessionEval.whats_good.length > 0)
-      ? dbSessionEval.whats_good
-      : [
-        "Strong grasp of core data structures and algorithmic complexity",
-        "Clear, structured technical communication",
-        "Effective trade-off analysis during solution design"
-      ];
-
-    const weaknesses = (dbSessionEval?.whats_wrong && Array.isArray(dbSessionEval.whats_wrong) && dbSessionEval.whats_wrong.length > 0)
-      ? dbSessionEval.whats_wrong
-      : [
-        "Deepen edge-case coverage in concurrent and high-scale scenarios",
-        "Validate assumptions with explicit test cases earlier",
-        "Practice distributed system caching and consistency trade-offs"
-      ];
+    const sixQScore = latest ? undefined : dbSessionEval?.six_q_score || undefined;
+    const feedbackSummary = (latest ? latest.feedback : dbSessionEval?.feedback_summary) || "";
+    const asList = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v) => typeof v === "string") : []);
+    const strengths = asList(latest ? latest.detailedScores?.strengths : dbSessionEval?.whats_good);
+    const weaknesses = asList(latest ? latest.detailedScores?.improvements : dbSessionEval?.whats_wrong);
 
     return {
       student,
       overallScore: primaryScore,
       readinessStatus,
       latestAssessmentDate: driveEvaluations[0]?.completedAt || interviewSessions[0]?.createdAt || student.lastActive,
-      durationMinutes: driveEvaluations[0] ? 35 : (dbSessionEval?.total_duration_seconds ? Math.ceil(dbSessionEval.total_duration_seconds / 60) : 25),
+      durationMinutes: latest ? latest.durationMinutes : (dbSessionEval?.total_duration_seconds ? Math.ceil(dbSessionEval.total_duration_seconds / 60) : undefined),
       targetRole: student.targetRole || "Software Development Engineer (SDE-1)",
       interviewsCompleted: totalInterviews,
       detailedScores,
@@ -1478,16 +1453,15 @@ export interface StudentDetailedAssessmentReport {
   overallScore: number;
   readinessStatus: "Placement Ready" | "Intermediate" | "Needs Practice";
   latestAssessmentDate?: string;
-  durationMinutes: number;
+  durationMinutes?: number;
   targetRole: string;
   interviewsCompleted: number;
+  /** Scores that were really measured in the latest interview. */
   detailedScores: {
-    technicalAccuracy: number;
-    communication: number;
-    problemSolving: number;
-    confidence: number;
-    systemDesign: number;
-    dsa: number;
+    technicalAccuracy?: number;
+    communication?: number;
+    problemSolving?: number;
+    bodyLanguage?: number;
   };
   sixQScore?: {
     iq: number;
@@ -1514,6 +1488,8 @@ export interface StudentDetailedAssessmentReport {
     transcript?: InterviewTranscriptEntry[];
     videoUrl?: string;
     visionReport?: FinalVisionReport;
+    detailedScores?: ScheduledDriveCandidate["detailedScores"];
+    durationMinutes?: number;
     antiCheatViolations?: number;
     proctoring?: ProctoringReport;
   }[];

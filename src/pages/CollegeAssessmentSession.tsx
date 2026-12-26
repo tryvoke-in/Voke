@@ -38,7 +38,7 @@ import { ThinkingProfile } from "@/components/college/ThinkingProfile";
 import { loadUserProfileContext } from "@/utils/profileContext";
 import { clearPendingAuthRedirect, savePendingAuthRedirect } from "@/utils/authRedirect";
 import { isDriveExpired } from "@/utils/interviewLedger";
-import { analyzeCandidateResponses, finalizeAssessmentScore } from "@/utils/assessmentScoring";
+import { finalizeAssessmentScore } from "@/utils/assessmentScoring";
 import { executeCode, SupportedLanguage } from "@/utils/codeExecutor";
 import {
   collegeService,
@@ -235,13 +235,12 @@ export default function CollegeAssessmentSession() {
   const [finalScore, setFinalScore] = useState(0);
   const [finalFeedbackText, setFinalFeedbackText] = useState("");
   const [finalMetrics, setFinalMetrics] = useState<{
-    technical_accuracy: number;
-    communication: number;
-    problem_solving: number;
+    technical_accuracy: number | null;
+    communication: number | null;
+    problem_solving: number | null;
   } | null>(null);
   const [evaluatedAnswers, setEvaluatedAnswers] = useState<CandidateQuestionAnswer[]>([]);
   const [savedVisionReport, setSavedVisionReport] = useState<FinalVisionReport | null>(null);
-  const [aiEvalError, setAiEvalError] = useState<string | null>(null);
   const [thinkingScores, setThinkingScores] = useState<ThinkingScore[]>([]);
   /** Set while scoring has failed and is waiting for the student to try again. */
   const [retryScoring, setRetryScoring] = useState<(() => void) | null>(null);
@@ -304,10 +303,7 @@ export default function CollegeAssessmentSession() {
     videoRef: activeVisionVideoRef,
     isActive: isCameraWorking && isConnected && !isCompleted && !loading && !alreadyCompletedRecord,
     onGazeFrame: proctoring.addFrame,
-    config: {
-      enableReadingDetection: true,
-      enablePostureAlerts: true
-    }
+    isCoding: interviewMode === "coding"
   });
 
   // Keep camera stream bound cleanly whenever UI view mounts/toggles between standby, call, and coding IDE
@@ -970,6 +966,48 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
     }
   };
 
+  /** Keeps trying until the interview is scored; a score is never guessed. */
+  const scoreInterview = async (answers: CandidateQuestionAnswer[]) => {
+    const submittedCode = submittedCodeRef.current;
+    for (let attempt = 1; ; attempt++) {
+      const { data, error } = await supabase.functions
+        .invoke("college-interview-evaluator", {
+          body: {
+            answers: answers.slice(0, 60).map(({ questionId, question, studentAnswer }) => ({ questionId, question, studentAnswer })),
+            submittedCode,
+            driveInfo: {
+              targetRole: drive?.targetRole || roleParam || "Candidate",
+              collegeName: drive?.collegeName || "Partner College",
+              passingScore: drive?.passingScore || 75,
+              driveTitle: drive?.title,
+            },
+          },
+        })
+        .catch((err) => ({ data: null, error: err }));
+      if (!error && typeof data?.overallScore === "number" && Array.isArray(data.perAnswerScores)) {
+        const scores = new Map<string, { score: number; aiFeedback: string }>(
+          data.perAnswerScores.map((a: { questionId: string; score: number; aiFeedback: string }) => [a.questionId, a]));
+        const asked = submittedCode
+          ? [...answers, { questionId: "submitted-code", question: "Code submitted for the coding question", studentAnswer: submittedCode, score: 0, aiFeedback: "" }]
+          : answers;
+        return {
+          overallScore: data.overallScore as number,
+          metrics: data.metrics as { technical_accuracy: number | null; communication: number; problem_solving: number | null },
+          summary: String(data.overallFeedback || ""),
+          strengths: (data.strengths || []) as string[],
+          improvements: (data.improvements || []) as string[],
+          // Exchanges that were not an answer, such as "can you repeat that?", are left out.
+          answers: asked.flatMap((a) => {
+            const scored = scores.get(a.questionId || "");
+            return scored ? [{ ...a, score: scored.score, aiFeedback: scored.aiFeedback }] : [];
+          }),
+        };
+      }
+      console.warn(`[CollegeAssessment] Scoring attempt ${attempt} failed:`, error);
+      await waitBeforeRescoring(attempt);
+    }
+  };
+
   const handleEndAssessment = async (forceTerminate = false) => {
     if (isEndingRef.current || isEvaluatingFinal) return;
     if (!forceTerminate && logs.length === 0) {
@@ -997,7 +1035,6 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
     stopTracking();
     disconnect();
     setIsEvaluatingFinal(true);
-    setAiEvalError(null);
     setEvaluationStage("Stopping video stream & capturing non-verbal telemetry...");
 
     const lastRecording = await stopVideoRecordingAsync();
@@ -1031,161 +1068,45 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
       .map((l) => stripControlTags(l.text || ""))
       .filter(Boolean);
 
-    const {
-      totalResponses,
-      dontKnowCount,
-      substantiveCount,
-      isSevereFailure,
-      baselineScore,
-    } = analyzeCandidateResponses(userResponses);
-
     const benchmark = drive?.passingScore || 75;
-    let calculatedScore = baselineScore;
-
-    let evalFeedback = isSevereFailure
-      ? "The candidate did not provide sufficient substantive responses during the session."
-      : "Candidate participated across the assessment topics with structured responses.";
-    let evalMetrics = {
-      technical_accuracy: calculatedScore,
-      communication: isSevereFailure ? Math.min(35, calculatedScore + 5) : Math.min(92, calculatedScore + 5),
-      problem_solving: calculatedScore,
-    };
-    let finalAnswers: CandidateQuestionAnswer[] = structuredAnswers.map((a) => ({
-      ...a,
-      score: calculatedScore,
-      aiFeedback: "Evaluated from full conversational interview response.",
-    }));
-
+    let calculatedScore = 0;
+    let evalFeedback = "No answers were recorded in this interview.";
+    let evalMetrics: { technical_accuracy: number | null; communication: number | null; problem_solving: number | null } =
+      { technical_accuracy: null, communication: null, problem_solving: null };
+    let finalAnswers: CandidateQuestionAnswer[] = structuredAnswers;
+    let strengths: string[] = [];
+    let improvements: string[] = [];
     let thinking: ThinkingScore[] | undefined;
-    setEvaluationStage(isBusinessTrack ? "Reading through how you worked out each answer..." : "Running load-balanced AI verbal & competency evaluation...");
+    setEvaluationStage("Reading through each of your answers...");
 
-    if (isBusinessTrack && userResponses.length > 0) {
-      const review = await scoreBusinessInterview();
-      const find = (label: string) => review.dimensions.find((d) => d.label === label)?.score ?? review.overallScore;
-      thinking = review.dimensions.map(({ label, score, note, quote }) => ({ label, score, note, quote }));
-      calculatedScore = review.overallScore;
-      evalMetrics = {
-        technical_accuracy: find("Reasoning"),
-        communication: review.communication ?? review.overallScore,
-        problem_solving: Math.round((find("Structure") + find("Reasoning")) / 2),
-      };
+    if (userResponses.length > 0) {
+      if (isBusinessTrack) {
+        const review = await scoreBusinessInterview();
+        const find = (label: string) => review.dimensions.find((d) => d.label === label)?.score ?? review.overallScore;
+        thinking = review.dimensions.map(({ label, score, note, quote }) => ({ label, score, note, quote }));
+        evalMetrics = {
+          technical_accuracy: find("Reasoning"),
+          communication: review.communication,
+          problem_solving: Math.round((find("Structure") + find("Reasoning")) / 2),
+        };
+        ({ overallScore: calculatedScore, strengths, improvements, answers: finalAnswers } = review);
+        evalFeedback = review.summary;
+        setThinkingScores(thinking);
+      } else {
+        const review = await scoreInterview(structuredAnswers);
+        ({ overallScore: calculatedScore, metrics: evalMetrics, strengths, improvements, answers: finalAnswers } = review);
+        evalFeedback = review.summary;
+      }
       evalFeedback = [
-        review.summary,
-        review.strengths.length ? `What went well: ${review.strengths.join(" ")}` : "",
-        review.improvements.length ? `Work on next: ${review.improvements.join(" ")}` : "",
+        evalFeedback,
+        strengths.length ? `What went well: ${strengths.join(" ")}` : "",
+        improvements.length ? `Work on next: ${improvements.join(" ")}` : "",
       ].filter(Boolean).join("\n\n");
-      finalAnswers = review.answers;
-      setThinkingScores(thinking);
-    } else try {
-      const formattedMessages = logs
-        .map((l) => ({
-          role: l.role,
-          content: stripControlTags(l.text || "")
-        }))
-        .filter((m) => m.content.length > 0);
-      if (submittedCodeRef.current) {
-        formattedMessages.push({ role: "user", content: `Code I submitted:\n${submittedCodeRef.current}` });
-      }
-
-      // Call distributed load-balanced College Evaluator (5-key Groq Redis pool + Gemini failover)
-      // AND evaluate-interview (multi-key Gemini + Groq pool) in parallel when responses exist
-      if (userResponses.length > 0) {
-        const runEvaluation = () => Promise.all([
-          supabase.functions
-            .invoke("college-interview-evaluator", {
-              body: {
-                answers: structuredAnswers.slice(0, 35).map((a) => ({
-                  questionId: a.questionId,
-                  question: a.question,
-                  studentAnswer: a.studentAnswer,
-                })),
-                visionTelemetry: visionReport,
-                driveInfo: {
-                  targetRole: drive?.targetRole || roleParam || "Candidate",
-                  collegeName: drive?.collegeName || "Partner College",
-                  passingScore: benchmark,
-                  driveTitle: drive?.title,
-                },
-              },
-            })
-            .catch(() => ({ data: null, error: true })),
-          supabase.functions
-            .invoke("evaluate-interview", {
-              body: {
-                messages: formattedMessages,
-                interview_type: `College Assessment - ${drive?.targetRole || roleParam || "Candidate"}`,
-                visionTelemetry: visionReport,
-              },
-            })
-            .catch(() => ({ data: null, error: true })),
-        ]);
-
-        // A score is never guessed: if neither evaluator answers, the student can try again.
-        let batchData: any = null;
-        let proData: any = null;
-        for (let attempt = 1; ; attempt++) {
-          const [batchRes, proEvalRes] = await runEvaluation();
-          batchData = !batchRes.error && typeof batchRes.data?.overallScore === "number" ? batchRes.data : null;
-          proData = !proEvalRes.error && typeof proEvalRes.data?.score === "number" ? proEvalRes.data : null;
-          if (batchData || proData) break;
-          await waitBeforeRescoring(attempt);
-        }
-
-        if (batchData && typeof batchData.overallScore === "number") {
-          calculatedScore = Math.round(batchData.overallScore);
-          evalFeedback = String(batchData.overallFeedback || evalFeedback);
-          if (batchData.metrics) {
-            evalMetrics = {
-              technical_accuracy: Number(batchData.metrics.technical_accuracy ?? calculatedScore),
-              communication: Number(batchData.metrics.communication ?? calculatedScore),
-              problem_solving: Number(batchData.metrics.problem_solving ?? calculatedScore),
-            };
-          }
-          if (Array.isArray(batchData.perAnswerScores)) {
-            const scoreMap = new Map<string, { score: number; aiFeedback: string }>();
-            for (const ps of batchData.perAnswerScores) {
-              scoreMap.set(String(ps.questionId), {
-                score: Math.min(100, Math.max(0, Number(ps.score) || calculatedScore)),
-                aiFeedback: String(ps.aiFeedback || ""),
-              });
-            }
-            finalAnswers = structuredAnswers.map((a) => {
-              const matched = scoreMap.get(a.questionId);
-              return matched
-                ? { ...a, score: matched.score, aiFeedback: matched.aiFeedback }
-                : { ...a, score: calculatedScore, aiFeedback: "Scored based on overall performance." };
-            });
-          }
-        }
-
-        if (proData && typeof proData.score === "number") {
-          // Blend or use 6Q conversational rubric when available
-          const proScore = Math.round(proData.score);
-          calculatedScore = batchData && typeof batchData.overallScore === "number"
-            ? Math.round((calculatedScore + proScore) / 2)
-            : proScore;
-          if (proData.feedback && (!batchData?.overallFeedback || proData.feedback.length > batchData.overallFeedback.length)) {
-            evalFeedback = proData.feedback;
-          }
-          if (proData.metrics) {
-            evalMetrics = {
-              technical_accuracy: Number(proData.metrics.technical_accuracy ?? evalMetrics.technical_accuracy),
-              communication: Number(proData.metrics.communication ?? evalMetrics.communication),
-              problem_solving: Number(proData.metrics.problem_solving ?? evalMetrics.problem_solving),
-            };
-          }
-        }
-
-      }
-    } catch (evalErr) {
-      console.warn("[CollegeAssessment] Remote evaluation note:", evalErr);
-      setAiEvalError("AI evaluation delayed — preliminary competency scores applied.");
     }
 
     const { score: finalCalculatedScore, passed } = finalizeAssessmentScore({
       rawScore: calculatedScore,
-      // Admitting uncertainty is fine in a thinking interview; only silence counts as no attempt.
-      isSevereFailure: isBusinessTrack ? userResponses.length === 0 : isSevereFailure,
+      isSevereFailure: userResponses.length === 0,
       benchmark,
     });
     calculatedScore = finalCalculatedScore;
@@ -1224,9 +1145,11 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
         answers: finalAnswers,
         transcript: serializedTranscript,
         detailedScores: {
-          confidence: visionReport?.overallNonVerbalScore,
-          communication: evalMetrics.communication,
-          problemSolving: evalMetrics.problem_solving,
+          technicalAccuracy: evalMetrics.technical_accuracy ?? undefined,
+          communication: evalMetrics.communication ?? undefined,
+          problemSolving: evalMetrics.problem_solving ?? undefined,
+          strengths,
+          improvements,
           ...(thinking ? { thinking } : {}),
         },
         visionReport: visionReport || undefined,
@@ -1515,17 +1438,10 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                     : `Your score, full transcript, video recording, and non-verbal scorecard have been saved to ${drive?.collegeName || "the Placement Portal"}.`}
                 </p>
 
-                {!isOpenSequentialTrack && finalMetrics && (
+                {!isOpenSequentialTrack && (finalMetrics?.communication != null || finalMetrics?.problem_solving != null) && (
                   <div className="grid sm:grid-cols-2 gap-4">
-                    <MetricCard label="Communication" value={finalMetrics.communication} kind="communication" />
-                    <MetricCard label="Problem Solving" value={finalMetrics.problem_solving} kind="problem" />
-                  </div>
-                )}
-
-                {aiEvalError && (
-                  <div className="flex items-center gap-2 text-amber-600 dark:text-amber-300 text-xs">
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                    <span>{aiEvalError}</span>
+                    {finalMetrics.communication != null && <MetricCard label="Communication" value={finalMetrics.communication} kind="communication" />}
+                    {finalMetrics.problem_solving != null && <MetricCard label="Problem Solving" value={finalMetrics.problem_solving} kind="problem" />}
                   </div>
                 )}
 

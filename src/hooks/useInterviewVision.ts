@@ -15,9 +15,14 @@ interface UseInterviewVisionProps {
   config?: VisionConfig;
   /** Receives the raw head and eye direction of every analysed frame. */
   onGazeFrame?: (frame: GazeFrame) => void;
+  /** Looking down at the keyboard is normal while writing code. */
+  isCoding?: boolean;
 }
 
-export function useInterviewVision({ videoRef, isActive, config, onGazeFrame }: UseInterviewVisionProps) {
+// The live readings are only drawn on the developer display; everyone else is spared the redraws.
+const isHudOn = () => localStorage.getItem('voke_dev_show_vision_hud') === 'true';
+
+export function useInterviewVision({ videoRef, isActive, config, onGazeFrame, isCoding = false }: UseInterviewVisionProps) {
   const [telemetry, setTelemetry] = useState<VisionTelemetry | null>(null);
   const [alerts, setAlerts] = useState<VisionAlert[]>([]);
   const [isEngineReady, setIsEngineReady] = useState(false);
@@ -25,6 +30,10 @@ export function useInterviewVision({ videoRef, isActive, config, onGazeFrame }: 
 
   const onGazeFrameRef = useRef(onGazeFrame);
   onGazeFrameRef.current = onGazeFrame;
+
+  useEffect(() => {
+    if (engineRef.current) engineRef.current.isCoding = isCoding;
+  }, [isCoding]);
 
   // Initialize Vision Engine once
   useEffect(() => {
@@ -59,9 +68,10 @@ export function useInterviewVision({ videoRef, isActive, config, onGazeFrame }: 
       engine.start(
         videoEl,
         (liveTelemetry) => {
-          setTelemetry(liveTelemetry);
+          if (isHudOn()) setTelemetry(liveTelemetry);
         },
         (newAlert) => {
+          if (!isHudOn()) return;
           setAlerts((prev) => [newAlert, ...prev.slice(0, 3)]);
           // Auto dismiss alert after 6 seconds
           setTimeout(() => {
@@ -89,8 +99,8 @@ export function useInterviewVision({ videoRef, isActive, config, onGazeFrame }: 
       } else if (isActive && videoRef.current) {
         engine.start(
           videoRef.current,
-          (liveTelemetry) => setTelemetry(liveTelemetry),
-          (newAlert) => setAlerts((prev) => [newAlert, ...prev.slice(0, 3)])
+          (liveTelemetry) => { if (isHudOn()) setTelemetry(liveTelemetry); },
+          (newAlert) => { if (isHudOn()) setAlerts((prev) => [newAlert, ...prev.slice(0, 3)]); }
         );
       }
     };
@@ -99,33 +109,11 @@ export function useInterviewVision({ videoRef, isActive, config, onGazeFrame }: 
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
   }, [isActive, videoRef]);
 
-  /**
-   * Compiles and returns the final comprehensive non-verbal report for the session
-   */
-  const getFinalVisionReport = useCallback((): FinalVisionReport => {
-    if (engineRef.current) {
-      return engineRef.current.getFinalTelemetryReport();
-    }
-    return {
-      overallNonVerbalScore: 80,
-      eyeContactScore: 80,
-      composureScore: 80,
-      postureScore: 80,
-      integrityScore: 100,
-      eyeContactPercentage: 80,
-      readingPatternAlerts: 0,
-      secondMonitorGazeSeconds: 0,
-      slouchDurationSeconds: 0,
-      fidgetEventsCount: 0,
-      faceTouchingCount: 0,
-      stressReactionCount: 0,
-      lightingQuality: 'optimal',
-      framingQuality: 'optimal',
-      strengths: ["Camera engagement recorded."],
-      areasOfImprovement: [],
-      flags: [],
-    };
-  }, []);
+  /** Null when the camera could not be measured for long enough. A score is never made up. */
+  const getFinalVisionReport = useCallback(
+    (): FinalVisionReport | null => engineRef.current?.getFinalTelemetryReport() ?? null,
+    []
+  );
 
   const dismissAlert = useCallback((id: string) => {
     setAlerts((prev) => prev.filter((a) => a.id !== id));

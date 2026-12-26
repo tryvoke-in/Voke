@@ -90,12 +90,7 @@ export const EliteVoiceRoom: React.FC<EliteVoiceRoomProps> = ({
     getFinalVisionReport
   } = useInterviewVision({
     videoRef,
-    isActive: isVideoEnabled && status === LiveStatus.CONNECTED,
-    config: {
-      enableReadingDetection: true,
-      enablePostureAlerts: true,
-      targetFPS: 7
-    }
+    isActive: isVideoEnabled && status === LiveStatus.CONNECTED
   });
   const [isMicEnabled, setIsMicEnabled] = useState(true);
   const [showTranscription, setShowTranscription] = useState(true);

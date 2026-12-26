@@ -12,10 +12,10 @@ import {
   FinalVisionReport,
   GazeState,
   PostureState,
-  FramingStatus,
-  LightingStatus 
+  FramingStatus
 } from '@/types/vision';
-import type { GazeFrame } from '@/services/proctoring/GazeMonitor';
+import { usualPose, lookDirection, type GazeFrame } from '@/services/proctoring/GazeMonitor';
+import { BodyLanguageAnalyzer } from './BodyLanguageAnalyzer';
 
 // Must match the @mediapipe/tasks-vision version in package.json.
 const MEDIAPIPE_WASM_CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm";
@@ -33,25 +33,16 @@ export class InterviewVisionEngine {
   private offscreenCanvas: HTMLCanvasElement;
   private offscreenCtx: CanvasRenderingContext2D | null;
 
-  // Running History & Buffers for Mathematical Wave Analyzers
-  private irisXHistory: Array<{ time: number; x: number }> = [];
-  private headPositionHistory: Array<{ time: number; x: number; y: number }> = [];
-  private blinkHistory: Array<{ time: number }> = [];
-  private stressEventTimestamps: number[] = [];
+  private readonly body = new BodyLanguageAnalyzer();
+  private recentPoses: GazeFrame[] = [];
+  private recentPositions: Array<{ time: number; x: number; y: number }> = [];
+  private lighting: 'optimal' | 'backlit' | 'underexposed' = 'optimal';
+  private lastLightingCheck = 0;
+  private facingFrames = 0;
+  private openEyeFrames = 0;
 
-  // Accumulated Session Metrics
-  private sessionStartTime = 0;
-  private totalSampleCount = 0;
-  private cameraFocusSamples = 0;
-  private screenFocusSamples = 0;
-  private secondMonitorSeconds = 0;
-  private slouchSeconds = 0;
-  private fidgetEvents = 0;
-  private readingAlerts = 0;
-  private faceTouchCount = 0;
-  private warmthScoreSum = 0;
-  private composureScoreSum = 0;
-  private flagsList: Array<{ timestamp: number; type: any; description: string }> = [];
+  /** Set while the student writes code, when looking down at the keyboard is normal. */
+  public isCoding = false;
 
   /** Receives the raw head and eye direction of every frame, including frames without a face. */
   public onGazeFrame: ((frame: GazeFrame) => void) | null = null;
@@ -65,11 +56,7 @@ export class InterviewVisionEngine {
   constructor(config?: VisionConfig) {
     this.config = {
       sampleRateFps: config?.sampleRateFps ?? 7,
-      enableReadingDetection: config?.enableReadingDetection ?? true,
-      enableSecondMonitorAlert: config?.enableSecondMonitorAlert ?? true,
-      enablePostureAlerts: config?.enablePostureAlerts ?? true,
       enableLightingCheck: config?.enableLightingCheck ?? true,
-      minCameraFocusScore: config?.minCameraFocusScore ?? 0.18,
     };
 
     this.offscreenCanvas = document.createElement('canvas');
@@ -140,7 +127,6 @@ export class InterviewVisionEngine {
 
     if (this.isRunning) return;
     this.isRunning = true;
-    this.sessionStartTime = Date.now();
 
     const sampleIntervalMs = 1000 / this.config.sampleRateFps;
 
@@ -187,11 +173,12 @@ export class InterviewVisionEngine {
 
     try {
       const results = this.landmarker.detectForVideo(video, timestamp);
-      this.totalSampleCount++;
 
       if (!results || !results.faceLandmarks || results.faceLandmarks.length === 0) {
         // Face not in frame
-        this.onGazeFrame?.({ time: Date.now(), faceVisible: false, yaw: 0, pitch: 0, eyeX: 0, eyeY: 0, blinking: false });
+        const missing = { time: Date.now(), faceVisible: false, yaw: 0, pitch: 0, eyeX: 0, eyeY: 0, blinking: false };
+        this.onGazeFrame?.(missing);
+        this.body.addFrame({ ...missing, x: 0, y: 0, distance: 0, roll: 0, isCoding: this.isCoding, lighting: this.lighting });
         return;
       }
 
@@ -214,7 +201,7 @@ export class InterviewVisionEngine {
       const eyesUp = ((bsMap.get('eyeLookUpLeft') || 0) + (bsMap.get('eyeLookUpRight') || 0)) / 2;
       const eyeBlink = ((bsMap.get('eyeBlinkLeft') || 0) + (bsMap.get('eyeBlinkRight') || 0)) / 2 > 0.55;
 
-      this.onGazeFrame?.({
+      const frame: GazeFrame = {
         time: Date.now(),
         faceVisible: true,
         yaw: this.currentYaw,
@@ -222,78 +209,41 @@ export class InterviewVisionEngine {
         eyeX: eyesLeft - eyesRight,
         eyeY: eyesUp - eyeLookDown / 2,
         blinking: eyeBlink,
-      });
+      };
+      this.onGazeFrame?.(frame);
 
-      let gaze: GazeState = 'camera';
-      const absYaw = Math.abs(this.currentYaw);
-
-      if (absYaw > 22) {
-        gaze = 'second_monitor';
-        this.secondMonitorSeconds += (1 / this.config.sampleRateFps);
-        this.emitDebouncedAlert(
-          'SECOND_MONITOR_GAZE',
-          'Looking away at a secondary screen or monitor.',
-          'medium',
-          onAlert
-        );
-      } else if (eyeLookDown > 0.40 || this.currentPitch < -16) {
-        gaze = 'screen';
-        this.screenFocusSamples++;
-      } else if (eyeLookDown < 0.22 && absYaw < 12 && Math.abs(this.currentPitch) < 14) {
-        gaze = 'camera';
-        this.cameraFocusSamples++;
-      } else {
-        gaze = 'away';
+      // ── 3. Lighting & Head Position ──────────────────────────────────────────
+      // Light changes slowly, so once a second is enough.
+      if (frame.time - this.lastLightingCheck > 1000) {
+        this.lastLightingCheck = frame.time;
+        this.lighting = this.analyzeLighting(video, landmarks, onAlert);
+      }
+      if (matrix && matrix.length === 16) {
+        this.body.addFrame({
+          ...frame,
+          x: matrix[12], y: matrix[13], distance: -matrix[14],
+          roll: this.currentRoll, isCoding: this.isCoding, lighting: this.lighting,
+        });
       }
 
-      // Saccadic Reading Detector
-      const isReading = this.detectSaccadicReading(landmarks, onAlert);
-      if (isReading) {
-        gaze = 'reading';
+      // ── 4. Live readings for the developer HUD ───────────────────────────────
+      if (!eyeBlink) this.recentPoses = [...this.recentPoses.slice(-200), frame];
+      const direction = this.recentPoses.length > 20 ? lookDirection(frame, usualPose(this.recentPoses), this.isCoding) : null;
+      if (!eyeBlink) {
+        this.openEyeFrames++;
+        if (direction === null) this.facingFrames++;
       }
-
-      // ── 3. Posture & Framing ─────────────────────────────────────────────────
-      const { posture, framing } = this.analyzePostureAndFraming(landmarks, onAlert);
-      if (posture === 'slouching') {
-        this.slouchSeconds += (1 / this.config.sampleRateFps);
-      }
-
-      // ── 4. Facial Expressions & Micro-Reactions ──────────────────────────────
-      const smile = Math.max(bsMap.get('mouthSmileLeft') || 0, bsMap.get('mouthSmileRight') || 0);
-      const frown = Math.max(bsMap.get('browDownLeft') || 0, bsMap.get('browDownRight') || 0);
-      const lipBite = (bsMap.get('mouthRollUpper') || 0) + (bsMap.get('mouthRollLower') || 0);
-      const panicBrow = bsMap.get('browInnerUp') || 0;
-
-      const isStressed = (frown > 0.45 && lipBite > 0.30) || (panicBrow > 0.50 && lipBite > 0.25);
-      if (isStressed) {
-        this.stressEventTimestamps.push(Date.now());
-      }
-
-      const facialWarmth = Math.round(Math.min(100, Math.max(0, smile * 100)));
-      const composure = Math.round(Math.max(10, 100 - (frown * 50) - (lipBite * 40)));
-      this.warmthScoreSum += facialWarmth;
-      this.composureScoreSum += composure;
-
-      // ── 5. Lighting & Silhouette Analysis ────────────────────────────────────
-      const lighting = this.analyzeLighting(video, landmarks, onAlert);
-
-      // ── 6. Live Telemetry Metric Generation ──────────────────────────────────
-      const liveEyeContactPercent = this.totalSampleCount > 0 
-        ? Math.round((this.cameraFocusSamples / this.totalSampleCount) * 100)
-        : 85;
+      const gaze: GazeState = direction === null ? 'camera' : 'away';
+      const { posture, framing } = this.analyzePostureAndFraming(matrix, onAlert);
 
       const liveTelemetry: VisionTelemetry = {
-        timestamp: Date.now(),
-        eyeContactPercent: Math.min(100, Math.max(0, liveEyeContactPercent)),
+        timestamp: frame.time,
+        eyeContactPercent: Math.round((this.facingFrames / Math.max(1, this.openEyeFrames)) * 100),
         currentGaze: gaze,
         currentPosture: posture,
         framingStatus: framing,
-        lightingStatus: lighting,
-        facialWarmthScore: facialWarmth,
-        composureScore: composure,
+        lightingStatus: this.lighting,
         isBlinking: eyeBlink,
-        isReadingDetected: isReading,
-        isSecondMonitorGaze: gaze === 'second_monitor',
         isFidgeting: posture === 'fidgeting',
         headYawDegrees: Math.round(this.currentYaw),
         headPitchDegrees: Math.round(this.currentPitch),
@@ -307,103 +257,33 @@ export class InterviewVisionEngine {
     }
   }
 
-  /**
-   * Saccadic Waveform Analyzer: Detects line-by-line reading off screen / ChatGPT
-   */
-  private detectSaccadicReading(landmarks: any[], onAlert: (alert: VisionAlert) => void): boolean {
-    if (!this.config.enableReadingDetection) return false;
-
-    // Landmark 468 = Left Iris Center, Landmark 473 = Right Iris Center
-    const leftIris = landmarks[468] || landmarks[473];
-    if (!leftIris) return false;
-
-    const now = Date.now();
-    this.irisXHistory.push({ time: now, x: leftIris.x });
-
-    // Keep 4-second rolling window
-    this.irisXHistory = this.irisXHistory.filter(pt => now - pt.time <= 4000);
-    if (this.irisXHistory.length < 15) return false;
-
-    // Check for sawtooth regression jumps (jump back to left: dx < -0.04 within 150ms)
-    let leftwardJumps = 0;
-    for (let i = 1; i < this.irisXHistory.length; i++) {
-      const dt = this.irisXHistory[i].time - this.irisXHistory[i - 1].time;
-      const dx = this.irisXHistory[i].x - this.irisXHistory[i - 1].x;
-      if (dt <= 180 && dx < -0.035) {
-        leftwardJumps++;
-      }
-    }
-
-    if (leftwardJumps >= 3) {
-      this.readingAlerts++;
-      this.emitDebouncedAlert(
-        'READING_DETECTED',
-        'Line-by-line reading pattern detected (possible notes or external screen).',
-        'high',
-        onAlert
-      );
-      return true;
-    }
-
-    return false;
-  }
-
-  /**
-   * Analyzes posture, slouching, distance framing, and fidgeting variance
-   */
+  /** Live hints only. The final report is worked out from the whole session in BodyLanguageAnalyzer. */
   private analyzePostureAndFraming(
-    landmarks: any[], 
+    matrix: number[] | undefined,
     onAlert: (alert: VisionAlert) => void
   ): { posture: PostureState; framing: FramingStatus } {
-    let minX = 1, maxX = 0, minY = 1, maxY = 0;
-    for (const lm of landmarks) {
-      if (lm.x < minX) minX = lm.x;
-      if (lm.x > maxX) maxX = lm.x;
-      if (lm.y < minY) minY = lm.y;
-      if (lm.y > maxY) maxY = lm.y;
-    }
-
-    const faceWidth = maxX - minX;
-    const faceHeight = maxY - minY;
-    const faceArea = faceWidth * faceHeight;
-    const faceCenterY = (minY + maxY) / 2;
-    const faceCenterX = (minX + maxX) / 2;
-
-    // 1. Framing
+    if (!matrix || matrix.length !== 16) return { posture: 'upright', framing: 'optimal' };
+    const distance = -matrix[14];
     let framing: FramingStatus = 'optimal';
-    if (faceArea < 0.05) {
+    if (distance > 110) {
       framing = 'too_far';
-      this.emitDebouncedAlert('TOO_FAR', 'Sitting too far from camera. Adjust for chest-up framing.', 'low', onAlert);
-    } else if (faceArea > 0.30) {
+      this.emitDebouncedAlert('TOO_FAR', 'Sitting too far from the camera.', 'low', onAlert);
+    } else if (distance < 25) {
       framing = 'too_close';
-      this.emitDebouncedAlert('TOO_CLOSE', 'Camera too close. Step back slightly.', 'low', onAlert);
+      this.emitDebouncedAlert('TOO_CLOSE', 'Sitting very close to the camera.', 'low', onAlert);
     }
 
-    // 2. Slouching (Nose/chin center too low in frame)
-    let posture: PostureState = 'upright';
-    if (faceCenterY > 0.65) {
-      posture = 'slouching';
-      this.emitDebouncedAlert('SLOUCHING', 'Slouching detected. Sit upright to project confidence.', 'low', onAlert);
-    }
-
-    // 3. Fidgeting Variance (Rolling 5-second window)
     const now = Date.now();
-    this.headPositionHistory.push({ time: now, x: faceCenterX, y: faceCenterY });
-    this.headPositionHistory = this.headPositionHistory.filter(p => now - p.time <= 5000);
-
-    if (this.headPositionHistory.length >= 20) {
-      const avgX = this.headPositionHistory.reduce((s, p) => s + p.x, 0) / this.headPositionHistory.length;
-      const avgY = this.headPositionHistory.reduce((s, p) => s + p.y, 0) / this.headPositionHistory.length;
-      const variance = this.headPositionHistory.reduce((s, p) => s + Math.hypot(p.x - avgX, p.y - avgY), 0) / this.headPositionHistory.length;
-
-      if (variance > 0.048) {
-        posture = 'fidgeting';
-        this.fidgetEvents++;
-        this.emitDebouncedAlert('EXCESSIVE_FIDGETING', 'Fidgeting or chair-rocking detected. Maintain a steady posture.', 'low', onAlert);
-      }
-    }
-
-    return { posture, framing };
+    this.recentPositions.push({ time: now, x: matrix[12], y: matrix[13] });
+    this.recentPositions = this.recentPositions.filter((p) => now - p.time <= 5000);
+    const spread = (values: number[]) => {
+      const mean = values.reduce((a, b) => a + b, 0) / values.length;
+      return Math.sqrt(values.reduce((sum, v) => sum + (v - mean) ** 2, 0) / values.length);
+    };
+    const restless = this.recentPositions.length >= 20 &&
+      Math.hypot(spread(this.recentPositions.map((p) => p.x)), spread(this.recentPositions.map((p) => p.y))) > 2.5;
+    if (restless) this.emitDebouncedAlert('EXCESSIVE_FIDGETING', 'Moving around a lot. Try to sit still.', 'low', onAlert);
+    return { posture: restless ? 'fidgeting' : 'upright', framing };
   }
 
   /**
@@ -413,7 +293,7 @@ export class InterviewVisionEngine {
     video: HTMLVideoElement, 
     landmarks: any[], 
     onAlert: (alert: VisionAlert) => void
-  ): LightingStatus {
+  ): 'optimal' | 'backlit' | 'underexposed' {
     if (!this.config.enableLightingCheck || !this.offscreenCtx) return 'optimal';
 
     try {
@@ -440,12 +320,12 @@ export class InterviewVisionEngine {
       }
       const bgLuminance = bgLumSum / (bgData.length / 4);
 
-      if (bgLuminance > 2.2 * faceLuminance && faceLuminance < 60) {
+      if (bgLuminance > 3 * faceLuminance && faceLuminance < 45) {
         this.emitDebouncedAlert('BACKLIT_WARNING', 'Backlit silhouette detected. Turn on front light or close rear window.', 'medium', onAlert);
         return 'backlit';
       }
 
-      if (faceLuminance < 35) {
+      if (faceLuminance < 25) {
         this.emitDebouncedAlert('LOW_LIGHT_WARNING', 'Low room lighting. Face is too dark to read expressions.', 'low', onAlert);
         return 'underexposed';
       }
@@ -493,7 +373,7 @@ export class InterviewVisionEngine {
   ): void {
     const now = Date.now();
     const lastTime = this.lastAlertTimes[type] || 0;
-    const cooldownMs = type === 'READING_DETECTED' ? 12000 : 8000;
+    const cooldownMs = 8000;
 
     if (now - lastTime >= cooldownMs) {
       this.lastAlertTimes[type] = now;
@@ -504,76 +384,12 @@ export class InterviewVisionEngine {
         timestamp: now,
         severity,
       };
-      this.flagsList.push({ timestamp: now, type, description: message });
       onAlert(alert);
     }
   }
 
-  /**
-   * Compiles the comprehensive Final Non-Verbal Telemetry Report
-   */
-  public getFinalTelemetryReport(): FinalVisionReport {
-    const totalSamples = Math.max(1, this.totalSampleCount);
-    const eyeContactPercent = Math.min(100, Math.round((this.cameraFocusSamples / totalSamples) * 100));
-    const avgWarmth = Math.round(this.warmthScoreSum / totalSamples);
-    const avgComposure = Math.round(this.composureScoreSum / totalSamples);
-
-    // Calculate deductions for integrity
-    let integrityScore = 100;
-    integrityScore -= (this.readingAlerts * 15);
-    integrityScore -= Math.round(Math.min(30, this.secondMonitorSeconds * 1.5));
-    integrityScore = Math.max(20, integrityScore);
-
-    // Posture score
-    const postureScore = Math.max(30, 100 - Math.round(this.slouchSeconds * 1.2) - (this.fidgetEvents * 5));
-
-    // Weighted Overall Score
-    const overallScore = Math.round(
-      (eyeContactPercent * 0.35) + 
-      (integrityScore * 0.30) + 
-      (avgComposure * 0.20) + 
-      (postureScore * 0.15)
-    );
-
-    const strengths: string[] = [];
-    const improvements: string[] = [];
-
-    if (eyeContactPercent >= 75) {
-      strengths.push(`Excellent camera presence with ${eyeContactPercent}% direct eye contact.`);
-    } else {
-      improvements.push(`Improve camera eye contact (currently ${eyeContactPercent}%). Look directly at the webcam lens.`);
-    }
-
-    if (this.readingAlerts === 0 && this.secondMonitorSeconds < 4) {
-      strengths.push("High answer integrity: Spoke naturally without reliance on external screens or notes.");
-    } else {
-      improvements.push("Avoid glancing sideways or reading line-by-line off secondary monitors while explaining technical answers.");
-    }
-
-    if (postureScore >= 80) {
-      strengths.push("Strong executive presence with steady, upright posture throughout the session.");
-    } else {
-      improvements.push("Maintain an upright sitting posture; avoid slouching back or rocking the chair.");
-    }
-
-    return {
-      overallNonVerbalScore: overallScore,
-      eyeContactScore: eyeContactPercent,
-      composureScore: avgComposure,
-      postureScore,
-      integrityScore,
-      eyeContactPercentage: eyeContactPercent,
-      readingPatternAlerts: this.readingAlerts,
-      secondMonitorGazeSeconds: Math.round(this.secondMonitorSeconds),
-      slouchDurationSeconds: Math.round(this.slouchSeconds),
-      fidgetEventsCount: this.fidgetEvents,
-      faceTouchingCount: this.faceTouchCount,
-      stressReactionCount: this.stressEventTimestamps.length,
-      lightingQuality: 'optimal',
-      framingQuality: 'optimal',
-      strengths,
-      areasOfImprovement: improvements,
-      flags: this.flagsList,
-    };
+  /** The body language report, or null when there was too little to measure. */
+  public getFinalTelemetryReport(): FinalVisionReport | null {
+    return this.body.getReport();
   }
 }
