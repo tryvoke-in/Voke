@@ -345,6 +345,14 @@ async function callPortal<T>(action: string, body: Record<string, unknown> = {})
 }
 
 const DRIVES_CACHE_MS = 8000;
+const DASHBOARD_VIEW_KEY = "voke_college_dashboard_view";
+
+export interface DashboardView {
+  collegeId: string;
+  students: CollegeStudent[];
+  drives: CollegeScheduledDrive[];
+  analytics: CollegeAnalytics;
+}
 let _drivesCache: { collegeId: string; drives: CollegeScheduledDrive[]; ts: number } | null = null;
 let _drivesInFlight: { collegeId: string; promise: Promise<CollegeScheduledDrive[]> } | null = null;
 
@@ -563,7 +571,26 @@ export const collegeService = {
     try {
       localStorage.removeItem(STORAGE_KEYS.COLLEGE_SESSION);
       localStorage.removeItem(STORAGE_KEYS.COLLEGE_TOKEN);
+      sessionStorage.removeItem(DASHBOARD_VIEW_KEY);
     } catch { /* no browser storage */ }
+  },
+
+  // ── Last dashboard view ───────────────────────────────────────────────────
+  // Kept for this browser tab only, so a refresh can show the page while it reloads.
+
+  readDashboardView(): DashboardView | null {
+    try {
+      const view = JSON.parse(sessionStorage.getItem(DASHBOARD_VIEW_KEY) || "null") as DashboardView | null;
+      return view && view.collegeId === this.getCollegeSession()?.id ? view : null;
+    } catch {
+      return null;
+    }
+  },
+
+  saveDashboardView(view: DashboardView): void {
+    try {
+      sessionStorage.setItem(DASHBOARD_VIEW_KEY, JSON.stringify(view));
+    } catch { /* storage full or unavailable: the next refresh just loads normally */ }
   },
 
   // ── Students ──────────────────────────────────────────────────────────────
@@ -1001,10 +1028,7 @@ export const collegeService = {
   },
 
   // Analytics Computation on Real Students (async Supabase-backed drives)
-  async getCollegeAnalytics(collegeId: string): Promise<CollegeAnalytics> {
-    const students = await this.getCollegeStudents(collegeId);
-    const drives = await this.getCollegeDrivesAsync(collegeId);
-
+  buildCollegeAnalytics(students: CollegeStudent[], drives: CollegeScheduledDrive[]): CollegeAnalytics {
     const totalStudents = students.length;
     const activeStudents = students.filter(s => s.interviewsCompleted > 0).length;
     const totalInterviewsTaken = students.reduce((sum, s) => sum + s.interviewsCompleted, 0);

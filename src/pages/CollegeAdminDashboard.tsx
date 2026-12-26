@@ -79,10 +79,11 @@ const CollegeAdminDashboard = () => {
   const activeTab: DashboardTab = requestedTab === "drives" || requestedTab === "analytics" ? requestedTab : "students";
   const [college, setCollege] = useState<College | null>(() => collegeService.getCollegeSession());
   const currentCollege = college;
-  const [students, setStudents] = useState<CollegeStudent[]>([]);
-  const [drives, setDrives] = useState<CollegeScheduledDrive[]>([]);
-  const [analytics, setAnalytics] = useState<CollegeAnalytics | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [savedView] = useState(() => collegeService.readDashboardView());
+  const [students, setStudents] = useState<CollegeStudent[]>(savedView?.students ?? []);
+  const [drives, setDrives] = useState<CollegeScheduledDrive[]>(savedView?.drives ?? []);
+  const [analytics, setAnalytics] = useState<CollegeAnalytics | null>(savedView?.analytics ?? null);
+  const [loading, setLoading] = useState(!savedView);
   const [refreshing, setRefreshing] = useState(false);
 
   // Search & Filter
@@ -128,7 +129,7 @@ const CollegeAdminDashboard = () => {
   const uniqueBulkCount = new Set(parsedBulkEmails).size;
 
   useEffect(() => {
-    loadCollegeData();
+    loadCollegeData(!savedView);
 
     // Realtime messages only say that a college's data changed; reload it from the server.
     const isOurs = (message: any) => {
@@ -193,12 +194,17 @@ const CollegeAdminDashboard = () => {
         navigate("/college/auth", { replace: true });
         return;
       }
-      const activeCollege = await collegeService.refreshCollegeSessionAsync();
-      setCollege(activeCollege);
-      const studentList = await collegeService.getCollegeStudents(activeCollege.id);
-      const drivesList = await collegeService.getCollegeDrivesAsync(activeCollege.id);
-      const analyticsData = await collegeService.getCollegeAnalytics(activeCollege.id);
+      const collegeId = collegeService.getCollegeSession()!.id;
+      // Asked for together: one after another, each round trip added to the wait.
+      const [activeCollege, studentList, drivesList] = await Promise.all([
+        collegeService.refreshCollegeSessionAsync(),
+        collegeService.getCollegeStudents(collegeId),
+        collegeService.getCollegeDrivesAsync(collegeId),
+      ]);
+      const analyticsData = collegeService.buildCollegeAnalytics(studentList, drivesList);
+      collegeService.saveDashboardView({ collegeId, students: studentList, drives: drivesList, analytics: analyticsData });
 
+      setCollege(activeCollege);
       setStudents(studentList);
       setDrives(drivesList);
       setAnalytics(analyticsData);
