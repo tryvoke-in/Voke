@@ -23,6 +23,7 @@ import { ScheduleInterviewModal } from "@/components/college/ScheduleInterviewMo
 import { InterviewConversationTranscript } from "@/components/college/InterviewConversationTranscript";
 import { RecordedVideoPlayer } from "@/components/college/RecordedVideoPlayer";
 import { ThinkingProfile } from "@/components/college/ThinkingProfile";
+import { ProctoringReview } from "@/components/college/ProctoringReview";
 import { NonVerbalScorecard } from "@/components/vision/NonVerbalScorecard";
 import { toast } from "sonner";
 const formatCleanDate = (dateStr?: string) => {
@@ -1607,6 +1608,7 @@ const CollegeAdminDashboard = () => {
                     answers: d.answers,
                     visionReport: d.visionReport,
                     antiCheatViolations: d.antiCheatViolations,
+                    proctoring: d.proctoring,
                   }));
 
                   const extraSessions = (studentReportData?.interviewSessions || [])
@@ -1627,6 +1629,7 @@ const CollegeAdminDashboard = () => {
                       answers: undefined,
                       visionReport: undefined,
                       antiCheatViolations: undefined,
+                      proctoring: undefined,
                     }));
 
                   const allInterviews = [...driveItems, ...extraSessions];
@@ -1672,23 +1675,7 @@ const CollegeAdminDashboard = () => {
                         </div>
                       )}
 
-                      {typeof latestViolations === "number" && (
-                        <div className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${
-                          latestViolations === 0
-                            ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
-                            : "bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300"
-                        }`}>
-                          <span className="font-semibold flex items-center gap-2">
-                            <ShieldCheck className="w-4 h-4" />
-                            Proctoring &amp; Tab-Focus Integrity
-                          </span>
-                          <span className="tabular-nums font-bold">
-                            {latestViolations === 0
-                              ? "Clean (0 Tab-Switch Violations)"
-                              : `${latestViolations} Violation${latestViolations > 1 ? "s" : ""} Flagged`}
-                          </span>
-                        </div>
-                      )}
+                      <ProctoringReview proctoring={activeItem?.proctoring} antiCheatViolations={latestViolations} />
 
                       {latestVideoUrl ? (
                         <RecordedVideoPlayer
@@ -1895,7 +1882,9 @@ const CollegeAdminDashboard = () => {
                                 ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30"
                                 : "bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30"
                             }`}>
-                              {evalItem.selectionVerdict}
+                              {evalItem.proctoring?.review === "pending"
+                                ? "NEEDS REVIEW"
+                                : evalItem.proctoring?.review === "disqualified" ? "DISQUALIFIED" : evalItem.selectionVerdict}
                             </Badge>
                           </div>
                         </div>

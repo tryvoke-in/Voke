@@ -125,29 +125,20 @@ export function analyzeCandidateResponses(userResponses: string[]): CandidateRes
 }
 
 /**
- * Enforces integrity caps strictly for severe non-attempts and confirmed anti-cheat strikes,
- * preserving full merit-based AI scores for genuine interviewees.
+ * Caps the score of a non-attempt and keeps the merit-based score of everyone else.
+ * Proctoring warnings never change a score: a person reviews those separately.
  */
 export function finalizeAssessmentScore(params: {
   rawScore: number;
   isSevereFailure: boolean;
-  antiCheatViolations: number;
   benchmark: number;
 }): { score: number; passed: boolean } {
   let score = Math.round(params.rawScore);
   if (params.isSevereFailure) {
     score = Math.min(score, 28);
   }
-  if (params.antiCheatViolations >= 3) {
-    score = Math.min(20, score);
-  } else if (params.antiCheatViolations > 0) {
-    score = Math.max(10, score - params.antiCheatViolations * 12);
-  }
   score = Math.min(100, Math.max(0, Math.round(score)));
-  const passed =
-    !params.isSevereFailure &&
-    params.antiCheatViolations < 3 &&
-    score >= params.benchmark;
+  const passed = !params.isSevereFailure && score >= params.benchmark;
 
   return { score, passed };
 }

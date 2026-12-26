@@ -647,6 +647,8 @@ const RESULT_FIELDS = [
   "studentName", "durationMinutes", "feedback", "detailedScores", "answers", "transcript", "visionReport", "antiCheatViolations",
 ];
 
+const passMark = (drive: Json): number => Number(drive.passingScore) || 75;
+
 async function submitResult(deps: Deps, driveId: unknown, input: Json) {
   const id = requireDriveId(driveId);
   const email = await requireStudent(deps);
@@ -666,7 +668,9 @@ async function submitResult(deps: Deps, driveId: unknown, input: Json) {
   } else {
     const score = Number(input.score);
     if (!Number.isFinite(score) || score < 0 || score > 100) throw new ApiError(400, "Invalid interview score.");
-    const isPassed = input.isPassed !== false && score >= (Number(drive.passingScore) || 75);
+    // Three proctoring warnings end an interview, but only a person can disqualify the student.
+    const underReview = input.proctoring?.endedByWarnings === true;
+    const isPassed = !underReview && input.isPassed !== false && score >= passMark(drive);
     result = { driveId: id };
     for (const field of RESULT_FIELDS) if (input[field] !== undefined) result[field] = input[field];
     result = {
@@ -677,11 +681,37 @@ async function submitResult(deps: Deps, driveId: unknown, input: Json) {
       score: Math.round(score),
       scorePending: false,
       isPassed,
-      selectionVerdict: isPassed ? "SELECTED" : "NOT_SELECTED",
+      selectionVerdict: underReview ? "PENDING" : isPassed ? "SELECTED" : "NOT_SELECTED",
       completedAt: new Date().toISOString(),
+      ...(input.proctoring && typeof input.proctoring === "object"
+        ? { proctoring: { ...input.proctoring, review: underReview ? "pending" : "none" } }
+        : {}),
       ...(videoUrl ? { videoUrl } : {}),
     };
   }
+  await upsertRow(deps.db, { email: key, college_name: drive.collegeName || "", phone_number: JSON.stringify(result), status: RESULT });
+  return { result };
+}
+
+/** The college decides on an interview that ended after three proctoring warnings. */
+async function reviewResult(deps: Deps, college: Json, colleges: CollegeRow[], body: Json) {
+  const id = requireDriveId(body.driveId);
+  const { decision } = body;
+  if (decision !== "cleared" && decision !== "disqualified") throw new ApiError(400, "Please choose a decision.");
+  const drive = parse((await loadRow(deps.db, driveKey(id), DRIVE))?.phone_number);
+  if (!drive || !ownsRow(college, drive, colleges)) throw new ApiError(404, "Interview drive not found.");
+  const key = resultKey(id, lower(body.studentEmail));
+  const existing = parse((await loadRow(deps.db, key, RESULT))?.phone_number);
+  if (!existing) throw new ApiError(404, "Interview result not found.");
+  if (!existing.proctoring?.endedByWarnings) throw new ApiError(400, "This interview does not need a review.");
+
+  const isPassed = decision === "cleared" && Number(existing.score) >= passMark(drive);
+  const result = {
+    ...existing,
+    isPassed,
+    selectionVerdict: isPassed ? "SELECTED" : "NOT_SELECTED",
+    proctoring: { ...existing.proctoring, review: decision, reviewedAt: new Date().toISOString() },
+  };
   await upsertRow(deps.db, { email: key, college_name: drive.collegeName || "", phone_number: JSON.stringify(result), status: RESULT });
   return { result };
 }
@@ -835,7 +865,7 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
   }
 
   // College admins
-  const collegeActions = ["session", "students", "save_students", "remove_students", "drives", "results", "save_drive", "delete_drive", "update_profile"];
+  const collegeActions = ["session", "students", "save_students", "remove_students", "drives", "results", "review_result", "save_drive", "delete_drive", "update_profile"];
   if (!collegeActions.includes(body?.action)) throw new ApiError(400, "Unknown action.");
   const { row, colleges } = await requireCollege(deps, body.token);
   const { college } = row;
@@ -852,6 +882,8 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
       return listDrives(deps, college, colleges);
     case "results":
       return listResults(deps, college, colleges, body.offset);
+    case "review_result":
+      return reviewResult(deps, college, colleges, body);
     case "save_drive":
       return saveDrive(deps, college, colleges, body.drive);
     case "delete_drive":

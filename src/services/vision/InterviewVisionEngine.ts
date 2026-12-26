@@ -15,8 +15,10 @@ import {
   FramingStatus,
   LightingStatus 
 } from '@/types/vision';
+import type { GazeFrame } from '@/services/proctoring/GazeMonitor';
 
-const MEDIAPIPE_WASM_CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm";
+// Must match the @mediapipe/tasks-vision version in package.json.
+const MEDIAPIPE_WASM_CDN = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm";
 const MODEL_ASSET_PATH = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
 
 export class InterviewVisionEngine {
@@ -50,6 +52,9 @@ export class InterviewVisionEngine {
   private warmthScoreSum = 0;
   private composureScoreSum = 0;
   private flagsList: Array<{ timestamp: number; type: any; description: string }> = [];
+
+  /** Receives the raw head and eye direction of every frame, including frames without a face. */
+  public onGazeFrame: ((frame: GazeFrame) => void) | null = null;
 
   // Live State Tracking
   private currentYaw = 0;
@@ -186,6 +191,7 @@ export class InterviewVisionEngine {
 
       if (!results || !results.faceLandmarks || results.faceLandmarks.length === 0) {
         // Face not in frame
+        this.onGazeFrame?.({ time: Date.now(), faceVisible: false, yaw: 0, pitch: 0, eyeX: 0, eyeY: 0, blinking: false });
         return;
       }
 
@@ -203,9 +209,20 @@ export class InterviewVisionEngine {
 
       // ── 2. Eye Gaze & Focus State ────────────────────────────────────────────
       const eyeLookDown = (bsMap.get('eyeLookDownLeft') || 0) + (bsMap.get('eyeLookDownRight') || 0);
-      const eyeLookInLeft = bsMap.get('eyeLookInLeft') || 0;
-      const eyeLookInRight = bsMap.get('eyeLookInRight') || 0;
+      const eyesLeft = ((bsMap.get('eyeLookOutLeft') || 0) + (bsMap.get('eyeLookInRight') || 0)) / 2;
+      const eyesRight = ((bsMap.get('eyeLookInLeft') || 0) + (bsMap.get('eyeLookOutRight') || 0)) / 2;
+      const eyesUp = ((bsMap.get('eyeLookUpLeft') || 0) + (bsMap.get('eyeLookUpRight') || 0)) / 2;
       const eyeBlink = ((bsMap.get('eyeBlinkLeft') || 0) + (bsMap.get('eyeBlinkRight') || 0)) / 2 > 0.55;
+
+      this.onGazeFrame?.({
+        time: Date.now(),
+        faceVisible: true,
+        yaw: this.currentYaw,
+        pitch: this.currentPitch,
+        eyeX: eyesLeft - eyesRight,
+        eyeY: eyesUp - eyeLookDown / 2,
+        blinking: eyeBlink,
+      });
 
       let gaze: GazeState = 'camera';
       const absYaw = Math.abs(this.currentYaw);
@@ -444,12 +461,13 @@ export class InterviewVisionEngine {
    */
   private extractHeadPose(matrix: number[] | undefined, landmarks: any[]): void {
     if (matrix && matrix.length === 16) {
-      // Rotation matrix to Euler angles
+      // Rotation matrix (stored column by column) to Euler angles.
+      // Yaw is positive to the person's left; pitch is positive looking up.
       const r00 = matrix[0], r10 = matrix[1], r20 = matrix[2];
       const r21 = matrix[6], r22 = matrix[10];
 
-      this.currentPitch = Math.asin(-r20) * (180 / Math.PI);
-      this.currentYaw = Math.atan2(r21, r22) * (180 / Math.PI);
+      this.currentYaw = Math.atan2(-r20, Math.hypot(r00, r10)) * (180 / Math.PI);
+      this.currentPitch = -Math.atan2(r21, r22) * (180 / Math.PI);
       this.currentRoll = Math.atan2(r10, r00) * (180 / Math.PI);
     } else {
       // Landmark heuristic fallback: Nose (1), Left Ear (234), Right Ear (454)

@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { FinalVisionReport } from "@/types/vision";
+import type { ProctoringReport } from "@/types/proctoring";
 
 export interface College {
   id: string;
@@ -174,6 +175,7 @@ export interface ScheduledDriveCandidate {
   transcript?: InterviewTranscriptEntry[];
   visionReport?: FinalVisionReport;
   antiCheatViolations?: number;
+  proctoring?: ProctoringReport;
   videoUrl?: string;
 }
 
@@ -449,12 +451,13 @@ interface DriveResultInput {
   feedback?: string;
   durationMinutes?: number;
   isPassed?: boolean;
-  selectionVerdict?: "SELECTED" | "NOT_SELECTED";
+  selectionVerdict?: "SELECTED" | "NOT_SELECTED" | "PENDING";
   detailedScores?: ScheduledDriveCandidate["detailedScores"];
   answers?: CandidateQuestionAnswer[];
   transcript?: InterviewTranscriptEntry[];
   visionReport?: FinalVisionReport;
   antiCheatViolations?: number;
+  proctoring?: ProctoringReport;
   videoUrl?: string;
   driveSnapshot?: Partial<CollegeScheduledDrive>;
 }
@@ -856,24 +859,33 @@ export const collegeService = {
     const lockKey = `voke_drive_attempt_lock_${driveId}_${emailKey(studentEmail)}`;
     const isDone = (c?: ScheduledDriveCandidate | null) => !!c && (c.status === "Completed" || typeof c.score === "number");
     const local = readStored<ScheduledDriveCandidate>(lockKey);
-    if (isDone(local)) return local;
+    // A review can still change the outcome, so that case always asks the server.
+    if (isDone(local) && local?.proctoring?.review !== "pending") return local;
     try {
       const { result } = await callPortal<{ result: ScheduledDriveCandidate | null }>("my_result", { driveId });
-      if (!isDone(result)) return null;
+      if (!isDone(result)) return isDone(local) ? local : null;
       writeStored(lockKey, result);
       return result;
     } catch (err) {
       // The server also refuses a second submission, so a failed check here is safe.
       console.warn("Could not check for an earlier attempt:", err);
-      return null;
+      return isDone(local) ? local : null;
     }
+  },
+
+  /** The college's decision on an interview that ended after three proctoring warnings. */
+  async reviewProctoringAsync(driveId: string, studentEmail: string, decision: "cleared" | "disqualified"): Promise<ScheduledDriveCandidate> {
+    const { result } = await callPortal<{ result: ScheduledDriveCandidate }>("review_result", { driveId, studentEmail, decision });
+    invalidateCollegeDrives();
+    return result;
   },
 
   /** Saves the signed-in student's finished interview. */
   async recordStudentDriveResultAsync(input: DriveResultInput): Promise<{ candidate: ScheduledDriveCandidate; isPassed: boolean; synced: boolean }> {
     const { driveSnapshot, studentEmail, ...result } = input;
     const email = emailKey(studentEmail);
-    const isPassed = result.isPassed ?? result.score >= (driveSnapshot?.passingScore || 75);
+    const underReview = Boolean(result.proctoring?.endedByWarnings);
+    const isPassed = !underReview && (result.isPassed ?? result.score >= (driveSnapshot?.passingScore || 75));
     const transcript = normalizeTranscriptEntries(result.transcript);
     let candidate: ScheduledDriveCandidate = {
       studentEmail: email,
@@ -882,7 +894,7 @@ export const collegeService = {
       score: result.score,
       scorePending: false,
       isPassed,
-      selectionVerdict: isPassed ? "SELECTED" : "NOT_SELECTED",
+      selectionVerdict: underReview ? "PENDING" : isPassed ? "SELECTED" : "NOT_SELECTED",
       completedAt: new Date().toISOString(),
       durationMinutes: result.durationMinutes || 25,
       feedback: result.feedback || (isPassed
@@ -893,6 +905,7 @@ export const collegeService = {
       transcript: transcript.length > 0 ? transcript : buildTranscriptFromAnswers(result.answers, new Date().toISOString()),
       visionReport: result.visionReport,
       antiCheatViolations: result.antiCheatViolations,
+      proctoring: result.proctoring,
       videoUrl: result.videoUrl
     };
     const lockKey = `voke_drive_attempt_lock_${input.driveId}_${email}`;
@@ -1137,7 +1150,8 @@ export const collegeService = {
           transcript: directTx.length > 0 ? directTx : buildTranscriptFromAnswers(cand.answers, cand.completedAt),
           videoUrl: cand.videoUrl,
           visionReport: cand.visionReport,
-          antiCheatViolations: cand.antiCheatViolations
+          antiCheatViolations: cand.antiCheatViolations,
+          proctoring: cand.proctoring
         });
       }
     }
@@ -1501,6 +1515,7 @@ export interface StudentDetailedAssessmentReport {
     videoUrl?: string;
     visionReport?: FinalVisionReport;
     antiCheatViolations?: number;
+    proctoring?: ProctoringReport;
   }[];
   interviewSessions: {
     id: string;

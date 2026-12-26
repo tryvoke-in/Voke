@@ -12,7 +12,6 @@ import {
   Edit3,
   Trash2,
   Video,
-  ShieldCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -44,6 +43,7 @@ import { ScheduleInterviewModal } from "@/components/college/ScheduleInterviewMo
 import { InterviewConversationTranscript } from "@/components/college/InterviewConversationTranscript";
 import { RecordedVideoPlayer } from "@/components/college/RecordedVideoPlayer";
 import { ThinkingProfile } from "@/components/college/ThinkingProfile";
+import { ProctoringReview } from "@/components/college/ProctoringReview";
 import { NonVerbalScorecard } from "@/components/vision/NonVerbalScorecard";
 
 const CollegeDriveDetails: React.FC = () => {
@@ -294,8 +294,11 @@ const CollegeDriveDetails: React.FC = () => {
                 const isCompleted = candidate.status === "Completed";
                 const hasScored = isCompleted && typeof candidate.score === "number" && !candidate.scorePending;
                 const isScorePending = isCompleted && !hasScored;
+                const review = candidate.proctoring?.review;
                 const isCandidatePassed =
                   hasScored &&
+                  review !== "pending" &&
+                  review !== "disqualified" &&
                   (candidate.selectionVerdict === "SELECTED" ||
                     (candidate.score !== undefined && candidate.score >= (drive.passingScore || 75)));
 
@@ -333,6 +336,14 @@ const CollegeDriveDetails: React.FC = () => {
                       ) : isScorePending ? (
                         <Badge variant="outline" className="border-transparent bg-sky-500/15 font-medium text-sky-800 dark:text-sky-300">
                           Submitted (Pending Sync)
+                        </Badge>
+                      ) : review === "pending" ? (
+                        <Badge variant="outline" className="border-transparent bg-amber-500/15 font-medium text-amber-800 dark:text-amber-300">
+                          Needs Review
+                        </Badge>
+                      ) : review === "disqualified" ? (
+                        <Badge variant="outline" className="border-transparent bg-rose-500/15 font-medium text-rose-800 dark:text-rose-300">
+                          Disqualified
                         </Badge>
                       ) : isCandidatePassed ? (
                         <Badge variant="outline" className="border-transparent bg-emerald-500/15 font-medium text-emerald-800 dark:text-emerald-300">
@@ -474,6 +485,10 @@ const CollegeDriveDetails: React.FC = () => {
                     liveReportCandidate.scorePending ||
                     typeof liveReportCandidate.score !== "number"
                       ? "bg-voke-500/15 text-voke-700 dark:text-voke-300 border-voke-500/30 text-xs px-2.5 py-0.5 font-bold uppercase"
+                      : liveReportCandidate.proctoring?.review === "pending"
+                        ? "bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30 text-xs px-2.5 py-0.5 font-bold uppercase"
+                      : liveReportCandidate.proctoring?.review === "disqualified"
+                        ? "bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30 text-xs px-2.5 py-0.5 font-bold uppercase"
                       : (liveReportCandidate.score || 0) >=
                           (selectedCandidateForReport.drive.passingScore || 75)
                         ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30 text-xs px-2.5 py-0.5 font-bold uppercase"
@@ -483,6 +498,10 @@ const CollegeDriveDetails: React.FC = () => {
                   {liveReportCandidate.scorePending ||
                   typeof liveReportCandidate.score !== "number"
                     ? "SUBMITTED (PENDING SYNC)"
+                    : liveReportCandidate.proctoring?.review === "pending"
+                      ? "NEEDS REVIEW"
+                    : liveReportCandidate.proctoring?.review === "disqualified"
+                      ? "DISQUALIFIED"
                     : (liveReportCandidate.score || 0) >=
                         (selectedCandidateForReport.drive.passingScore || 75)
                       ? "🎉 SELECTED"
@@ -557,24 +576,14 @@ const CollegeDriveDetails: React.FC = () => {
 
               <ThinkingProfile scores={liveReportCandidate.detailedScores?.thinking} />
 
-              {/* Proctoring & Anti-Cheat Integrity Report */}
-              {typeof liveReportCandidate.antiCheatViolations === "number" && (
-                <div className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${
-                  liveReportCandidate.antiCheatViolations === 0
-                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
-                    : "bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300"
-                }`}>
-                  <span className="font-semibold flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4" />
-                    Proctoring &amp; Tab-Focus Integrity
-                  </span>
-                  <span className="tabular-nums font-bold">
-                    {liveReportCandidate.antiCheatViolations === 0
-                      ? "Clean (0 Tab-Switch Violations)"
-                      : `${liveReportCandidate.antiCheatViolations} Violation${liveReportCandidate.antiCheatViolations > 1 ? "s" : ""} Flagged`}
-                  </span>
-                </div>
-              )}
+              <ProctoringReview
+                proctoring={liveReportCandidate.proctoring}
+                antiCheatViolations={liveReportCandidate.antiCheatViolations}
+                onDecide={async (decision) => {
+                  await collegeService.reviewProctoringAsync(selectedCandidateForReport.drive.id, liveReportCandidate.studentEmail, decision);
+                  await refreshDrive();
+                }}
+              />
 
               {/* Recorded Candidate Interview Video (Stored in Supabase Storage) */}
               {liveReportCandidate.videoUrl ? (

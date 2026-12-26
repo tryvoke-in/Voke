@@ -24,7 +24,8 @@ import { NonVerbalScorecard } from "@/components/vision/NonVerbalScorecard";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useGroqVoice } from "@/hooks/useGroqVoice";
 import { useInterviewVision } from "@/hooks/useInterviewVision";
-import { useAntiCheat } from "@/hooks/useAntiCheat";
+import { enterFullscreen, useCollegeProctoring } from "@/hooks/useCollegeProctoring";
+import { ProctoringOverlay } from "@/components/college/ProctoringOverlay";
 import { useTokenCounter } from "@/contexts/TokenContext";
 import { StandardVoiceBrain } from "@/services/voice/StandardVoiceBrain";
 import { INTERVIEWER_UNAVAILABLE, isInterviewerAvailable } from "@/services/voice/interviewerStatus";
@@ -49,6 +50,7 @@ import {
 } from "@/services/collegeService";
 import { LiveStatus } from "@/types/voice";
 import { FinalVisionReport } from "@/types/vision";
+import { MAX_WARNINGS, type ProctoringReport } from "@/types/proctoring";
 
 const DEFAULT_AMBASSADOR_QUESTIONS = [
   "First, what do you know about Tryvoke and what problem does it solve for students?",
@@ -219,6 +221,7 @@ export default function CollegeAssessmentSession() {
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const videoRecorderRef = useRef<MediaRecorder | null>(null);
   const videoChunksRef = useRef<Blob[]>([]);
+  const earlierRecordingsRef = useRef<Blob[]>([]);
   const [isCameraOn, setIsCameraOn] = useState<boolean>(true);
   const [hasCameraPermission, setHasCameraPermission] = useState<boolean>(false);
   const [isRecordingVideo, setIsRecordingVideo] = useState<boolean>(false);
@@ -270,6 +273,26 @@ export default function CollegeAssessmentSession() {
     ? ""
     : stripControlTags(lastAiLine || (isAiSpeaking || subtitleLingers || speechFailed ? caption : "")).replace(/[*_`#]+/g, "").trim();
 
+  // Warnings for leaving the interview, plus eye and head tracking for the reviewer
+  const [endedReport, setEndedReport] = useState<ProctoringReport | null>(null);
+  const isCameraWorking = isCameraOn && hasCameraPermission;
+  const proctoring = useCollegeProctoring({
+    driveId: drive?.id || "",
+    studentEmail,
+    isActive: isConnected && !isEvaluatingFinal && !isCompleted && !loading && !alreadyCompletedRecord,
+    isCameraWorking,
+    isCoding: interviewMode === "coding",
+    onEnded: () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
+      triggerEndRef.current?.(true);
+    }
+  });
+
+  // The page was closed after the third warning but before the result was saved: save it now.
+  useEffect(() => {
+    if (proctoring.hasEnded && drive && !loading && !alreadyCompletedRecord && !isCompleted) triggerEndRef.current?.(true);
+  }, [proctoring.hasEnded, drive, loading, alreadyCompletedRecord, isCompleted]);
+
   // Vision & Non-Verbal Telemetry Engine (Eye contact, reading detection, posture, composure)
   const activeVisionVideoRef = interviewMode === "coding" ? miniVideoRef : videoRef;
   const {
@@ -278,33 +301,11 @@ export default function CollegeAssessmentSession() {
     getFinalVisionReport
   } = useInterviewVision({
     videoRef: activeVisionVideoRef,
-    isActive: isCameraOn && isConnected && !isCompleted && !loading && !alreadyCompletedRecord,
+    isActive: isCameraWorking && isConnected && !isCompleted && !loading && !alreadyCompletedRecord,
+    onGazeFrame: proctoring.addFrame,
     config: {
       enableReadingDetection: true,
-      enablePostureAlerts: true,
-      targetFPS: 7
-    }
-  });
-
-  // Browser Proctoring & Anti-Cheat Engine (Tab switch, DevTools, copy-paste, 3-strike terminate)
-  const { violationCount: antiCheatViolations, isTerminated: isAntiCheatTerminated, isDisabled: isProctoringOff, AntiCheatOverlay } = useAntiCheat({
-    isActive: isConnected && !isCompleted && !loading && !alreadyCompletedRecord,
-    watchFocus: true,
-    isCameraLive: () => {
-      const track = mediaStreamRef.current?.getVideoTracks()[0];
-      return !!track && track.readyState === "live" && track.enabled;
-    },
-    onTerminate: () => {
-      console.warn("[CollegeAssessment] Assessment terminated by AntiCheat (3 strikes exceeded)");
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
-      toast.error("Assessment terminated due to repeated tab switching or window blur violations. Recording attempt...");
-      if (triggerEndRef.current) {
-        triggerEndRef.current(true);
-      } else {
-        disconnect();
-      }
+      enablePostureAlerts: true
     }
   });
 
@@ -318,25 +319,28 @@ export default function CollegeAssessmentSession() {
     }
   }, [hasCameraPermission, isCameraOn, interviewMode, status, loading, isCompleted, alreadyCompletedRecord]);
 
-  // Prevent closing tab mid-upload on long interviews
+  // Prevent closing the tab while the interview is being saved or its video is uploading
   useEffect(() => {
-    if (!isVideoSyncing) return;
+    if (!isVideoSyncing && !isEvaluatingFinal) return;
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
-      e.returnValue = "Your interview video is still uploading. Please wait a few seconds before closing.";
+      e.returnValue = "Your interview is still being saved. Please wait a few seconds before closing.";
       return e.returnValue;
     };
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [isVideoSyncing]);
+  }, [isVideoSyncing, isEvaluatingFinal]);
 
   // Camera initialization + cleanup
-  const startCamera = async () => {
+  /** Turns the camera on. Returns false when there is no usable camera. */
+  const startCamera = async (): Promise<boolean> => {
     if (mediaStreamRef.current) {
-      const hasLiveVideo = mediaStreamRef.current.getVideoTracks().some((t) => t.readyState === "live");
-      if (hasLiveVideo) {
+      const liveVideo = mediaStreamRef.current.getVideoTracks().find((t) => t.readyState === "live");
+      if (liveVideo) {
+        liveVideo.enabled = true;
+        setIsCameraOn(true);
         setHasCameraPermission(true);
-        return;
+        return true;
       }
     }
     try {
@@ -355,13 +359,21 @@ export default function CollegeAssessmentSession() {
         }
       }
       mediaStreamRef.current = stream;
+      // Unplugging the camera or blocking it in the browser ends the track.
+      stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+        setHasCameraPermission(false);
+        // Close this recording; a new one starts when the camera is back.
+        if (videoRecorderRef.current?.state === "recording") videoRecorderRef.current.stop();
+      });
       setHasCameraPermission(true);
       setIsCameraOn(true);
       if (videoRef.current) videoRef.current.srcObject = stream;
       if (miniVideoRef.current) miniVideoRef.current.srcObject = stream;
+      return true;
     } catch (err) {
       console.warn("[CollegeAssessment] Camera permission denied or unavailable:", err);
       setHasCameraPermission(false);
+      return false;
     }
   };
 
@@ -416,9 +428,12 @@ export default function CollegeAssessmentSession() {
           : new MediaRecorder(mediaStreamRef.current);
       }
 
-      videoChunksRef.current = [];
+      // The camera was reconnected: keep the earlier part, since only one video can be saved.
+      if (videoChunksRef.current.length > 0) earlierRecordingsRef.current.push(new Blob(videoChunksRef.current, { type: videoChunksRef.current[0].type || "video/webm" }));
+      const chunks: Blob[] = [];
+      videoChunksRef.current = chunks;
       recorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) videoChunksRef.current.push(e.data);
+        if (e.data && e.data.size > 0) chunks.push(e.data);
       };
       recorder.start(1000);
       videoRecorderRef.current = recorder;
@@ -617,7 +632,7 @@ export default function CollegeAssessmentSession() {
     }
   };
 
-  // Start / stop video recorder + fullscreen when call connects (re-tries if camera stream mounts slightly later)
+  // Start the video recorder when the call connects and leave full screen when it ends (re-tries if camera stream mounts slightly later)
   useEffect(() => {
     if (isConnected) {
       if (!sessionStartTimeRef.current) {
@@ -625,9 +640,6 @@ export default function CollegeAssessmentSession() {
       }
       if (hasCameraPermission && mediaStreamRef.current) {
         startVideoRecording();
-      }
-      if (document.documentElement.requestFullscreen) {
-        document.documentElement.requestFullscreen().catch(() => { });
       }
     } else {
       if (document.fullscreenElement) {
@@ -767,13 +779,26 @@ export default function CollegeAssessmentSession() {
 
   const handleStartCollegeInterview = async () => {
     if (!drive) return;
+    // Browsers only allow this right after the click, so it cannot wait for the checks below.
+    const entering = enterFullscreen();
+    const leaveFullscreen = async () => {
+      await entering;
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => { });
+    };
+    if (!(await startCamera())) {
+      void leaveFullscreen();
+      toast.error("A working camera is required for this interview. Connect it and allow access in your browser, then start again.", { duration: 10000 });
+      return;
+    }
     const completed = await collegeService.hasCandidateCompletedDriveAsync(drive.id, studentEmail);
     if (completed) {
+      void leaveFullscreen();
       setAlreadyCompletedRecord(completed);
       toast.error("You have already completed this assessment. Re-attempts are not allowed.");
       return;
     }
     if (!(await isInterviewerAvailable())) {
+      void leaveFullscreen();
       toast.error(INTERVIEWER_UNAVAILABLE, { duration: 10000 });
       return;
     }
@@ -784,10 +809,6 @@ export default function CollegeAssessmentSession() {
     hasNotifiedCompletionRef.current = false;
     resetCounter();
     startTracking();
-
-    if (!hasCameraPermission) {
-      await startCamera();
-    }
 
     sessionStartTimeRef.current = Date.now();
 
@@ -970,13 +991,18 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
     }
 
     isEndingRef.current = true;
+    const proctoringReport = proctoring.getReport();
+    if (proctoringReport.endedByWarnings) setEndedReport(proctoringReport);
     stopTracking();
     disconnect();
     setIsEvaluatingFinal(true);
     setAiEvalError(null);
     setEvaluationStage("Stopping video stream & capturing non-verbal telemetry...");
 
-    const videoBlob = await stopVideoRecordingAsync();
+    const lastRecording = await stopVideoRecordingAsync();
+    // After a camera reconnect there are several parts; the longest is the most useful to a reviewer.
+    const videoBlob = earlierRecordingsRef.current.reduce<Blob | null>(
+      (longest, part) => (part.size > (longest?.size || 0) ? part : longest), lastRecording);
     const sessionId = crypto.randomUUID();
 
     // Start bounded video upload (90s) in parallel with AI evaluation; backfill late uploads with tab-close guard
@@ -1159,7 +1185,6 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
       rawScore: calculatedScore,
       // Admitting uncertainty is fine in a thinking interview; only silence counts as no attempt.
       isSevereFailure: isBusinessTrack ? userResponses.length === 0 : isSevereFailure,
-      antiCheatViolations,
       benchmark,
     });
     calculatedScore = finalCalculatedScore;
@@ -1204,11 +1229,19 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
           ...(thinking ? { thinking } : {}),
         },
         visionReport: visionReport || undefined,
-        antiCheatViolations,
+        antiCheatViolations: proctoringReport.warnings,
+        proctoring: proctoringReport,
         videoUrl: uploadedVideoUrl || undefined,
       };
 
-      const syncRes = await collegeService.recordStudentDriveResultAsync(resultPayload);
+      let syncRes = await collegeService.recordStudentDriveResultAsync(resultPayload);
+      while (!syncRes.synced && proctoringReport.endedByWarnings) {
+        // Nobody can review an interview that was never saved, so wait for the student to try again.
+        await new Promise<void>((resolve) => setRetryScoring(() => resolve));
+        setRetryScoring(null);
+        syncRes = await collegeService.recordStudentDriveResultAsync(resultPayload);
+      }
+      if (syncRes.synced) proctoring.clearSaved();
       if (!syncRes.synced) {
         toast.error("Your interview could not be saved to the Placement Portal. A copy is on this device; please tell your placement team.", { duration: 15000 });
       }
@@ -1241,6 +1274,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
     stopCamera();
     setIsEvaluatingFinal(false);
     setIsCompleted(true);
+    if (proctoringReport.endedByWarnings) return;
     setShowMandatoryFeedback(true);
     toast.success("Interview completed! Please fill out the quick feedback form to finalize.");
   };
@@ -1304,6 +1338,8 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
   }
 
   if (alreadyCompletedRecord) {
+    const review = alreadyCompletedRecord.proctoring?.review;
+    const wasStopped = review === "pending" || review === "disqualified";
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-4 text-foreground">
         <Card className="max-w-lg w-full border-border bg-card shadow-2xl rounded-3xl">
@@ -1315,7 +1351,14 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
               <Badge className="bg-amber-500/15 text-amber-500 border-amber-500/30 text-xs px-3 py-1">
                 Single Attempt Only
               </Badge>
-              <h2 className="text-2xl font-bold text-foreground">Assessment Already Submitted</h2>
+              <h2 className="text-2xl font-bold text-foreground">{review === "pending" ? "Your Interview Is Under Review" : review === "disqualified" ? "You Were Disqualified" : "Assessment Already Submitted"}</h2>
+              {wasStopped && (
+                <p className="text-sm leading-relaxed">
+                  {review === "pending"
+                    ? `It ended after ${MAX_WARNINGS} proctoring warnings. We are reviewing what happened. Nothing is final yet.`
+                    : "Your interview was reviewed after 3 proctoring warnings. Please contact your placement team if you have questions."}
+                </p>
+              )}
               <p className="text-sm text-muted-foreground leading-relaxed">
                 You have already completed{" "}
                 <span className="font-semibold text-foreground">{drive?.title || "this assessment"}</span>
@@ -1323,7 +1366,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                 Re-attempts from the same assessment link are not allowed.
               </p>
             </div>
-            {!isOpenSequentialTrack && typeof alreadyCompletedRecord.score === "number" && (
+            {!wasStopped && !isOpenSequentialTrack && typeof alreadyCompletedRecord.score === "number" && (
               <div className="bg-muted/50 border border-border rounded-2xl p-4 flex items-center justify-around text-sm">
                 <div>
                   <div className="text-xs text-muted-foreground">Recorded Score</div>
@@ -1363,14 +1406,14 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
           {isConnected && (
             <div
               className={`hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-semibold ${
-                antiCheatViolations > 0
+                proctoring.warnings > 0
                   ? "bg-rose-500/15 border-rose-500/40 text-rose-500"
                   : "bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
               }`}
-              title="Proctoring & Anti-Cheat Monitor"
+              title="At 3 warnings the interview ends"
             >
               <ShieldAlert className="w-3.5 h-3.5" />
-              <span>{isProctoringOff ? "Proctoring off (developer switch)" : `Proctor Alerts: ${antiCheatViolations}/3`}</span>
+              <span>{proctoring.isDisabled ? "Proctoring off (developer switch)" : `Warnings: ${proctoring.warnings}/${MAX_WARNINGS}`}</span>
             </div>
           )}
 
@@ -1648,8 +1691,9 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                     size="icon"
                     variant="ghost"
                     onClick={toggleCamera}
+                    disabled={isConnected && isCameraWorking}
                     className="h-7 w-7 rounded-full"
-                    title={isCameraOn ? "Turn Camera Off" : "Turn Camera On"}
+                    title={isConnected && isCameraWorking ? "The camera stays on during the interview" : isCameraOn ? "Turn Camera Off" : "Turn Camera On"}
                   >
                     {isCameraOn ? (
                       <Video className="w-4 h-4 text-emerald-500" />
@@ -1687,6 +1731,19 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                     />
                   </label>
                 )}
+                <div className="max-w-xl rounded-2xl border border-border bg-card p-4 text-sm leading-relaxed">
+                  <p className="font-semibold">This interview is proctored</p>
+                  <ul className="mt-1.5 list-disc space-y-1 pl-5 text-muted-foreground">
+                    <li>It runs in full screen. Leaving full screen, switching tabs or windows, minimising, reloading, or taking a screenshot gives you a warning.</li>
+                    <li>At {MAX_WARNINGS} warnings the interview ends, and we review what happened.</li>
+                    <li>A working camera is required and stays on. We record your video and track where you look, so keep your eyes on the screen.</li>
+                  </ul>
+                  {proctoring.warnings > 0 && (
+                    <p className="mt-2 font-semibold text-rose-700 dark:text-rose-400">
+                      You already have {proctoring.warnings} of {MAX_WARNINGS} warnings.
+                    </p>
+                  )}
+                </div>
                 <Button
                   onClick={handleStartCollegeInterview}
                   disabled={status === LiveStatus.CONNECTING || loading || isReadingResume}
@@ -1964,7 +2021,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
       </main>
 
       <FeedbackFormDialog
-        open={showMandatoryFeedback && !isAntiCheatTerminated}
+        open={showMandatoryFeedback}
         onOpenChange={(open) => {
           if (!open && hasCompletedFeedback) {
             setShowMandatoryFeedback(false);
@@ -1983,7 +2040,25 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
         }}
       />
 
-      <AntiCheatOverlay />
+      <ProctoringOverlay
+        warnings={proctoring.warnings}
+        openWarning={proctoring.openWarning}
+        needsFullscreen={proctoring.needsFullscreen}
+        onReturn={() => void proctoring.returnToInterview()}
+        needsCamera={proctoring.needsCamera}
+        onEnableCamera={startCamera}
+        ended={endedReport && {
+          events: endedReport.events,
+          isSaved: isCompleted && !isVideoSyncing,
+          status: retryScoring
+            ? "Your interview could not be saved just now. Please keep this page open and try again."
+            : isCompleted && !isVideoSyncing
+              ? "Your interview has been sent for review."
+              : "Saving your interview for review. Please keep this page open.",
+          onRetry: retryScoring,
+          onExit: () => navigate("/dashboard"),
+        }}
+      />
     </div>
   );
 }

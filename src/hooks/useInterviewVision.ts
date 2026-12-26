@@ -6,24 +6,31 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { InterviewVisionEngine } from '@/services/vision/InterviewVisionEngine';
+import type { GazeFrame } from '@/services/proctoring/GazeMonitor';
 import { VisionConfig, VisionTelemetry, VisionAlert, FinalVisionReport } from '@/types/vision';
 
 interface UseInterviewVisionProps {
   videoRef: React.RefObject<HTMLVideoElement | null>;
   isActive: boolean;
   config?: VisionConfig;
+  /** Receives the raw head and eye direction of every analysed frame. */
+  onGazeFrame?: (frame: GazeFrame) => void;
 }
 
-export function useInterviewVision({ videoRef, isActive, config }: UseInterviewVisionProps) {
+export function useInterviewVision({ videoRef, isActive, config, onGazeFrame }: UseInterviewVisionProps) {
   const [telemetry, setTelemetry] = useState<VisionTelemetry | null>(null);
   const [alerts, setAlerts] = useState<VisionAlert[]>([]);
   const [isEngineReady, setIsEngineReady] = useState(false);
   const engineRef = useRef<InterviewVisionEngine | null>(null);
 
+  const onGazeFrameRef = useRef(onGazeFrame);
+  onGazeFrameRef.current = onGazeFrame;
+
   // Initialize Vision Engine once
   useEffect(() => {
     let isCancelled = false;
     const engine = new InterviewVisionEngine(config);
+    engine.onGazeFrame = (frame) => onGazeFrameRef.current?.(frame);
     engineRef.current = engine;
 
     engine.initialize()
