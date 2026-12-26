@@ -12,6 +12,9 @@
  * Everything the handler needs is passed in, so it can be tested without Deno.
  */
 
+import { ApiError } from "./errors.ts";
+import * as interviews from "./interviews.ts";
+
 export interface Deps {
   /** Service-role Supabase client. */
   db: any;
@@ -25,11 +28,7 @@ export interface Deps {
   ip: string;
 }
 
-export class ApiError extends Error {
-  constructor(public status: number, message: string, public code?: string) {
-    super(message);
-  }
-}
+export { ApiError };
 
 type Json = Record<string, any>;
 interface CollegeRow {
@@ -821,6 +820,30 @@ async function updateProfile(deps: Deps, row: CollegeRow, colleges: CollegeRow[]
 
 // ─── Entry point ─────────────────────────────────────────────────────────────
 
+/** A college's students: its email domains, or anyone it added to its roster. */
+async function mayBookInterview(deps: Deps, email: string, collegeId: string): Promise<boolean> {
+  const colleges = await loadColleges(deps.db);
+  const college = colleges.find((c) => c.college.id === collegeId)?.college;
+  if (!college) return false;
+  if (emailInDomains(email, college.domains)) return true;
+  const { byKey } = await loadStudentRows(deps.db, [email]);
+  return [email, studentAltKey(email)].some((key) => {
+    const row = byKey.get(key);
+    return row?.status === STUDENT && ownsRow(college, parse(row.phone_number) || {}, colleges);
+  });
+}
+
+async function studentInterview(deps: Deps, body: Json): Promise<Json> {
+  const email = await requireStudent(deps);
+  if (!(await deps.allow(`interview:${email}`, 60, 300))) {
+    throw new ApiError(429, "Too many requests. Please wait a few minutes and try again.");
+  }
+  const mayBook = (collegeId: string) => mayBookInterview(deps, email, collegeId);
+  if (body.action === "interview_book") return interviews.bookSlot(deps.db, body, email, body.name, mayBook);
+  if (body.action === "interview_cancel") return interviews.cancelBooking(deps.db, body.planId, email, mayBook);
+  return interviews.viewPlan(deps.db, body.planId, email, mayBook);
+}
+
 export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json> {
   const { db } = deps;
   switch (body?.action) {
@@ -844,6 +867,11 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
     case "get_drive":
       return getDrive(deps, body.token, body.driveId);
 
+    case "interview_view":
+    case "interview_book":
+    case "interview_cancel":
+      return studentInterview(deps, body);
+
     // Voke admins
     case "admin_colleges":
       await requireVokeAdmin(deps);
@@ -865,7 +893,7 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
   }
 
   // College admins
-  const collegeActions = ["session", "students", "save_students", "remove_students", "drives", "results", "review_result", "save_drive", "delete_drive", "update_profile"];
+  const collegeActions = ["session", "students", "save_students", "remove_students", "drives", "results", "review_result", "save_drive", "delete_drive", "update_profile", "interview_plans", "create_interview_plan", "delete_interview_plan", "decide_interview_slot"];
   if (!collegeActions.includes(body?.action)) throw new ApiError(400, "Unknown action.");
   const { row, colleges } = await requireCollege(deps, body.token);
   const { college } = row;
@@ -888,6 +916,14 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
       return saveDrive(deps, college, colleges, body.drive);
     case "delete_drive":
       return deleteDrive(deps, college, colleges, body.driveId);
+    case "interview_plans":
+      return interviews.listPlans(db, college.id);
+    case "create_interview_plan":
+      return interviews.createPlan(db, college, body.plan);
+    case "delete_interview_plan":
+      return interviews.deletePlan(db, college.id, body.planId);
+    case "decide_interview_slot":
+      return interviews.decideSlot(db, college.id, body);
     default:
       return updateProfile(deps, row, colleges, body.updates);
   }

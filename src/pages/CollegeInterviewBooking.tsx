@@ -1,0 +1,94 @@
+import { useCallback, useEffect, useState } from "react";
+import { useParams } from "react-router-dom";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { VokeLoader } from "@/components/ui/VokeLoader";
+import { supabase } from "@/integrations/supabase/client";
+import { bookInterview, cancelInterview, formatSlot, viewInterview, type StudentInterview } from "@/services/interviewService";
+
+const LABELS = { free: "Free", on_hold: "On hold", booked: "Booked" } as const;
+
+export default function CollegeInterviewBooking() {
+  const { planId = "" } = useParams();
+  const [name, setName] = useState("");
+  const [data, setData] = useState<StudentInterview | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() =>
+    viewInterview(planId).then((d) => { setData(d); setError(""); }).catch((e) => setError(e.message)), [planId]);
+
+  useEffect(() => {
+    supabase.auth.getUser().then(({ data: { user } }) =>
+      setName(user?.user_metadata?.full_name || user?.user_metadata?.name || ""));
+  }, []);
+
+  useEffect(() => {
+    load();
+    const timer = setInterval(load, 20000); // others may be booking at the same time
+    return () => clearInterval(timer);
+  }, [load]);
+
+  const run = async (action: () => Promise<StudentInterview>, done: string) => {
+    setBusy(true);
+    try {
+      setData(await action());
+      toast.success(done);
+    } catch (e) {
+      toast.error((e as Error).message);
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!data) {
+    return error
+      ? <main className="mx-auto max-w-xl p-6 text-center text-sm text-destructive">{error}</main>
+      : <VokeLoader message="Loading interview..." />;
+  }
+
+  const mine = data.slots.find((s) => s.mine);
+
+  return (
+    <main className="mx-auto max-w-2xl space-y-5 p-4 sm:p-6">
+      <header>
+        <h1 className="text-2xl font-bold">{data.plan.role} interview</h1>
+        <p className="text-sm text-muted-foreground">
+          {data.plan.collegeName} · with {data.plan.interviewerName} · {data.plan.durationMin} minutes
+        </p>
+      </header>
+
+      {mine && (
+        <section className="space-y-2 rounded-xl border p-4">
+          <p className="font-semibold">Your time: {formatSlot(mine.startsAt)}</p>
+          <p className="text-sm text-muted-foreground">
+            {mine.status === "booked" ? "Confirmed by your college." : "Waiting for your college to confirm. Check this page again."}
+          </p>
+          {mine.meetingLink && (
+            <Button asChild size="sm"><a href={mine.meetingLink} target="_blank" rel="noreferrer">Join interview</a></Button>
+          )}
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(() => cancelInterview(planId), "Booking cancelled.")}>
+            Cancel and pick another time
+          </Button>
+        </section>
+      )}
+
+      <ul className="grid gap-2 sm:grid-cols-2">
+        {data.slots.filter((s) => Date.parse(s.startsAt) > Date.now()).map((slot) => (
+          <li key={slot.id}>
+            <Button
+              variant={slot.mine ? "default" : "outline"}
+              className="h-auto w-full justify-between py-3"
+              disabled={busy || !!mine || slot.status !== "free"}
+              onClick={() => run(() => bookInterview(planId, slot.id, name), "Time requested.")}
+            >
+              <span>{formatSlot(slot.startsAt)}</span>
+              <span className="text-xs">{slot.mine ? "Yours" : LABELS[slot.status]}</span>
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </main>
+  );
+}

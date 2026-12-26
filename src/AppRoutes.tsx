@@ -2,6 +2,7 @@ import React, { lazy, Suspense } from "react";
 import { Routes, Route, Navigate, useParams, useSearchParams } from "react-router-dom";
 import Index from "./pages/Index";
 import { ProtectedRoute } from "./components/ProtectedRoute";
+import CollegeInterviewBooking from "./pages/CollegeInterviewBooking";
 import { VokeLoader } from "./components/ui/VokeLoader";
 
 const CollegeAssessmentRoute: React.FC = () => {
@@ -137,6 +138,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="/video-practice/history" element={<Navigate to="/progress-analytics" replace />} />
         <Route path="/progress-analytics" element={<ProtectedRoute><ProgressAnalytics /></ProtectedRoute>} />
         <Route path="/adaptive-interview" element={<ProtectedRoute><AdaptiveInterview /></ProtectedRoute>} />
+        <Route path="/college/interview/:planId" element={<ProtectedRoute><CollegeInterviewBooking /></ProtectedRoute>} />
         <Route path="/college/assessment/:driveId" element={<ProtectedRoute><CollegeAssessmentRoute /></ProtectedRoute>} />
         <Route path="/college/assessment" element={<ProtectedRoute><CollegeAssessmentRoute /></ProtectedRoute>} />
         
