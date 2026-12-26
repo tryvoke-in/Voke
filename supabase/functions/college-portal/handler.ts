@@ -502,8 +502,20 @@ async function loadAllDrives(db: any): Promise<{ row: any; drive: Json }[]> {
   return rows.map((row) => ({ row, drive: parse(row.phone_number) as Json })).filter((d) => d.drive?.id);
 }
 
+/** Drives with only this student's own candidate entry: everyone's answers run to megabytes. */
+async function loadDrivesForStudent(db: any, email: string): Promise<{ row: any; drive: Json }[]> {
+  const rows = await fetchAll(() => db.rpc("college_drives_for_student", { p_email: email }), "load drives");
+  return rows.map((row) => ({ row, drive: parse(row.phone_number) as Json })).filter((d) => d.drive?.id);
+}
+
 async function loadCollegeDrives(deps: Deps, college: Json, colleges: CollegeRow[]) {
-  return (await loadAllDrives(deps.db)).filter(({ drive }) => ownsRow(college, drive, colleges));
+  // Old `college-<timestamp>` colleges also own drives by name, so only newer ones can be narrowed here.
+  const drives = /^college-\d+$/.test(college.id)
+    ? await loadAllDrives(deps.db)
+    : (await fetchAll(() => deps.db.from("waitlist").select("id, email, college_name, phone_number").eq("status", DRIVE)
+        .like("phone_number", `%"collegeId":"${college.id}"%`), "load drives"))
+      .map((row) => ({ row, drive: parse(row.phone_number) as Json })).filter((d) => d.drive?.id);
+  return drives.filter(({ drive }) => ownsRow(college, drive, colleges));
 }
 
 async function listDrives(deps: Deps, college: Json, colleges: CollegeRow[]) {
@@ -602,7 +614,7 @@ async function getDrive(deps: Deps, token: unknown, driveId: unknown) {
 async function myDrives(deps: Deps) {
   const email = await requireStudent(deps);
   const [all, colleges, { byKey }] = await Promise.all([
-    loadAllDrives(deps.db), loadColleges(deps.db), loadStudentRows(deps.db, [email]),
+    loadDrivesForStudent(deps.db, email), loadColleges(deps.db), loadStudentRows(deps.db, [email]),
   ]);
   const { row } = studentSlot(byKey, email);
   const student = parse(row?.phone_number);

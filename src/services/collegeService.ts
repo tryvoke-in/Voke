@@ -783,7 +783,10 @@ export const collegeService = {
   async getStudentDrivesAsync(studentEmail: string): Promise<CollegeScheduledDrive[]> {
     if (!studentEmail) return [];
     const email = emailKey(studentEmail);
-    const { drives } = await callPortal<{ drives: CollegeScheduledDrive[] }>("my_drives");
+    // One more try, so a single slow reply doesn't leave the calendar empty until a reload.
+    const { drives } = await callPortal<{ drives: CollegeScheduledDrive[] }>("my_drives")
+      .catch(() => new Promise<void>((done) => setTimeout(done, 1500))
+        .then(() => callPortal<{ drives: CollegeScheduledDrive[] }>("my_drives")));
     const isHidden = (id: string) => {
       try {
         return [`voke_drive_hidden_${id}_${email}`, `voke_feedback_submitted_${id}`, `voke_feedback_submitted_${id}_${email}`]
