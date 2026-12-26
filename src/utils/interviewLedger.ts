@@ -62,6 +62,18 @@ export function nextUnaskedIndex(questions: string[], currentIndex: number, aske
     return next;
 }
 
+// What the voice is given to say. Each utterance boundary adds a gap after the full stop while the
+// next one loads, so whole sentences share an utterance. Punctuation is left as written.
+export function paceForSpeech(text: string, maxLength = 160): string[] {
+  const chunks: string[] = [];
+  for (const piece of splitForSpeech(text, maxLength)) {
+    const last = chunks[chunks.length - 1];
+    if (last && last.length + piece.length + 1 <= maxLength) chunks[chunks.length - 1] = `${last} ${piece}`;
+    else chunks.push(piece);
+  }
+  return chunks;
+}
+
 // Deadline rule: expired only when today is strictly after the deadline date.
 // Deadline day itself (and missing deadline) stays open.
 export function isDriveExpired(deadlineDate: string | null | undefined, now: Date = new Date()): boolean {

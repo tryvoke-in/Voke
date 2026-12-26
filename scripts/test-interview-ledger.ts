@@ -3,6 +3,7 @@ import {
     isSameQuestion,
     questionStem,
     splitForSpeech,
+    paceForSpeech,
     makeInterviewSignature,
     nextUnaskedIndex,
     isDriveExpired,
@@ -66,6 +67,11 @@ const chunks = splitForSpeech(longQ);
 check('long question keeps every word', chunks.join(' ') === longQ, chunks.join(' | '));
 check('chunks stay short', chunks.every((c) => c.length <= 160));
 check('short questions untouched', splitForSpeech('What is a closure?').join() === 'What is a closure?');
+const paced = paceForSpeech('Great answer. That makes sense! Now, how would you price it, e.g. for students?');
+check('sentences share one utterance', paced.length === 1, paced.join(' | '));
+check('no words or punctuation change',
+    paced[0] === 'Great answer. That makes sense! Now, how would you price it, e.g. for students?', paced[0]);
+check('long replies still split into short chunks', paceForSpeech(`${longQ} ${longQ}`).every((c) => c.length <= 160));
 
 // 8. Drive signatures isolate saved progress per drive
 const sigA = makeInterviewSignature(['Q1?', 'Q2?'], 'You are an interviewer for drive A.');

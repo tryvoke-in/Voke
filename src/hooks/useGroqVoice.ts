@@ -11,7 +11,7 @@ import {
     questionStem,
     makeInterviewSignature,
     nextUnaskedIndex,
-    splitForSpeech,
+    paceForSpeech,
 } from '@/utils/interviewLedger';
 import { endOfTurnDelay, hasContinued, NUDGE_AFTER_MS, pickVoice, sameWords, TURN_END_BY_VOLUME_MS } from '@/utils/turnTaking';
 
@@ -353,7 +353,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         }
 
         try {
-            const chunks = splitForSpeech(speechText);
+            const chunks = paceForSpeech(speechText);
             console.log('DEBUG: Speaking AI response via Web Speech API:', speechText);
 
             if (resumeTimerRef.current) {
