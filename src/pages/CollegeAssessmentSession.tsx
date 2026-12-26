@@ -6,8 +6,8 @@ import { motion } from "motion/react";
 import {
   Clock, Send, Mic, CheckCircle2, AlertCircle, Sparkles,
   ArrowLeft, Loader2, Play, Volume2, Video, VideoOff, Camera, Code2, RefreshCw,
-  Terminal, User, FileText, LogOut, ShieldCheck, ShieldAlert,
-  ChevronDown, ChevronUp, BookOpen, MessageSquare, Award
+  Terminal, User, LogOut, ShieldCheck, ShieldAlert,
+  BookOpen, MessageSquare, Award
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -155,15 +155,17 @@ export default function CollegeAssessmentSession() {
     sendHiddenContext,
     submitCurrentSpeech,
     speakText,
+    isSilentMode,
+    caption,
+    speechFailed,
     manualSubmitMode,
     setManualSubmitMode
   } = useGroqVoice({ brain: brainRef.current });
 
   const isConnected = status === LiveStatus.CONNECTED;
 
-  // Mode, Coding IDE, Typed Fallback & Transcript Drawer
+  // Mode, Coding IDE, Typed Fallback
   const [interviewMode, setInterviewMode] = useState<"voice" | "coding">("voice");
-  const [isTranscriptOpen, setIsTranscriptOpen] = useState<boolean>(true);
   const [isAllQuestionsDone, setIsAllQuestionsDone] = useState<boolean>(false);
   const [interviewerNote, setInterviewerNote] = useState<string | null>(null);
   const [problemStatement, setProblemStatement] = useState<string>(
@@ -175,7 +177,6 @@ export default function CollegeAssessmentSession() {
   const [isRunningCode, setIsRunningCode] = useState<boolean>(false);
   const [isSubmittingCode, setIsSubmittingCode] = useState<boolean>(false);
   const hasNotifiedCompletionRef = useRef(false);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // Track Detection (All College Tracks inside College Module)
   const isAmbassadorRole =
@@ -235,6 +236,12 @@ export default function CollegeAssessmentSession() {
   const earlyEndConfirmRef = useRef<number>(0);
   const triggerEndRef = useRef<((force?: boolean) => void) | null>(null);
 
+  // With the voice muted or broken there is nothing to hear, so the whole line stays on screen.
+  const lastAiLine = isSilentMode ? [...logs].reverse().find((l) => l.role === "assistant")?.text : undefined;
+  const subtitle = !isConnected
+    ? ""
+    : stripControlTags(lastAiLine || (isAiSpeaking || speechFailed ? caption : "")).replace(/[*_`#]+/g, "").trim();
+
   // Vision & Non-Verbal Telemetry Engine (Eye contact, reading detection, posture, composure)
   const activeVisionVideoRef = interviewMode === "coding" ? miniVideoRef : videoRef;
   const {
@@ -272,11 +279,6 @@ export default function CollegeAssessmentSession() {
       }
     }
   });
-
-  // Auto-scroll live dialogue transcript
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [logs]);
 
   // Keep camera stream bound cleanly whenever UI view mounts/toggles between standby, call, and coding IDE
   useEffect(() => {
@@ -1532,6 +1534,16 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                   size="lg"
                 />
 
+                {/* Subtitles: what the interviewer is saying, while they say it */}
+                {subtitle && (
+                  <p
+                    aria-live="polite"
+                    className="relative z-10 mb-3 max-h-32 max-w-[95%] overflow-y-auto rounded-xl bg-black/75 px-4 py-2.5 text-center text-sm font-medium leading-relaxed text-white shadow-lg"
+                  >
+                    {subtitle}
+                  </p>
+                )}
+
                 <div className="relative z-10 flex items-center justify-center gap-2 flex-wrap">
                   <div className="text-xs font-bold px-3.5 py-1 rounded-full border bg-muted/50 border-border flex items-center gap-2">
                     <div
@@ -1736,73 +1748,6 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                     </Button>
                   </div>
                 </>
-              )}
-            </div>
-
-            {/* Live Interview Dialogue Transcript */}
-            <div className="w-full max-w-6xl mx-auto rounded-3xl bg-card/90 backdrop-blur-2xl border border-border/80 shadow-xl overflow-hidden">
-              <div
-                className="p-3.5 px-5 flex items-center justify-between border-b border-border/60 cursor-pointer bg-muted/30 hover:bg-muted/50 transition-colors"
-                onClick={() => setIsTranscriptOpen(!isTranscriptOpen)}
-              >
-                <span className="text-xs font-bold text-foreground flex items-center gap-2">
-                  <FileText className="w-3.5 h-3.5 text-primary" /> Live Interview Dialogue Transcript
-                </span>
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] text-muted-foreground">
-                    {logs.length} exchange{logs.length === 1 ? "" : "s"}
-                  </span>
-                  {isTranscriptOpen ? (
-                    <ChevronUp className="w-4 h-4 text-muted-foreground" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-muted-foreground" />
-                  )}
-                </div>
-              </div>
-
-              {isTranscriptOpen && (
-                <div className="max-h-56 overflow-y-auto p-4 space-y-3">
-                  {logs.length === 0 ? (
-                    <div className="py-8 text-center text-xs text-muted-foreground font-medium">
-                      Conversation dialogue will appear here in real-time as you and the AI speak.
-                    </div>
-                  ) : (
-                    logs.map((log) => (
-                      <div
-                        key={log.id}
-                        className={`flex ${log.role === "user" ? "justify-end" : "justify-start"}`}
-                      >
-                        <div
-                          className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-xs sm:text-sm shadow-xs flex items-start gap-2.5 ${
-                            log.role === "user"
-                              ? "bg-primary text-primary-foreground rounded-br-sm"
-                              : "bg-muted text-foreground border border-border/70 rounded-bl-sm"
-                          }`}
-                        >
-                          <div className="flex-1 leading-relaxed">
-                            <span className="text-[10px] font-bold opacity-75 block mb-0.5 uppercase tracking-wider">
-                              {log.role === "user" ? studentName : "AI Interviewer"}
-                            </span>
-                            <div className="prose dark:prose-invert prose-xs text-inherit max-w-none">
-                              <ReactMarkdown>{stripControlTags(log.text)}</ReactMarkdown>
-                            </div>
-                          </div>
-                          {log.role === "assistant" && (
-                            <button
-                              type="button"
-                              onClick={() => void speakText(log.text)}
-                              title="Replay AI voice"
-                              className="p-1 rounded-md text-primary hover:bg-primary/20 shrink-0 mt-0.5"
-                            >
-                              <Volume2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                  <div ref={messagesEndRef} />
-                </div>
               )}
             </div>
 
