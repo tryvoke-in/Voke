@@ -1744,7 +1744,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
             {/* Subtitles: what the interviewer is saying, while they say it. The height is held so nothing jumps. */}
             <div className="flex min-h-[4.5rem] w-full items-start justify-center px-4" aria-live="polite">
               {subtitle && (
-                <p className="max-w-3xl text-balance text-center text-lg font-semibold leading-relaxed text-foreground sm:text-xl">
+                <p className="max-w-3xl rounded-2xl bg-black/80 px-6 py-3 text-center text-base font-semibold leading-relaxed text-white shadow-xl sm:text-lg">
                   {subtitle}
                 </p>
               )}

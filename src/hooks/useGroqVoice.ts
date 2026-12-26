@@ -13,6 +13,7 @@ import {
     nextUnaskedIndex,
     paceForSpeech,
 } from '@/utils/interviewLedger';
+import { createCaptioner } from '@/utils/captioner';
 import { endOfTurnDelay, hasContinued, NUDGE_AFTER_MS, pickVoice, sameWords, TURN_END_BY_VOLUME_MS } from '@/utils/turnTaking';
 
 const NUDGE_TEXT = "Take your time. You can start with whatever comes to mind first.";
@@ -323,6 +324,8 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
 
     const [caption, setCaption] = useState('');
     const [speechFailed, setSpeechFailed] = useState(false);
+    const [captioner] = useState(() => createCaptioner(setCaption));
+    useEffect(() => captioner.stop, [captioner]);
 
     const speakResponse = async (text: string) => {
         if (!text) return;
@@ -361,7 +364,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
 
         try {
             const chunks = paceForSpeech(speechText);
-            setCaption(chunks[0] || '');
+            captioner.queue(chunks[0] || '', speechRateRef.current || 1);
             setSpeechFailed(!('speechSynthesis' in window));
             console.log('DEBUG: Speaking AI response via Web Speech API:', speechText);
 
@@ -419,11 +422,14 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
 
                 utterances.forEach((utterance, i) => {
                     utterance.onstart = () => {
-                        setCaption(chunks[i]);
+                        captioner.start(chunks[i], utterance.rate);
+                    };
+                    utterance.onboundary = (e) => {
+                        if (e.name === 'word') captioner.word(e.charIndex);
                     };
                 });
                 utterances[0].onstart = () => {
-                    setCaption(chunks[0]);
+                    captioner.start(chunks[0], utterances[0].rate);
                     console.log('DEBUG: AI speech playback started successfully.');
                     setIsAiSpeaking(true);
                     setVolume(0.8);
@@ -460,7 +466,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                     // Replaced by newer speech, which manages the microphone itself.
                     if (activeUtteranceRef.current !== lastUtterance) return;
                     console.warn('DEBUG: Speech synthesis event note:', e);
-                    setCaption(speechText);
+                    captioner.showAll(speechText);
                     setSpeechFailed(true);
                     if (resumeTimerRef.current) {
                         clearInterval(resumeTimerRef.current);
@@ -488,7 +494,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
             }
         } catch (error) {
             console.error('DEBUG: Speech synthesis error:', error);
-            setCaption(speechText);
+            captioner.showAll(speechText);
             setSpeechFailed(true);
             isAiSpeakingRef.current = false;
             setIsAiSpeaking(false);
