@@ -26,6 +26,7 @@ import { useGroqVoice } from "@/hooks/useGroqVoice";
 import { useInterviewVision } from "@/hooks/useInterviewVision";
 import { enterFullscreen, useCollegeProctoring } from "@/hooks/useCollegeProctoring";
 import { GazeWarning } from "@/components/college/GazeWarning";
+import { ProctoringNotice } from "@/components/college/ProctoringNotice";
 import { ProctoringOverlay } from "@/components/college/ProctoringOverlay";
 import { useTokenCounter } from "@/contexts/TokenContext";
 import { StandardVoiceBrain } from "@/services/voice/StandardVoiceBrain";
@@ -247,6 +248,7 @@ export default function CollegeAssessmentSession() {
   const [timeLeftSeconds, setTimeLeftSeconds] = useState(45 * 60);
   const timeLeftRef = useRef(timeLeftSeconds);
   timeLeftRef.current = timeLeftSeconds;
+  const [showProctoringNotice, setShowProctoringNotice] = useState(false);
   const [showMandatoryFeedback, setShowMandatoryFeedback] = useState(false);
   const [hasCompletedFeedback, setHasCompletedFeedback] = useState(false);
 
@@ -1504,7 +1506,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
           /* --- 1-ON-1 CONVERSATIONAL PRO VOICE & VISION STUDIO --- */
           <div className="flex-1 flex flex-col gap-4">
             {/* 1-on-1 Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 items-stretch mb-2 sm:mb-5 md:h-[56vh] md:min-h-[340px] md:max-h-[540px]">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 items-stretch md:mt-[clamp(0.25rem,calc(16vh-6.25rem),3.25rem)] mb-2 sm:mb-5 md:h-[56vh] md:min-h-[340px] md:max-h-[540px]">
               {/* Tile 1: AI Interviewer */}
               <div className="relative bg-card/90 border border-border/80 rounded-3xl overflow-hidden shadow-xl flex flex-col items-center justify-end min-h-[320px] p-6">
                 <div className="absolute top-4 left-4 z-20 flex items-center gap-2 bg-background/90 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-border/80 text-xs font-bold text-foreground">
@@ -1649,21 +1651,8 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                     />
                   </label>
                 )}
-                <div className="max-w-xl rounded-2xl border border-border bg-card p-4 text-sm leading-relaxed">
-                  <p className="font-semibold">This interview is proctored</p>
-                  <ul className="mt-1.5 list-disc space-y-1 pl-5 text-muted-foreground">
-                    <li>It runs in full screen. Leaving full screen, switching tabs or windows, minimising, reloading, or taking a screenshot gives you a warning.</li>
-                    <li>At {MAX_WARNINGS} warnings the interview ends, and we review what happened.</li>
-                    <li>A working camera is required and stays on. We record your video and track where you look, so keep your eyes on the screen.</li>
-                  </ul>
-                  {proctoring.warnings > 0 && (
-                    <p className="mt-2 font-semibold text-rose-700 dark:text-rose-400">
-                      You already have {proctoring.warnings} of {MAX_WARNINGS} warnings.
-                    </p>
-                  )}
-                </div>
                 <Button
-                  onClick={handleStartCollegeInterview}
+                  onClick={() => setShowProctoringNotice(true)}
                   disabled={status === LiveStatus.CONNECTING || loading || isReadingResume}
                   size="lg"
                   className="h-14 px-8 rounded-2xl bg-[#0F6B38] hover:bg-[#0B572D] text-white font-bold text-sm shadow-xl shadow-[#0F6B38]/30 transition-all hover:scale-105 active:scale-95 flex items-center gap-2.5 cursor-pointer"
@@ -1957,6 +1946,13 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
           setHasCompletedFeedback(true);
           setShowMandatoryFeedback(false);
         }}
+      />
+
+      <ProctoringNotice
+        open={showProctoringNotice}
+        onOpenChange={setShowProctoringNotice}
+        warnings={proctoring.warnings}
+        onAccept={handleStartCollegeInterview}
       />
 
       <ProctoringOverlay
