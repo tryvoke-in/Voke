@@ -2,7 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { getAdminClient, jsonResponse, rateLimit, requireUser, tooManyRequests } from "../_shared/auth.ts";
 import { callGeminiPipeline } from "../_shared/gemini-pipeline.ts";
 import { callGroqWithRotation } from "../_shared/groq-key-pool.ts";
-import { answeredTopics, cleanText, evaluate, type ModelRequest, nextTurn } from "./core.ts";
+import { answeredTopics, cleanLines, cleanText, evaluate, type ModelRequest, nextTurn } from "./core.ts";
 import { GROQ_MODEL } from "../_shared/groq-model.ts";
 
 const corsHeaders = {
@@ -45,7 +45,7 @@ async function loadDrive(driveId: unknown) {
     .eq("email", `${id}@drives.voke.internal`).eq("status", "college_drive_record").maybeSingle();
   if (error) throw error;
   const drive = data ? JSON.parse((data as { phone_number: string }).phone_number) : null;
-  return drive?.interviewType === "business_thinking" ? drive : null;
+  return ["business_thinking", "job_description"].includes(drive?.interviewType) ? drive : null;
 }
 
 Deno.serve(async (req: Request) => {
@@ -64,10 +64,15 @@ Deno.serve(async (req: Request) => {
     const drive = await loadDrive(body.driveId);
     if (!drive) return reply({ error: "Interview not found." }, 404);
 
+    const job = drive.interviewType === "job_description"
+      ? { role: cleanText(drive.targetRole, 120) || "the role described", description: cleanLines(drive.jobDescription, 6000) }
+      : undefined;
+    if (job && !job.description) return reply({ error: "This interview has no job description." }, 409);
+
     if (action === "evaluate") {
       if (answeredTopics(body.messages).length === 0) return reply({ error: "There are no answers to score." }, 400);
       try {
-        return reply(await evaluate(body.messages, callModel));
+        return reply(await evaluate(body.messages, callModel, job));
       } catch (err) {
         console.error("[business-interview] scoring failed:", err);
         return reply({ error: "Scoring is not available right now. Please try again.", retryable: true }, 503);
@@ -75,6 +80,7 @@ Deno.serve(async (req: Request) => {
     }
 
     return reply(await nextTurn(body.messages, {
+      job,
       studentName: cleanText(body.studentName, 60) || "there",
       collegeName: cleanText(drive.collegeName, 120) || "your college",
       focus: cleanText(drive.instructions, 800),

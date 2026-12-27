@@ -154,7 +154,8 @@ const CollegeDriveDetails: React.FC = () => {
     (drive.interviewUrl ? drive.interviewUrl.replace(/^https?:\/\/[^/]+/, currentOrigin) : null) ||
     `${currentOrigin}/college/assessment/${drive.id}?role=${encodeURIComponent(drive.targetRole)}`;
 
-  const isBusinessTrack = drive.interviewType === "business_thinking";
+  const isJobTrack = drive.interviewType === "job_description";
+  const isAiLedTrack = drive.interviewType === "business_thinking" || isJobTrack;
   const customQuestions: CollegeCustomQuestion[] =
     drive.customQuestions && drive.customQuestions.length > 0
       ? drive.customQuestions
@@ -396,7 +397,14 @@ const CollegeDriveDetails: React.FC = () => {
         </Table>
       </section>
 
-      {isBusinessTrack && (
+      {isJobTrack && (
+        <section className="mt-6 rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(40,33,26,0.03)] p-4 md:p-5">
+          <h2 className="text-base font-semibold">Job description</h2>
+          <p className="mt-1 text-sm text-muted-foreground">The AI asks each student questions from this and scores them against it.</p>
+          <p className="mt-4 max-h-80 max-w-[75ch] overflow-y-auto whitespace-pre-line break-words text-sm leading-relaxed">{drive.jobDescription}</p>
+        </section>
+      )}
+      {isAiLedTrack && !isJobTrack && (
         <section className="mt-6 rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(40,33,26,0.03)] p-4 md:p-5">
           <h2 className="text-base font-semibold">Questions are created by the AI</h2>
           <p className="mt-2 max-w-[75ch] text-sm leading-relaxed text-muted-foreground">
@@ -408,7 +416,7 @@ const CollegeDriveDetails: React.FC = () => {
       )}
 
       {/* Uploaded Question Bank */}
-      {!isBusinessTrack && <section className="mt-6 overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(40,33,26,0.03)]">
+      {!isAiLedTrack && <section className="mt-6 overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(40,33,26,0.03)]">
         <button
           type="button"
           aria-expanded={isQuestionsExpanded}
@@ -574,7 +582,7 @@ const CollegeDriveDetails: React.FC = () => {
                 </p>
               </div>
 
-              <ThinkingProfile scores={liveReportCandidate.detailedScores?.thinking} />
+              <ThinkingProfile scores={liveReportCandidate.detailedScores?.thinking} forJob={isJobTrack} />
 
               <ProctoringReview
                 proctoring={liveReportCandidate.proctoring}

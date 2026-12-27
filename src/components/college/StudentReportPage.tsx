@@ -36,7 +36,7 @@ interface Props {
 
 const SAME_INTERVIEW_MS = 180_000;
 const TYPE_LABELS: Record<string, string> = {
-  business_thinking: "Business (BBA)", role_hiring: "Role hiring", ambassador: "Ambassador", technical: "Technical",
+  business_thinking: "Business (BBA)", job_description: "Job description", role_hiring: "Role hiring", campus_ambassador: "Ambassador", technical: "Technical",
 };
 const VIEWS: { id: View; label: string }[] = [
   { id: "overview", label: "Overview" }, { id: "recording", label: "Recording" }, { id: "questions", label: "Questions" }, { id: "proctoring", label: "Proctoring" },
@@ -285,7 +285,7 @@ function AttemptReport({ attempt, report, student, displayName, view, onView }: 
             {attempt.improvements.length > 0 && <Panel title="Work on next" icon={<Target className="h-4 w-4 text-amber-600 dark:text-amber-400" />}><Points items={attempt.improvements} /></Panel>}
           </div>
         )}
-        <ThinkingProfile scores={attempt.detailedScores?.thinking} />
+        <ThinkingProfile scores={attempt.detailedScores?.thinking} forJob={attempt.type === "job_description"} />
         {skills.length > 0 && (
           <Panel title="Skills">
             <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">

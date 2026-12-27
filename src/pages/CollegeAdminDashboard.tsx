@@ -897,7 +897,7 @@ const CollegeAdminDashboard = () => {
                     <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
                       <span>{drive.durationMinutes} mins</span>
                       <span>Benchmark: {drive.passingScore}%</span>
-                      <span>{drive.interviewType === "business_thinking" ? "Business Thinking • AI-made questions" : `${drive.customQuestions?.length || 0} Questions Selected`}</span>
+                      <span>{drive.interviewType === "business_thinking" ? "Business Thinking • AI-made questions" : drive.interviewType === "job_description" ? "Questions from your job description" : `${drive.customQuestions?.length || 0} Questions Selected`}</span>
                       <span>Window: {drive.scheduledDate} → {drive.deadlineDate}</span>
                     </p>
                     {drive.targetCompanies && drive.targetCompanies.length > 0 && (
