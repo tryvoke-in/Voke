@@ -2,7 +2,7 @@ import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
-import HumanInterviews from "@/components/college/HumanInterviews";
+import { HumanInterviewList } from "@/components/college/HumanInterviews";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -52,7 +52,6 @@ type DashboardTab = Exclude<CollegePortalSection, "profile">;
 const SECTION_TITLES: Record<DashboardTab, string> = {
   students: "Registered Students",
   drives: "Scheduled Interviews",
-  interviews: "Human Interviews",
   analytics: "Placement Analytics"
 };
 
@@ -76,7 +75,7 @@ const CollegeAdminDashboard = () => {
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab");
-  const activeTab: DashboardTab = requestedTab === "drives" || requestedTab === "interviews" || requestedTab === "analytics" ? requestedTab : "students";
+  const activeTab: DashboardTab = requestedTab === "drives" || requestedTab === "analytics" ? requestedTab : "students";
   const [college, setCollege] = useState<College | null>(() => collegeService.getCollegeSession());
   const currentCollege = college;
   const [savedView] = useState(() => collegeService.readDashboardView());
@@ -838,7 +837,7 @@ const CollegeAdminDashboard = () => {
         </section>
       )}
 
-      {activeTab === "interviews" && <HumanInterviews />}
+      {activeTab === "drives" && <HumanInterviewList key={String(scheduleModalOpen)} />}
 
       {/* Scheduled placement drives */}
       {activeTab === "drives" && (

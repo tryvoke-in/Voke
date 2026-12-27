@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -26,10 +26,30 @@ export default function InterviewReport({ info, calls, notes, onChange }: Props)
     setStrengths(report.strengths.join("\n"));
     setImprovements(report.improvements.join("\n"));
   };
-  // A report made in another tab appears here, without overwriting edits in progress.
+  // A report made elsewhere (the video analysis, another tab) appears here.
+  const serverReport = JSON.stringify(info.report ?? null);
+  const analysing = info.analysis === "running";
+  const previous = useRef(info.analysis);
   useEffect(() => {
-    if (!draft && info.report) fill(info.report);
-  }, [info.report, draft]);
+    const finished = previous.current === "running" && info.analysis === "done";
+    previous.current = info.analysis;
+    if (info.report && (!draft || finished)) fill(info.report);
+  }, [serverReport, info.analysis]);
+
+  const player = useRef<HTMLVideoElement>(null);
+  const [part, setPart] = useState(0);
+  const seek = useRef(0);
+  const videos = info.videos || [];
+  // Signed links change on every refresh, so the player only follows the chosen part.
+  const [source, setSource] = useState("");
+  useEffect(() => {
+    if (videos[part]) setSource(videos[part]);
+  }, [part, videos.length]);
+  const jump = (index: number, seconds: number) => {
+    seek.current = seconds;
+    if (index === part && player.current) player.current.currentTime = seconds;
+    else setPart(index);
+  };
 
   const run = async (action: () => Promise<unknown>, done: string) => {
     setBusy(true);
@@ -61,14 +81,49 @@ export default function InterviewReport({ info, calls, notes, onChange }: Props)
       </div>
       <p className="text-xs text-muted-foreground">{info.lines?.length || 0} parts of speech noted. AI can be wrong: check before sending.</p>
 
+      {videos.length > 0 && (
+        <div className="space-y-2">
+          <video ref={player} src={source} controls playsInline className="w-full rounded-lg bg-black"
+            onLoadedMetadata={(e) => { e.currentTarget.currentTime = seek.current; seek.current = 0; }} />
+          <div className="flex flex-wrap items-center gap-2">
+            {videos.map((_, i) => (
+              <Button key={i} size="sm" variant={i === part ? "default" : "outline"} onClick={() => jump(i, 0)}>Part {i + 1}</Button>
+            ))}
+            <Button size="sm" variant="secondary" className="ml-auto" disabled={busy || analysing}
+              onClick={() => run(() => calls.analyse(notes), "The AI is watching the video.")}>
+              {analysing ? "AI is watching..." : "Analyse video"}
+            </Button>
+          </div>
+          {analysing && <p className="text-xs text-muted-foreground">This can take a few minutes. The report appears here by itself.</p>}
+          {info.analysis === "failed" && <p className="text-xs text-destructive">Video analysis failed: {info.analysisError} Try again.</p>}
+        </div>
+      )}
+
       {draft && (
         <>
           <p className="text-muted-foreground">
-            Technical {draft.scores.technical ?? "–"}/10 · Problem solving {draft.scores.problemSolving ?? "–"}/10 · Communication {draft.scores.communication ?? "–"}/10
+            {(Array.isArray(draft.scores) ? draft.scores : []).map((s) => `${s.name} ${s.score ?? "–"}/10`).join(" · ")}
           </p>
           <label className="block space-y-1">Summary for the college
             <Textarea rows={4} value={draft.summary} onChange={(e) => setDraft({ ...draft, summary: e.target.value })} />
           </label>
+          {([["What was said", draft.verbal], ["Way of speaking", draft.speaking], ["Body language", draft.nonverbal], ["Alerts", draft.alerts]] as const)
+            .map(([title, items]) => !!items?.length && (
+              <div key={title}>
+                <h3 className={`font-medium ${title === "Alerts" ? "text-destructive" : ""}`}>{title}</h3>
+                <ul className="list-disc pl-5">{items.map((x, i) => <li key={i}>{x}</li>)}</ul>
+              </div>
+            ))}
+          {!!draft.timeline?.length && (
+            <div>
+              <h3 className="font-medium">Timeline (click to watch)</h3>
+              {draft.timeline.map((t, i) => (
+                <button key={i} type="button" className="block text-left hover:underline" onClick={() => jump(t.part - 1, t.seconds)}>
+                  <b>Part {t.part}, {Math.floor(t.seconds / 60)}:{String(t.seconds % 60).padStart(2, "0")}</b> {t.note}
+                </button>
+              ))}
+            </div>
+          )}
           {draft.questions.length > 0 && (
             <details>
               <summary className="cursor-pointer font-medium">Questions and answers</summary>

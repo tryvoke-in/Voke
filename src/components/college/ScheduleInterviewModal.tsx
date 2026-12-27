@@ -12,6 +12,8 @@ import { College, CollegeStudent, CollegeCustomQuestion, CollegeScheduledDrive, 
 import { toast } from "sonner";
 import * as XLSX from "xlsx";
 
+import { HumanInterviewForm } from "@/components/college/HumanInterviewForm";
+
 interface ScheduleInterviewModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -223,6 +225,8 @@ export const ScheduleInterviewModal = ({
   onDriveCreated,
   existingDrive
 }: ScheduleInterviewModalProps) => {
+  const [human, setHuman] = useState(false);
+  useEffect(() => { if (!isOpen) setHuman(false); }, [isOpen]);
   const [driveTrack, setDriveTrack] = useState<"technical" | "business" | "role_hiring" | "ambassador">(() => {
     if (existingDrive) {
       if (existingDrive.interviewType === "business_thinking") return "business";
@@ -1082,6 +1086,18 @@ export const ScheduleInterviewModal = ({
           <DialogDescription className="sr-only">{college.name}</DialogDescription>
         </header>
 
+        {!existingDrive && (
+          <div className="flex shrink-0 justify-center gap-2 px-4 pb-2" role="group" aria-label="Who takes the interview">
+            <Button type="button" size="sm" variant={human ? "outline" : "default"} onClick={() => setHuman(false)}>AI interviewer</Button>
+            <Button type="button" size="sm" variant={human ? "default" : "outline"} onClick={() => setHuman(true)}>Real interviewer</Button>
+          </div>
+        )}
+
+        {human && !existingDrive ? (
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="mx-auto max-w-4xl"><HumanInterviewForm onCreated={onClose} /></div>
+          </div>
+        ) : (
         <form
           noValidate
           onSubmit={handleFormSubmit}
@@ -1382,6 +1398,7 @@ export const ScheduleInterviewModal = ({
             <Button type="submit" disabled={isSubmitting} className="h-11 w-full rounded-xl bg-primary text-sm font-semibold text-primary-foreground hover:bg-primary/90">{submitLabel}</Button>
           </div>
         </form>
+        )}
       </DialogContent>
     </Dialog>
   );

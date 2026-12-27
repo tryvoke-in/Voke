@@ -17,8 +17,12 @@ import * as interviews from "./interviews.ts";
 import * as room from "./room.ts";
 import type { Ai } from "./ai.ts";
 import type { Mail } from "./notify.ts";
+import type { Videos } from "./videos.ts";
 
 export interface Deps {
+  videos: Videos;
+  watch: room.Watch;
+  background: (job: Promise<unknown>) => void;
   ai: Ai;
   mail: Mail;
   /** Service-role Supabase client. */
@@ -876,7 +880,7 @@ async function studentInterview(deps: Deps, body: Json): Promise<Json> {
   }
   const mayBook = (collegeId: string) => mayBookInterview(deps, email, collegeId);
   if (body.action === "interview_book") return interviews.bookSlot(deps.db, deps.mail, body, email, body.name, mayBook);
-  if (body.action === "interview_cancel") return interviews.cancelBooking(deps.db, deps.mail, body.planId, email, mayBook);
+  if (body.action === "interview_cancel") return interviews.cancelBooking(deps.db, deps.mail, deps.videos, body.planId, email, mayBook);
   return interviews.viewPlan(deps.db, body.planId, email, mayBook);
 }
 
@@ -898,7 +902,9 @@ async function roomRequest(deps: Deps, body: Json): Promise<Json> {
       }
       return { saved: true };
     }
-    default: return room.roomInfo(deps.db, body, caller);
+    case "room_upload": return room.uploadUrl(deps.db, deps.videos, body, caller);
+    case "room_analyse": return room.startAnalysis(deps.db, deps.videos, deps.watch, deps.background, body, caller);
+    default: return room.roomInfo(deps.db, deps.videos, body, caller);
   }
 }
 
@@ -930,7 +936,19 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
     case "room_audio":
     case "room_report":
     case "room_save":
+    case "room_upload":
+    case "room_analyse":
       return roomRequest(deps, body);
+
+    case "panel_view":
+    case "panel_act": {
+      const user = await deps.getUser();
+      const email = lower(user?.email);
+      const collegeId = await readToken(deps, body.token);
+      return body.action === "panel_act"
+        ? interviews.panelAct(deps.db, deps.mail, deps.videos, body, email, collegeId)
+        : interviews.panelView(deps.db, body.planId, email, collegeId);
+    }
 
     case "interview_view":
     case "interview_book":
@@ -982,13 +1000,13 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
     case "delete_drive":
       return deleteDrive(deps, college, colleges, body.driveId);
     case "interview_plans":
-      return interviews.listPlans(db, college.id);
+      return interviews.listPlans(db, college.id, deps.videos, deps.background);
     case "create_interview_plan":
       return interviews.createPlan(db, college, body.plan);
     case "delete_interview_plan":
-      return interviews.deletePlan(db, deps.mail, college.id, body.planId);
+      return interviews.deletePlan(db, deps.mail, deps.videos, college.id, body.planId);
     case "decide_interview_slot":
-      return interviews.decideSlot(db, deps.mail, college.id, body);
+      return interviews.decideSlot(db, deps.mail, deps.videos, college.id, body);
     default:
       return updateProfile(deps, row, colleges, body.updates);
   }

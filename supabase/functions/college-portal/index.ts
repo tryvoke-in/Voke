@@ -3,6 +3,8 @@ import { clientIp, getAdminClient, getAuthUser, jsonResponse, rateLimit } from "
 import { ApiError, handleCollegeRequest } from "./handler.ts";
 import { groqAi } from "./ai.ts";
 import { createMail } from "./notify.ts";
+import { createVideos } from "./videos.ts";
+import { watchInterview } from "./gemini.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -31,6 +33,9 @@ Deno.serve(async (req: Request) => {
       allow: rateLimit,
       ip: clientIp(req),
       ai: groqAi,
+      videos: createVideos(getAdminClient()),
+      watch: watchInterview,
+      background: (job) => (globalThis as any).EdgeRuntime?.waitUntil(job),
       mail: createMail(Deno.env.get("RESEND_API_KEY"), Deno.env.get("MAIL_FROM") || "Voke <noreply@tryvoke.in>"),
     });
     return jsonResponse({ success: true, ...data }, 200, corsHeaders);

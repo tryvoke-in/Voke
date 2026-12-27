@@ -1,4 +1,5 @@
 import { callPortal } from "@/services/collegeService";
+import { supabase } from "@/integrations/supabase/client";
 
 export interface CollegeSlot {
   id: string;
@@ -23,20 +24,49 @@ export interface StudentInterview {
   slots: { id: string; startsAt: string; status: "free" | "on_hold" | "booked"; mine: boolean; meetingLink: string | null }[];
 }
 
+export const INTERVIEW_FORMATS = [
+  { id: "technical", label: "Technical (B.Tech, MCA)" },
+  { id: "management", label: "MBA / Management" },
+  { id: "marketing", label: "Marketing / Sales" },
+  { id: "finance", label: "Finance" },
+  { id: "hr", label: "HR round" },
+  { id: "design", label: "Design" },
+  { id: "other", label: "Other (type your own scores)" },
+];
+
+export interface PanelSlot {
+  id: string;
+  startsAt: string;
+  status: "free" | "requested" | "confirmed";
+  studentName: string | null;
+  studentEmail: string | null;
+  joined: boolean;
+  hasReport: boolean;
+  sent: boolean;
+  decision: string | null;
+}
+export interface PanelView {
+  plan: { id: string; role: string; collegeName: string; durationMin: number; interviewers: string[] };
+  you: string;
+  slots: PanelSlot[];
+}
+export const viewPanel = (planId: string) => callPortal<PanelView>("panel_view", { planId });
+export const actPanel = (planId: string, input: { decision: "confirm" | "release" | "add" | "remove"; slotId?: string; studentEmail?: string; startsAt?: string }) =>
+  callPortal<PanelView>("panel_act", { planId, ...input });
+export const panelLink = (planId: string) => `${window.location.origin}/college/interviewer/${planId}`;
+
 export const interviewLink = (planId: string) => `${window.location.origin}/college/interview/${planId}`;
 
 export const formatSlot = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
-/** Every start time between the two dates, within the daily hours, in the browser's time zone. */
-export function buildStartTimes(input: {
-  from: string; to: string; dayStart: string; dayEnd: string; durationMin: number; breakMin: number;
+/** Every start time on the chosen days, within the daily hours, in the browser's time zone. */
+export function buildStartTimes({ days, dayStart, dayEnd, durationMin, breakMin }: {
+  days: Date[]; dayStart: string; dayEnd: string; durationMin: number; breakMin: number;
 }): string[] {
-  const { from, to, dayStart, dayEnd, durationMin, breakMin } = input;
   const times: string[] = [];
-  if (!from || !to || !dayStart || !dayEnd || !(durationMin > 0) || !(breakMin >= 0)) return times;
-  const last = new Date(`${to}T00:00`);
-  for (const day = new Date(`${from}T00:00`); day <= last && times.length <= 300; day.setDate(day.getDate() + 1)) {
+  if (!dayStart || !dayEnd || !(durationMin > 0) || !(breakMin >= 0)) return times;
+  for (const day of [...days].sort((a, b) => a.getTime() - b.getTime())) {
     const at = (clock: string) => {
       const [h, m] = clock.split(":").map(Number);
       return new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m).getTime();
@@ -49,7 +79,7 @@ export function buildStartTimes(input: {
 }
 
 export const listInterviewPlans = () => callPortal<{ plans: InterviewPlan[] }>("interview_plans").then((d) => d.plans);
-export const createInterviewPlan = (plan: { role: string; interviewerName: string; interviewerEmail: string; durationMin: number; startTimes: string[] }) =>
+export const createInterviewPlan = (plan: { role: string; interviewerName: string; interviewerEmails: string[]; format: string; criteria: string[]; durationMin: number; startTimes: string[] }) =>
   callPortal<{ planId: string }>("create_interview_plan", { plan });
 export const deleteInterviewPlan = (planId: string) => callPortal("delete_interview_plan", { planId });
 export const decideInterviewSlot = (input: { slotId: string; studentEmail: string; decision: "confirm" | "release"; meetingLink?: string }) =>
@@ -65,12 +95,20 @@ export interface Report {
   studentSummary: string;
   strengths: string[];
   improvements: string[];
-  scores: { technical: number | null; problemSolving: number | null; communication: number | null };
+  scores: { name: string; score: number | null }[];
   questions: { question: string; answer: string; comment: string }[];
+  verbal?: string[];
+  speaking?: string[];
+  nonverbal?: string[];
+  alerts?: string[];
+  timeline?: { part: number; seconds: number; note: string }[];
 }
 
 export interface RoomInfo {
   isHost: boolean;
+  myName: string;
+  planId: string;
+  otherNotes?: { author: string; text: string }[];
   open: boolean;
   startsAt: string;
   durationMin: number;
@@ -82,6 +120,9 @@ export interface RoomInfo {
   roomId: string | null;
   meetingLink: string | null;
   report?: Report | null;
+  analysis?: "running" | "done" | "failed" | null;
+  analysisError?: string | null;
+  videos?: string[];
   privateNotes?: string;
   decision?: string | null;
   released?: boolean;
@@ -89,10 +130,16 @@ export interface RoomInfo {
   result?: { summary: string; strengths: string[]; improvements: string[]; decision: string };
 }
 
-export const roomCalls = (slotId: string, hostKey?: string) => {
-  const base = { slotId, hostKey };
+export const roomCalls = (slotId: string) => {
+  const base = { slotId };
   return {
     info: () => callPortal<RoomInfo>("room_info", base),
+    analyse: (privateNotes: string) => callPortal("room_analyse", { ...base, privateNotes }),
+    saveVideo: async (part: Blob, mime: string) => {
+      const target = await callPortal<{ path: string; token: string }>("room_upload", { ...base, mime });
+      const { error } = await supabase.storage.from("interview-videos").uploadToSignedUrl(target.path, target.token, part, { contentType: mime });
+      if (error) throw error;
+    },
     consent: (allow: boolean) => callPortal("room_consent", { ...base, allow }),
     audio: (audio: string, mime: string, ageMs: number) => callPortal("room_audio", { ...base, audio, mime, ageMs }),
     report: (privateNotes: string) => callPortal<{ report: Report }>("room_report", { ...base, privateNotes }),

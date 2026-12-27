@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 
+export interface Person { id: string; name: string; host: boolean; stream: MediaStream | null }
+
 const PART_MS = 30_000;
+const VIDEO_PART_MS = 120_000;
 /** Quieter than this for a whole part means nobody spoke; Whisper invents words for silence. */
 const SPEECH_LEVEL = 0.02;
 
@@ -14,18 +17,27 @@ const toBase64 = (blob: Blob) =>
   });
 
 /**
- * A two-person video call, browser to browser. Supabase Realtime only passes the
+ * A video call between the candidate and up to five interviewers, browser to browser
+ * (every pair is connected directly). Supabase Realtime only passes the
  * connection details, on a channel named after the booking's secret room ID.
  * With `sendNotes`, this side's own microphone is also sent out in short parts.
  */
 export function useInterviewCall(
   roomId: string | null,
   isHost: boolean,
+  myName: string,
   joined: boolean,
   sendNotes: ((audio: string, mime: string, ageMs: number) => Promise<unknown>) | null,
+  saveVideo: ((part: Blob, mime: string) => Promise<unknown>) | null = null,
 ) {
+  const [ended, setEnded] = useState(false);
+  const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const video = useRef(saveVideo);
+  video.current = saveVideo;
+  // Parts are uploaded one after another, so their numbers follow the order they were recorded in.
+  const uploads = useRef(Promise.resolve());
   const [local, setLocal] = useState<MediaStream | null>(null);
-  const [remote, setRemote] = useState<MediaStream | null>(null);
+  const [people, setPeople] = useState<Person[]>([]);
   const [error, setError] = useState("");
   const [muted, setMuted] = useState(false);
   const [cameraOff, setCameraOff] = useState(false);
@@ -34,6 +46,7 @@ export function useInterviewCall(
 
   useEffect(() => {
     if (!joined) return;
+    setEnded(false);
     let stream: MediaStream | null = null;
     let stopped = false;
     navigator.mediaDevices.getUserMedia({ video: true, audio: { echoCancellation: true, noiseSuppression: true } })
@@ -52,72 +65,98 @@ export function useInterviewCall(
 
   useEffect(() => {
     if (!local || !roomId) return;
-    let peer: RTCPeerConnection | null = null;
-    let waiting: RTCIceCandidateInit[] = [];
-    const me = isHost ? "host" : "guest";
+    const me = crypto.randomUUID();
+    const peers = new Map<string, { pc: RTCPeerConnection; waiting: RTCIceCandidateInit[] }>();
     const channel = supabase.channel(`interview-${roomId}`);
-    const emit = (kind: string, data?: unknown) =>
-      channel.send({ type: "broadcast", event: "signal", payload: { from: me, kind, data } });
+    channelRef.current = channel;
+    const emit = (kind: string, to?: string, data?: unknown) =>
+      channel.send({ type: "broadcast", event: "signal", payload: { from: me, to, kind, data, name: myName, host: isHost } });
 
-    const connect = () => {
-      peer?.close();
-      waiting = [];
-      const pc = new RTCPeerConnection({ iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }] });
-      local.getTracks().forEach((t) => pc.addTrack(t, local));
-      pc.onicecandidate = (e) => e.candidate && emit("ice", e.candidate.toJSON());
-      pc.ontrack = (e) => setRemote(e.streams[0]);
-      pc.onconnectionstatechange = () => {
-        if (pc !== peer) return;
-        if (pc.connectionState === "failed") setError("The video could not connect on this network. Try another network or use the meeting link.");
-        if (pc.connectionState === "connected") setError("");
-        if (["disconnected", "closed", "failed"].includes(pc.connectionState)) setRemote(null);
-      };
-      return (peer = pc);
+    const update = (id: string, change: Partial<Person> | null) =>
+      setPeople((list) => {
+        if (!change) return list.filter((p) => p.id !== id);
+        const old = list.find((p) => p.id === id);
+        const next = { id, name: "", host: false, stream: null, ...old, ...change };
+        return old ? list.map((p) => (p.id === id ? next : p)) : [...list, next];
+      });
+
+    const drop = (id: string) => {
+      peers.get(id)?.pc.close();
+      peers.delete(id);
+      update(id, null);
     };
 
-    const handle = async (from: string, kind: string, data: any) => {
-      if (from === me) return;
-      if (kind === "host-here" && !isHost) return void emit("ready");
-      if (kind === "ready" && isHost) {
-        const pc = connect();
+    const connect = (id: string) => {
+      peers.get(id)?.pc.close();
+      const pc = new RTCPeerConnection({ iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }] });
+      const peer = { pc, waiting: [] as RTCIceCandidateInit[] };
+      peers.set(id, peer);
+      local.getTracks().forEach((t) => pc.addTrack(t, local));
+      pc.onicecandidate = (e) => e.candidate && emit("ice", id, e.candidate.toJSON());
+      pc.ontrack = (e) => update(id, { stream: e.streams[0] });
+      pc.onconnectionstatechange = () => {
+        if (peers.get(id)?.pc !== pc) return;
+        if (pc.connectionState === "failed") setError("Video could not connect to someone on this network. Try another network or use the meeting link.");
+        if (pc.connectionState === "connected") setError("");
+        if (pc.connectionState === "failed" || pc.connectionState === "closed") drop(id);
+        // A tab that vanished without saying goodbye is removed unless it comes back.
+        if (pc.connectionState === "disconnected") {
+          setTimeout(() => peers.get(id)?.pc === pc && pc.connectionState === "disconnected" && drop(id), 8000);
+        }
+      };
+      return peer;
+    };
+
+    const handle = async ({ from, to, kind, data, name, host }: any) => {
+      if (from === me || (to && to !== me)) return;
+      if (kind === "end") return void (!isHost && setEnded(true));
+      if (kind === "bye") return drop(from);
+      // Whoever was already in the room calls the newcomer, so only one side makes an offer.
+      if (kind === "hello") {
+        const { pc } = connect(from);
+        update(from, { name, host, stream: null });
         await pc.setLocalDescription(await pc.createOffer());
-        return void emit("offer", pc.localDescription?.toJSON());
+        return void emit("offer", from, pc.localDescription?.toJSON());
       }
-      if (kind === "offer" && !isHost) {
-        const pc = connect();
-        await pc.setRemoteDescription(data);
-        await pc.setLocalDescription(await pc.createAnswer());
-        emit("answer", pc.localDescription?.toJSON());
-      } else if (kind === "answer" && isHost && peer) {
-        await peer.setRemoteDescription(data);
-      } else if (kind === "ice") {
-        if (peer?.remoteDescription) await peer.addIceCandidate(data);
-        else waiting.push(data);
-        return;
-      } else if (kind === "bye") {
-        setRemote(null);
+      let peer = peers.get(from);
+      if (kind === "offer") {
+        peer = connect(from);
+        update(from, { name, host, stream: null });
+        await peer.pc.setRemoteDescription(data);
+        await peer.pc.setLocalDescription(await peer.pc.createAnswer());
+        emit("answer", from, peer.pc.localDescription?.toJSON());
+      } else if (kind === "answer" && peer) {
+        await peer.pc.setRemoteDescription(data);
+      } else if (kind === "ice" && peer) {
+        if (peer.pc.remoteDescription) await peer.pc.addIceCandidate(data);
+        else peer.waiting.push(data);
         return;
       }
-      for (const candidate of waiting.splice(0)) await peer?.addIceCandidate(candidate);
+      for (const candidate of peer?.waiting.splice(0) || []) await peer!.pc.addIceCandidate(candidate);
     };
 
     // Messages are handled one at a time so an ICE candidate never overtakes its offer.
     let queue = Promise.resolve();
     channel
       .on("broadcast", { event: "signal" }, ({ payload }) => {
-        queue = queue.then(() => handle(payload.from, payload.kind, payload.data)).catch((e) => console.warn("[call]", e));
+        queue = queue.then(() => handle(payload)).catch((e) => console.warn("[call]", e));
       })
       .subscribe((status) => {
-        if (status === "SUBSCRIBED") emit(isHost ? "host-here" : "ready");
+        if (status === "SUBSCRIBED") emit("hello");
       });
 
+    const leaving = () => emit("bye");
+    window.addEventListener("pagehide", leaving);
+
     return () => {
+      window.removeEventListener("pagehide", leaving);
       emit("bye");
-      peer?.close();
-      setRemote(null);
+      peers.forEach(({ pc }) => pc.close());
+      peers.clear();
+      setPeople([]);
       supabase.removeChannel(channel);
     };
-  }, [local, roomId, isHost]);
+  }, [local, roomId, isHost, myName]);
 
   const notesOn = !!sendNotes;
   useEffect(() => {
@@ -166,6 +205,73 @@ export function useInterviewCall(
     };
   }, [local, notesOn]);
 
+  // The candidate's browser records their camera with both voices mixed in.
+  const recordOn = !!saveVideo;
+  const mix = useRef<{ context: AudioContext; out: MediaStreamAudioDestinationNode } | null>(null);
+  useEffect(() => {
+    if (!local || !recordOn) return;
+    const mime = ["video/webm;codecs=vp8,opus", "video/webm", "video/mp4"].find((m) => MediaRecorder.isTypeSupported(m));
+    if (!mime) return;
+    const type = mime.split(";")[0];
+    const context = new AudioContext();
+    const out = context.createMediaStreamDestination();
+    context.createMediaStreamSource(local).connect(out);
+    context.resume();
+    mix.current = { context, out };
+    const stream = new MediaStream([...local.getVideoTracks(), ...out.stream.getAudioTracks()]);
+    let recorder: MediaRecorder;
+    let stopped = false;
+    const record = () => {
+      const parts: Blob[] = [];
+      recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 350_000, audioBitsPerSecond: 48_000 });
+      recorder.ondataavailable = (e) => parts.push(e.data);
+      recorder.onstop = () => {
+        if (!stopped) record();
+        const blob = new Blob(parts, { type });
+        if (blob.size < 20_000) return;
+        uploads.current = uploads.current.then(async () => {
+          for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+              await video.current?.(blob, type);
+              return;
+            } catch (e) {
+              console.warn("[recording]", (e as Error).message);
+              await new Promise((r) => setTimeout(r, 3000));
+            }
+          }
+        });
+      };
+      recorder.start();
+    };
+    record();
+    const rotate = setInterval(() => recorder.state === "recording" && recorder.stop(), VIDEO_PART_MS);
+    return () => {
+      stopped = true;
+      clearInterval(rotate);
+      if (recorder.state === "recording") recorder.stop();
+      mix.current = null;
+      context.close();
+    };
+  }, [local, recordOn]);
+
+  useEffect(() => {
+    const target = mix.current;
+    if (!target) return;
+    const sources = people
+      .filter((p) => p.stream?.getAudioTracks().length)
+      .map((p) => {
+        const source = target.context.createMediaStreamSource(p.stream!);
+        source.connect(target.out);
+        return source;
+      });
+    return () => sources.forEach((source) => source.disconnect());
+  }, [people, recordOn, local]);
+
+  /** Interviewer only: closes the call on the candidate's side too, so the last part is saved. */
+  const end = useCallback(() => {
+    channelRef.current?.send({ type: "broadcast", event: "signal", payload: { from: "host", kind: "end", host: true } });
+  }, []);
+
   const toggle = useCallback((kind: "audio" | "video") => {
     const track = local?.getTracks().find((t) => t.kind === kind);
     if (!track) return;
@@ -173,5 +279,5 @@ export function useInterviewCall(
     (kind === "audio" ? setMuted : setCameraOff)(!track.enabled);
   }, [local]);
 
-  return { local, remote, error, muted, cameraOff, toggle };
+  return { local, people, error, muted, cameraOff, toggle, ended, end };
 }

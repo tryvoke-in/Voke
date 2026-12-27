@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -25,10 +25,8 @@ function Video({ stream, muted, label }: { stream: MediaStream | null; muted?: b
 
 export default function CollegeInterviewRoom() {
   const { slotId = "" } = useParams();
-  const [params] = useSearchParams();
   const { pathname, search } = useLocation();
-  const hostKey = params.get("key") || undefined;
-  const calls = useMemo(() => roomCalls(slotId, hostKey), [slotId, hostKey]);
+  const calls = useMemo(() => roomCalls(slotId), [slotId]);
   const [info, setInfo] = useState<RoomInfo | null>(null);
   const [error, setError] = useState("");
   const [joined, setJoined] = useState(false);
@@ -51,7 +49,14 @@ export default function CollegeInterviewRoom() {
     return () => clearInterval(timer);
   }, [load]);
 
-  const call = useInterviewCall(info?.roomId ?? null, !!info?.isHost, joined && !!info?.open, info?.notes ? calls.audio : null);
+  const recording = !!info?.notes && !info.isHost;
+  const call = useInterviewCall(
+    info?.roomId ?? null, !!info?.isHost, info?.myName || "", joined && !!info?.open,
+    info?.notes ? calls.audio : null, recording ? calls.saveVideo : null,
+  );
+  useEffect(() => {
+    if (call.ended) setJoined(false);
+  }, [call.ended]);
 
   if (!info) {
     if (!error) return <VokeLoader message="Opening interview..." />;
@@ -63,9 +68,24 @@ export default function CollegeInterviewRoom() {
     );
   }
 
-  const consent = (allow: boolean) =>
-    calls.consent(allow).then(load).catch((e) => toast.error(e.message));
-  const other = info.isHost ? info.studentName : info.interviewerName;
+  // Joining is the candidate's agreement to the notice above the button.
+  const join = async () => {
+    try {
+      if (!info.isHost) await calls.consent(true);
+      setJoined(true);
+      await load();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  const endInterview = () => {
+    call.end();
+    setJoined(false);
+    toast.info("Waiting for the recording to finish uploading...");
+    // The candidate's last part needs a moment to arrive before the AI starts watching.
+    setTimeout(() => calls.analyse(notes).then(load).catch((e) => toast.error(e.message)), 30000);
+  };
 
   return (
     <main className="mx-auto max-w-5xl space-y-4 p-4 sm:p-6">
@@ -76,22 +96,14 @@ export default function CollegeInterviewRoom() {
         </p>
       </header>
 
-      {!info.isHost && info.open && (
-        <label className="flex items-start gap-2 rounded-xl border p-3 text-sm">
-          <input type="checkbox" className="mt-1" checked={info.notes} onChange={(e) => consent(e.target.checked)} />
-          <span>
-            I allow AI notes: what is said is turned into text to help write my interview report. Video and audio are not saved.
-            You can join without ticking this.
-          </span>
-        </label>
-      )}
-      {info.isHost && info.open && (
-        <p className="text-sm text-muted-foreground">
-          AI notes: {info.notes ? "on (the candidate allowed it)" : "off until the candidate allows it"}
+      {info.open && !joined && (
+        <p className="rounded-xl border p-3 text-sm">
+          This interview is recorded, and its video and sound are analysed by AI to write a report.
+          {!info.isHost && " By joining you agree to this."}
         </p>
       )}
 
-      {info.open && !joined && <Button onClick={() => setJoined(true)}>Join video call</Button>}
+      {info.open && !joined && <Button onClick={join}>Join video call</Button>}
       {!info.open && Date.parse(info.startsAt) > Date.now() && (
         <p className="rounded-xl border p-3 text-sm">The room opens 10 minutes before the interview.</p>
       )}
@@ -99,14 +111,18 @@ export default function CollegeInterviewRoom() {
       {joined && info.open && (
         <section className="space-y-3">
           <div className="grid gap-3 md:grid-cols-2">
-            <Video stream={call.remote} label={other} />
+            {call.people.map((p) => (
+              <Video key={p.id} stream={p.stream} label={`${p.name}${p.host ? " (interviewer)" : ""}`} />
+            ))}
             <Video stream={call.local} muted label="You" />
           </div>
+          {!call.people.length && <p className="text-sm text-muted-foreground">Waiting for others to join...</p>}
           {call.error && <p className="text-sm text-destructive">{call.error}</p>}
           <div className="flex gap-2">
             <Button size="sm" variant="outline" onClick={() => call.toggle("audio")}>{call.muted ? "Unmute" : "Mute"}</Button>
             <Button size="sm" variant="outline" onClick={() => call.toggle("video")}>{call.cameraOff ? "Camera on" : "Camera off"}</Button>
             <Button size="sm" variant="destructive" onClick={() => setJoined(false)}>Leave</Button>
+            {info.isHost && <Button size="sm" onClick={endInterview}>End interview and make report</Button>}
           </div>
         </section>
       )}
@@ -123,6 +139,9 @@ export default function CollegeInterviewRoom() {
             Your private notes (the candidate never sees these)
             <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={4} />
           </label>
+          {!!info.otherNotes?.length && info.otherNotes.map((n) => (
+            <p key={n.author} className="rounded-lg border p-2 text-sm"><b>{n.author}:</b> {n.text}</p>
+          ))}
           <InterviewReport info={info} calls={calls} notes={notes} onChange={load} />
         </section>
       )}
