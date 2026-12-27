@@ -1,4 +1,4 @@
-import React, { lazy, Suspense } from "react";
+import React, { lazy, Suspense, useEffect, useState } from "react";
 import { Routes, Route, Navigate, useParams, useSearchParams } from "react-router-dom";
 import Index from "./pages/Index";
 import { ProtectedRoute } from "./components/ProtectedRoute";
@@ -6,6 +6,8 @@ import CollegeInterviewBooking from "./pages/CollegeInterviewBooking";
 import CollegeInterviewRoom from "./pages/CollegeInterviewRoom";
 import CollegeInterviewerPanel from "./pages/CollegeInterviewerPanel";
 import { VokeLoader } from "./components/ui/VokeLoader";
+import { Button } from "./components/ui/button";
+import { reloadStuckPage } from "./lib/staleAssets";
 
 const CollegeAssessmentRoute: React.FC = () => {
   // All college placement, open-role hiring, and campus ambassador drives run inside the dedicated College Assessment module
@@ -72,9 +74,28 @@ const ResumeBuilder = lazy(() => import("./pages/ResumeBuilder"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 const Waitlist = lazy(() => import("./pages/Waitlist"));
 
-const PageFallback: React.FC = () => (
-  <VokeLoader message="Loading page..." />
-);
+const STUCK_AFTER_MS = 8000;
+
+const PageFallback: React.FC = () => {
+  const [stuck, setStuck] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (!reloadStuckPage()) setStuck(true);
+    }, STUCK_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
+  if (!stuck) return <VokeLoader message="Loading page..." />;
+  return (
+    <div className="flex min-h-screen w-full flex-col items-center justify-center gap-5 bg-background p-4">
+      <VokeLoader fullScreen={false} message="This is taking longer than usual. Please check your internet." />
+      <Button onClick={() => window.location.reload()} className="rounded-xl bg-[#0F6B38] font-semibold text-white hover:bg-[#0B572D]">
+        Reload
+      </Button>
+    </div>
+  );
+};
 
 export const AppRoutes: React.FC = () => {
   return (
