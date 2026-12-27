@@ -7,6 +7,22 @@ import {
   interviewLink, panelLink, listInterviewPlans, type CollegeSlot, type InterviewPlan,
 } from "@/services/interviewService";
 
+const roomPage = (slotId: string) => `${window.location.origin}/college/interview-room/${slotId}`;
+
+/** Where a booking stands, in the college's words. */
+function stateOf(slot: CollegeSlot, durationMin: number) {
+  const start = Date.parse(slot.starts_at);
+  if (slot.status === "requested") return start <= Date.now() ? "Not confirmed in time" : "Needs your confirmation";
+  if (slot.released_at) return `Feedback sent · ${slot.decision}`;
+  if (slot.report) return "Report to review";
+  if (!slot.ended_at && Date.now() <= start + durationMin * 60_000) return "Confirmed";
+  return slot.consent_at ? "Report pending" : "Student did not join";
+}
+
+/** Opens the college's own email app with the message written, as no email service is needed for that. */
+const mailTo = (to: string, subject: string, body: string) =>
+  `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+
 /** Booked times of every real-person interview, under the college's scheduled drives. */
 export function HumanInterviewList() {
   const [plans, setPlans] = useState<InterviewPlan[]>([]);
@@ -14,7 +30,11 @@ export function HumanInterviewList() {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => listInterviewPlans().then(setPlans).catch((e) => toast.error(e.message)), []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+    const timer = setInterval(load, 30000);
+    return () => clearInterval(timer);
+  }, [load]);
 
   const run = async (action: () => Promise<unknown>, done: string) => {
     setBusy(true);
@@ -56,13 +76,21 @@ export function HumanInterviewList() {
                 <h3 className="font-semibold">{plan.role} · {plan.interviewer_name}</h3>
                 <p className="text-xs text-muted-foreground">{booked.length} of {plan.slots.length} times taken</p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" onClick={() => copy(plan.id)}>Copy student link</Button>
                 <Button size="sm" variant="outline"
                   onClick={() => navigator.clipboard.writeText(panelLink(plan.id))
                     .then(() => toast.success("Interviewer link copied. They sign in with their official email."))}>
                   Copy interviewer link
                 </Button>
+                {!!plan.interviewer_emails?.length && (
+                  <Button size="sm" variant="outline" asChild>
+                    <a href={mailTo(plan.interviewer_emails.join(","), `${plan.role} interviews on Voke`,
+                      `Hello,\n\nYou are on the interview panel for ${plan.role}. Sign in with this email address to see the times and join:\n${panelLink(plan.id)}`)}>
+                      Email interviewers
+                    </a>
+                  </Button>
+                )}
                 <Button size="sm" variant="ghost" disabled={busy}
                   onClick={() => window.confirm("Delete this interview and all its bookings?") &&
                     run(() => deleteInterviewPlan(plan.id), "Deleted.")}>
@@ -76,15 +104,25 @@ export function HumanInterviewList() {
                 <div className="min-w-52 flex-1">
                   <p className="font-medium">{formatSlot(slot.starts_at)}</p>
                   <p className="text-xs text-muted-foreground">
-                    {slot.student_name} · {slot.student_email} · {slot.status === "confirmed" ? "Confirmed" : "Needs your confirmation"}
+                    {slot.student_name} · {slot.student_email} · {stateOf(slot, plan.duration_min)}
                   </p>
                 </div>
                 <Input className="h-8 w-64" placeholder="Backup meeting link (optional)" aria-label="Backup meeting link"
                   value={links[slot.id] ?? slot.meeting_link ?? ""}
                   onChange={(e) => setLinks({ ...links, [slot.id]: e.target.value })} />
-                <Button size="sm" disabled={busy} onClick={() => decide(slot, "confirm")}>
+                <Button size="sm" disabled={busy || (slot.status === "requested" && Date.parse(slot.starts_at) <= Date.now())}
+                  onClick={() => decide(slot, "confirm")}>
                   {slot.status === "confirmed" ? "Save link" : "Confirm"}
                 </Button>
+                {slot.status === "confirmed" && (
+                  <Button size="sm" variant="ghost" asChild>
+                    <a href={mailTo(slot.student_email!, `Your ${plan.role} interview`, slot.released_at
+                      ? `Hello ${slot.student_name},\n\nYour interview feedback is ready. Sign in to see it:\n${roomPage(slot.id)}`
+                      : `Hello ${slot.student_name},\n\nYour interview is confirmed for ${formatSlot(slot.starts_at)}. The room opens 10 minutes early:\n${roomPage(slot.id)}`)}>
+                      Email student
+                    </a>
+                  </Button>
+                )}
                 {slot.status === "confirmed" && (
                   <Button size="sm" variant="outline" asChild>
                     <a href={`/college/interview-room/${slot.id}`} target="_blank" rel="noreferrer">Room and report</a>

@@ -48,7 +48,10 @@ export default function CollegeInterviewBooking() {
       : <VokeLoader message="Loading interview..." />;
   }
 
-  const mine = data.slots.find((s) => s.mine);
+  const booked = data.slots.find((s) => s.mine);
+  // A request nobody confirmed in time does not stop the student from picking again.
+  const expired = !!booked && booked.status === "on_hold" && Date.parse(booked.startsAt) <= Date.now();
+  const mine = expired ? undefined : booked;
 
   return (
     <main className="mx-auto max-w-2xl space-y-5 p-4 sm:p-6">
@@ -59,18 +62,30 @@ export default function CollegeInterviewBooking() {
         </p>
       </header>
 
+      {expired && (
+        <p className="rounded-xl border border-destructive/40 p-4 text-sm">
+          Your college did not confirm {formatSlot(booked!.startsAt)} in time. Please pick another time below.
+        </p>
+      )}
+
       {mine && (
         <section className="space-y-2 rounded-xl border p-4">
           <p className="font-semibold">Your time: {formatSlot(mine.startsAt)}</p>
           <p className="text-sm text-muted-foreground">
-            {mine.status === "booked" ? "Confirmed by your college." : "Waiting for your college to confirm. Check this page again."}
+            {mine.feedbackReady ? "Your feedback is ready." : mine.ended ? "Interview finished. Your feedback is not ready yet." : mine.status === "booked" ? "Confirmed by your college." : "Waiting for your college to confirm. Check this page again."}
           </p>
           {mine.status === "booked" && (
-            <Button asChild size="sm"><Link to={`/college/interview-room/${mine.id}`}>Open interview room</Link></Button>
+            <Button asChild size="sm"><Link to={`/college/interview-room/${mine.id}`}>{mine.feedbackReady ? "See your feedback" : mine.ended ? "Open interview page" : "Open interview room"}</Link></Button>
           )}
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => run(() => cancelInterview(planId), "Booking cancelled.")}>
-            Cancel and pick another time
-          </Button>
+          {mine.canCancel && (
+            <Button size="sm" variant="ghost" disabled={busy}
+              onClick={() => window.confirm("Cancel this booking?") && run(() => cancelInterview(planId), "Booking cancelled.")}>
+              Cancel and pick another time
+            </Button>
+          )}
+          {!mine.canCancel && !mine.ended && (
+            <p className="text-xs text-muted-foreground">It is less than a day away. To change it, contact your college.</p>
+          )}
         </section>
       )}
 

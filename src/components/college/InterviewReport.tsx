@@ -20,6 +20,8 @@ export default function InterviewReport({ info, calls, notes, onChange }: Props)
   const [improvements, setImprovements] = useState((info.report?.improvements || []).join("\n"));
   const [decision, setDecision] = useState(info.decision || "");
   const [busy, setBusy] = useState(false);
+  // The version of the report this screen is editing; saving an older one is refused.
+  const [version, setVersion] = useState(info.version ?? 0);
 
   const fill = (report: Report) => {
     setDraft(report);
@@ -33,7 +35,11 @@ export default function InterviewReport({ info, calls, notes, onChange }: Props)
   useEffect(() => {
     const finished = previous.current === "running" && info.analysis === "done";
     previous.current = info.analysis;
-    if (info.report && (!draft || finished)) fill(info.report);
+    if (info.report && (!draft || finished)) {
+      fill(info.report);
+      setVersion(info.version ?? 0);
+      setDecision((d) => d || info.decision || "");
+    }
   }, [serverReport, info.analysis]);
 
   const player = useRef<HTMLVideoElement>(null);
@@ -64,10 +70,10 @@ export default function InterviewReport({ info, calls, notes, onChange }: Props)
   };
 
   const save = (release: boolean) =>
-    run(() => calls.save({
+    run(async () => setVersion((await calls.save({
       report: draft && { ...draft, strengths: lines(strengths), improvements: lines(improvements) },
-      privateNotes: notes, decision, release,
-    }), release ? "Feedback sent to the candidate." : "Saved.");
+      privateNotes: notes, decision, release, version,
+    })).version), release ? "Feedback sent to the candidate." : "Saved.");
 
   return (
     <div className="space-y-3 rounded-xl border p-4 text-sm">
@@ -75,7 +81,11 @@ export default function InterviewReport({ info, calls, notes, onChange }: Props)
         <h2 className="mr-auto text-base font-semibold">Report</h2>
         <Button size="sm" disabled={busy}
           onClick={() => (!draft || window.confirm("Replace the current report with a new AI draft?")) &&
-            run(async () => fill((await calls.report(notes)).report), "Draft ready. Please check it.")}>
+            run(async () => {
+              const made = await calls.report(notes);
+              fill(made.report);
+              setVersion(made.version);
+            }, "Draft ready. Please check it.")}>
           {busy ? "Working..." : draft ? "Write again with AI" : "Write report with AI"}
         </Button>
       </div>

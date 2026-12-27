@@ -36,6 +36,8 @@ export function useInterviewCall(
   video.current = saveVideo;
   // Parts are uploaded one after another, so their numbers follow the order they were recorded in.
   const uploads = useRef(Promise.resolve());
+  const [pending, setPending] = useState(0);
+  const [lostParts, setLostParts] = useState(0);
   const [local, setLocal] = useState<MediaStream | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
   const [error, setError] = useState("");
@@ -206,7 +208,8 @@ export function useInterviewCall(
   }, [local, notesOn]);
 
   // The candidate's browser records their camera with both voices mixed in.
-  const recordOn = !!saveVideo;
+  // Only while an interviewer is in the room, so waiting time is neither stored nor analysed.
+  const recordOn = !!saveVideo && people.some((p) => p.host);
   const mix = useRef<{ context: AudioContext; out: MediaStreamAudioDestinationNode } | null>(null);
   useEffect(() => {
     if (!local || !recordOn) return;
@@ -229,6 +232,7 @@ export function useInterviewCall(
         if (!stopped) record();
         const blob = new Blob(parts, { type });
         if (blob.size < 20_000) return;
+        setPending((n) => n + 1);
         uploads.current = uploads.current.then(async () => {
           for (let attempt = 0; attempt < 3; attempt++) {
             try {
@@ -236,10 +240,11 @@ export function useInterviewCall(
               return;
             } catch (e) {
               console.warn("[recording]", (e as Error).message);
-              await new Promise((r) => setTimeout(r, 3000));
+              await new Promise((r) => setTimeout(r, 3000 * (attempt + 1)));
             }
           }
-        });
+          setLostParts((n) => n + 1);
+        }).finally(() => setPending((n) => n - 1));
       };
       recorder.start();
     };
@@ -279,5 +284,14 @@ export function useInterviewCall(
     (kind === "audio" ? setMuted : setCameraOff)(!track.enabled);
   }, [local]);
 
-  return { local, people, error, muted, cameraOff, toggle, ended, end };
+  // Closing the page now would lose video, so the browser asks first.
+  const unsaved = pending > 0 || (!!local && recordOn);
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsaved]);
+
+  return { pending, lostParts, local, people, error, muted, cameraOff, toggle, ended, end };
 }

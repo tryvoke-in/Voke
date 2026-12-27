@@ -1,3 +1,4 @@
+import MyInterviewsCard from "@/components/college/MyInterviewsCard";
 import { useEffect, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
@@ -713,6 +714,7 @@ const Dashboard = () => {
               {/* Left Column - Main Feed */}
               <div className="lg:col-span-8 space-y-8">
                 <CodingProfilesDialog profile={profile} onUpdate={() => loadData(true)} />
+                <MyInterviewsCard />
 
                 {/* Hero Section */}
                 <motion.div

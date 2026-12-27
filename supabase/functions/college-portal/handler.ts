@@ -884,6 +884,10 @@ async function studentInterview(deps: Deps, body: Json): Promise<Json> {
   return interviews.viewPlan(deps.db, body.planId, email, mayBook);
 }
 
+const dueReports = (deps: Deps, plans: Json[]) =>
+  room.startDueReports(deps.db, deps.videos, deps.watch, deps.background, plans)
+    .catch((e) => console.warn("[college-portal] due reports:", e.message));
+
 /** Room actions accept the interviewer's private key, the candidate's sign-in, or the college session. */
 async function roomRequest(deps: Deps, body: Json): Promise<Json> {
   const user = await deps.getUser();
@@ -900,11 +904,13 @@ async function roomRequest(deps: Deps, body: Json): Promise<Json> {
         await deps.mail.send(saved.studentEmail, "Your interview feedback is ready", ["Sign in to see your feedback and result."],
           `https://www.tryvoke.in/college/interview-room/${saved.slotId}`);
       }
-      return { saved: true };
+      return { saved: true, version: saved.version };
     }
+    case "room_end": return room.endInterview(deps.db, body, caller);
+    case "room_note": return room.saveNote(deps.db, body, caller);
     case "room_upload": return room.uploadUrl(deps.db, deps.videos, body, caller);
     case "room_analyse": return room.startAnalysis(deps.db, deps.videos, deps.watch, deps.background, body, caller);
-    default: return room.roomInfo(deps.db, deps.videos, body, caller);
+    default: return room.roomInfo(deps.db, deps.videos, deps.watch, deps.background, body, caller);
   }
 }
 
@@ -938,7 +944,15 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
     case "room_save":
     case "room_upload":
     case "room_analyse":
+    case "room_end":
+    case "room_note":
       return roomRequest(deps, body);
+
+    case "my_interviews": {
+      const email = await requireStudent(deps);
+      if (!(await deps.allow(`mine:${email}`, 60, 300))) throw new ApiError(429, "Too many requests. Please wait a moment.");
+      return interviews.myInterviews(db, email);
+    }
 
     case "panel_view":
     case "panel_act": {
@@ -947,7 +961,9 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
       const collegeId = await readToken(deps, body.token);
       return body.action === "panel_act"
         ? interviews.panelAct(deps.db, deps.mail, deps.videos, body, email, collegeId)
-        : interviews.panelView(deps.db, body.planId, email, collegeId);
+        : interviews.panelView(deps.db, body.planId, email, collegeId, (plan) => {
+          deps.background(dueReports(deps, [plan]));
+        });
     }
 
     case "interview_view":
@@ -971,6 +987,11 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
       if (!row) throw new ApiError(404, "College not found.");
       const { error } = await db.from("waitlist").delete().eq("id", row.rowId).eq("status", REGISTRATION);
       check(error, "delete college");
+      // Their real-person interviews and recordings go with them.
+      const { data: plans } = await db.from("human_interview_plans").select("id").eq("college_id", body.collegeId);
+      for (const plan of plans || []) {
+        await interviews.deletePlan(db, deps.mail, deps.videos, body.collegeId, plan.id).catch((e) => console.warn(e.message));
+      }
       return { deleted: true };
     }
   }
@@ -1000,7 +1021,11 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
     case "delete_drive":
       return deleteDrive(deps, college, colleges, body.driveId);
     case "interview_plans":
-      return interviews.listPlans(db, college.id, deps.videos, deps.background);
+    {
+      const result = await interviews.listPlans(db, college.id, deps.videos, deps.background);
+      deps.background(dueReports(deps, result.plans));
+      return result;
+    }
     case "create_interview_plan":
       return interviews.createPlan(db, college, body.plan);
     case "delete_interview_plan":

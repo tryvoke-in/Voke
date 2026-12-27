@@ -8,6 +8,11 @@ export interface CollegeSlot {
   student_email: string | null;
   student_name: string | null;
   meeting_link: string | null;
+  consent_at?: string | null;
+  ended_at?: string | null;
+  report?: unknown;
+  released_at?: string | null;
+  decision?: string | null;
 }
 
 export interface InterviewPlan {
@@ -16,12 +21,15 @@ export interface InterviewPlan {
   interviewer_name: string;
   duration_min: number;
   slots: CollegeSlot[];
-  host_key: string;
+  interviewer_emails?: string[];
 }
 
 export interface StudentInterview {
   plan: { id: string; collegeName: string; role: string; interviewerName: string; durationMin: number };
-  slots: { id: string; startsAt: string; status: "free" | "on_hold" | "booked"; mine: boolean; meetingLink: string | null }[];
+  slots: {
+    id: string; startsAt: string; status: "free" | "on_hold" | "booked"; mine: boolean; meetingLink: string | null;
+    canCancel?: boolean; ended?: boolean; feedbackReady?: boolean;
+  }[];
 }
 
 export const INTERVIEW_FORMATS = [
@@ -106,6 +114,8 @@ export interface Report {
 
 export interface RoomInfo {
   isHost: boolean;
+  ended: boolean;
+  version?: number;
   myName: string;
   planId: string;
   otherNotes?: { author: string; text: string }[];
@@ -130,6 +140,12 @@ export interface RoomInfo {
   result?: { summary: string; strengths: string[]; improvements: string[]; decision: string };
 }
 
+export interface MyInterviews {
+  asCandidate: { slotId: string; planId: string; role: string; collegeName: string; startsAt: string; state: "waiting" | "confirmed" | "expired" | "pending" | "feedback" }[];
+  asInterviewer: { planId: string; role: string; collegeName: string; upcoming: number; nextAt: string | null }[];
+}
+export const myInterviews = () => callPortal<MyInterviews>("my_interviews");
+
 export const roomCalls = (slotId: string) => {
   const base = { slotId };
   return {
@@ -142,8 +158,10 @@ export const roomCalls = (slotId: string) => {
     },
     consent: (allow: boolean) => callPortal("room_consent", { ...base, allow }),
     audio: (audio: string, mime: string, ageMs: number) => callPortal("room_audio", { ...base, audio, mime, ageMs }),
-    report: (privateNotes: string) => callPortal<{ report: Report }>("room_report", { ...base, privateNotes }),
-    save: (input: { report: Report | null; privateNotes: string; decision: string; release: boolean }) =>
-      callPortal("room_save", { ...base, ...input }),
+    report: (privateNotes: string) => callPortal<{ report: Report; version: number }>("room_report", { ...base, privateNotes }),
+    end: (reopen = false) => callPortal("room_end", { ...base, reopen }),
+    note: (privateNotes: string) => callPortal("room_note", { ...base, privateNotes }),
+    save: (input: { report: Report | null; privateNotes: string; decision: string; release: boolean; version: number }) =>
+      callPortal<{ version: number }>("room_save", { ...base, ...input }),
   };
 };

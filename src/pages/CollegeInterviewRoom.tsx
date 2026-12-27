@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { VokeLoader } from "@/components/ui/VokeLoader";
+import DeviceCheck from "@/components/college/DeviceCheck";
 import InterviewReport from "@/components/college/InterviewReport";
 import { useInterviewCall } from "@/hooks/useInterviewCall";
 import { formatSlot, roomCalls, type RoomInfo } from "@/services/interviewService";
@@ -39,6 +40,7 @@ export default function CollegeInterviewRoom() {
       setError("");
       if (!notesLoaded.current) {
         notesLoaded.current = true;
+        savedNotes.current = d.privateNotes || "";
         setNotes(d.privateNotes || "");
       }
     }).catch((e) => setError(e.message)), [calls]);
@@ -55,8 +57,22 @@ export default function CollegeInterviewRoom() {
     info?.notes ? calls.audio : null, recording ? calls.saveVideo : null,
   );
   useEffect(() => {
-    if (call.ended) setJoined(false);
-  }, [call.ended]);
+    if (call.ended || info?.ended) setJoined(false);
+  }, [call.ended, info?.ended]);
+  useEffect(() => {
+    if (call.ended) load();
+  }, [call.ended, load]);
+
+  // Notes save themselves a moment after the interviewer stops typing.
+  const savedNotes = useRef("");
+  const isHost = !!info?.isHost;
+  useEffect(() => {
+    if (!isHost || !notesLoaded.current || notes === savedNotes.current) return;
+    const timer = setTimeout(() => {
+      calls.note(notes).then(() => { savedNotes.current = notes; }).catch((e) => toast.error(`Notes not saved: ${e.message}`));
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [notes, isHost, calls]);
 
   if (!info) {
     if (!error) return <VokeLoader message="Opening interview..." />;
@@ -79,13 +95,22 @@ export default function CollegeInterviewRoom() {
     }
   };
 
-  const endInterview = () => {
-    call.end();
-    setJoined(false);
-    toast.info("Waiting for the recording to finish uploading...");
-    // The candidate's last part needs a moment to arrive before the AI starts watching.
-    setTimeout(() => calls.analyse(notes).then(load).catch((e) => toast.error(e.message)), 30000);
+  // The server starts the report by itself once the last part of the recording has had time to arrive.
+  const endInterview = async (reopen = false) => {
+    if (!reopen && !window.confirm("End the interview for everyone?")) return;
+    try {
+      await calls.end(reopen);
+      if (!reopen) {
+        call.end();
+        setJoined(false);
+      }
+      await load();
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
   };
+  const past = Date.now() > Date.parse(info.startsAt) + info.durationMin * 60_000;
+  const over = info.ended || (past && !info.open);
 
   return (
     <main className="mx-auto max-w-5xl space-y-4 p-4 sm:p-6">
@@ -103,7 +128,31 @@ export default function CollegeInterviewRoom() {
         </p>
       )}
 
+      {!over && !joined && <DeviceCheck />}
       {info.open && !joined && <Button onClick={join}>Join video call</Button>}
+
+      {over && !info.isHost && !info.result && (
+        <p className="rounded-xl border p-4 text-sm">
+          <b>{info.notes ? "Interview ended. Thank you!" : "This interview is over."}</b><br />
+          {info.notes
+            ? "Your interviewer is preparing your feedback. It will appear on this page and on your Voke dashboard."
+            : "It looks like you did not join. Please contact your college."}
+        </p>
+      )}
+      {info.ended && info.isHost && !info.report && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-4 text-sm">
+          <p><b>Interview ended.</b> The report starts by itself in about two minutes. You can close this page.</p>
+          {info.analysis !== "running" && <Button size="sm" variant="ghost" onClick={() => endInterview(true)}>Ended by mistake? Reopen</Button>}
+        </div>
+      )}
+      {!joined && call.pending > 0 && (
+        <p role="status" className="rounded-xl border border-primary/40 bg-primary/5 p-3 text-sm font-medium">
+          Saving your recording. Please keep this page open...
+        </p>
+      )}
+      {call.lostParts > 0 && (
+        <p role="alert" className="text-sm text-destructive">Part of the recording could not be saved because of the connection.</p>
+      )}
       {!info.open && Date.parse(info.startsAt) > Date.now() && (
         <p className="rounded-xl border p-3 text-sm">The room opens 10 minutes before the interview.</p>
       )}
@@ -122,7 +171,7 @@ export default function CollegeInterviewRoom() {
             <Button size="sm" variant="outline" onClick={() => call.toggle("audio")}>{call.muted ? "Unmute" : "Mute"}</Button>
             <Button size="sm" variant="outline" onClick={() => call.toggle("video")}>{call.cameraOff ? "Camera on" : "Camera off"}</Button>
             <Button size="sm" variant="destructive" onClick={() => setJoined(false)}>Leave</Button>
-            {info.isHost && <Button size="sm" onClick={endInterview}>End interview and make report</Button>}
+            {info.isHost && <Button size="sm" onClick={() => endInterview()}>End interview and make report</Button>}
           </div>
         </section>
       )}

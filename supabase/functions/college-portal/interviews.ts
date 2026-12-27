@@ -6,6 +6,7 @@ import { ApiError } from "./errors.ts";
 import { FORMATS } from "./formats.ts";
 import type { Mail } from "./notify.ts";
 import type { Videos } from "./videos.ts";
+import { removeOldVideos } from "./cleanup.ts";
 
 type Json = Record<string, any>;
 
@@ -19,11 +20,12 @@ const when = (iso: string) =>
 /** Everything tied to one student's booking, wiped when the time becomes free again. */
 const freed = () => ({
   status: "free", student_email: null, student_name: null, meeting_link: null, consent_at: null,
-  reminder_id: null, analysis: null, analysis_error: null, report: null, private_notes: null, decision: null, released_at: null, room_id: crypto.randomUUID(),
+  reminder_id: null, booked_at: null, ended_at: null, videos_deleted_at: null, report_version: 0, analysis: null, analysis_error: null, report: null, private_notes: null, decision: null, released_at: null, room_id: crypto.randomUUID(),
 });
 
 async function clearBooking(db: any, mail: Mail, videos: Videos, slot: Json) {
-  await videos.removeFolder(slot.id);
+  // A storage hiccup must not leave the booking half released; the next cleanup retries.
+  await videos.removeFolder(slot.id).catch((e) => console.warn("[college-portal] delete recording:", e.message));
   if (slot.reminder_id) await mail.cancel(slot.reminder_id);
   for (const table of ["human_interview_lines", "human_interview_notes"]) {
     check((await db.from(table).delete().eq("slot_id", slot.id)).error, "delete notes");
@@ -33,6 +35,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_SLOTS = 300;
 /** Students may give up a booking until this long before it starts. */
 const CANCEL_NOTICE_MS = 24 * 60 * 60 * 1000;
+const UNDO_MS = 60 * 60 * 1000;
 
 export function check(error: any, what: string) {
   if (error) {
@@ -77,16 +80,12 @@ export async function findPlan(db: any, planId: unknown): Promise<Json> {
 
 // ─── College ─────────────────────────────────────────────────────────────────
 
-const KEEP_VIDEO_MS = 30 * 24 * 60 * 60_000;
-
 export async function listPlans(db: any, collegeId: string, videos: Videos, background: (job: Promise<unknown>) => void) {
   const { data, error } = await db.from(PLANS).select("*").eq("college_id", collegeId)
     .order("created_at", { ascending: false }).limit(100);
   check(error, "load plans");
   const slots = await slotsOf(db, (data || []).map((p: Json) => p.id));
-  // Recordings are removed 30 days after the interview.
-  const old = slots.filter((s) => s.analysis && Date.now() - Date.parse(s.starts_at) > KEEP_VIDEO_MS);
-  if (old.length) background(Promise.all(old.map((s) => videos.removeFolder(s.id))).catch((e) => console.warn(e.message)));
+  removeOldVideos(db, videos, slots, background);
   return { plans: (data || []).map((p: Json) => ({ ...p, slots: slots.filter((s) => s.plan_id === p.id) })) };
 }
 
@@ -155,6 +154,9 @@ export async function decideSlot(db: any, mail: Mail, videos: Videos, collegeId:
   const plan = slot ? await findPlan(db, slot.plan_id) : null;
   if (!plan || plan.college_id !== collegeId) throw new ApiError(404, "Time slot not found.");
   if (!["confirm", "release"].includes(input.decision)) throw new ApiError(400, "Unknown decision.");
+  if (input.decision === "confirm" && slot.status !== "confirmed" && Date.parse(slot.starts_at) <= Date.now()) {
+    throw new ApiError(409, "That time has passed. Release it so the student can pick another.");
+  }
   const changes = input.decision === "confirm"
     ? { status: "confirmed", meeting_link: meetingLink(input.meetingLink) }
     : freed();
@@ -190,6 +192,43 @@ export async function decideSlot(db: any, mail: Mail, videos: Videos, collegeId:
   return { saved: true };
 }
 
+// ─── "My interviews" ─────────────────────────────────────────────────────────
+
+/** Everything a signed-in person has coming up, as candidate or interviewer. Stands in for email. */
+export async function myInterviews(db: any, email: string) {
+  const [booked, panel] = await Promise.all([
+    db.from(SLOTS).select("*").eq("student_email", email).order("starts_at", { ascending: false }).limit(20),
+    db.from(PLANS).select("*").contains("interviewer_emails", [email]).order("created_at", { ascending: false }).limit(20),
+  ]);
+  check(booked.error, "my bookings");
+  check(panel.error, "my panels");
+  const plans = new Map<string, Json>();
+  if (booked.data?.length) {
+    const { data, error } = await db.from(PLANS).select("*").in("id", booked.data.map((s: Json) => s.plan_id));
+    check(error, "my plans");
+    for (const p of data || []) plans.set(p.id, p);
+  }
+  const recent = Date.now() - 30 * 24 * 60 * 60_000;
+  const panelSlots = await slotsOf(db, (panel.data || []).map((p: Json) => p.id));
+  return {
+    asCandidate: (booked.data || []).filter((s: Json) => plans.has(s.plan_id) && Date.parse(s.starts_at) > recent).map((s: Json) => {
+      const plan = plans.get(s.plan_id)!;
+      return {
+        slotId: s.id, planId: plan.id, role: plan.role, collegeName: plan.college_name, startsAt: s.starts_at,
+        state: s.released_at ? "feedback" : expired(s) ? "expired" : s.status === "requested" ? "waiting"
+          : isOver(s, plan) ? "pending" : "confirmed",
+      };
+    }),
+    asInterviewer: (panel.data || []).map((plan: Json) => {
+      const open = panelSlots.filter((s) => s.plan_id === plan.id && s.status !== "free" && !isOver(s, plan));
+      return {
+        planId: plan.id, role: plan.role, collegeName: plan.college_name,
+        upcoming: open.length, nextAt: open.find((s) => s.status === "confirmed")?.starts_at || null,
+      };
+    }),
+  };
+}
+
 // ─── Interviewer ─────────────────────────────────────────────────────────────
 
 async function panelPlan(db: any, planId: unknown, email: string, collegeId: string | null) {
@@ -201,8 +240,11 @@ async function panelPlan(db: any, planId: unknown, email: string, collegeId: str
 }
 
 /** An interviewer's dashboard: every time on the plan and where each interview stands. */
-export async function panelView(db: any, planId: unknown, email: string, collegeId: string | null) {
+export async function panelView(
+  db: any, planId: unknown, email: string, collegeId: string | null, opened?: (plan: Json) => void,
+) {
   const plan = await panelPlan(db, planId, email, collegeId);
+  opened?.(plan);
   const slots = await slotsOf(db, [plan.id]);
   return {
     plan: {
@@ -247,6 +289,20 @@ export async function panelAct(
 
 // ─── Student ─────────────────────────────────────────────────────────────────
 
+/** A request the college never confirmed in time no longer holds the student back. */
+const expired = (slot: Json) => slot.status === "requested" && Date.parse(slot.starts_at) <= Date.now();
+const isOver = (slot: Json, plan: Json) =>
+  !!slot.ended_at || Date.now() > Date.parse(slot.starts_at) + plan.duration_min * 60_000;
+
+/** More than a day ahead, still unconfirmed, expired, or booked within the last hour (to fix a mistake). */
+function cancellable(slot: Json) {
+  if (expired(slot)) return true;
+  const ahead = Date.parse(slot.starts_at) - Date.now();
+  if (ahead <= 0) return false;
+  return slot.status === "requested" || ahead >= CANCEL_NOTICE_MS ||
+    (!!slot.booked_at && Date.now() - Date.parse(slot.booked_at) < UNDO_MS);
+}
+
 /** What a student may see: other people's bookings show only as taken. */
 function viewFor(plan: Json, slots: Json[], email: string) {
   return {
@@ -258,6 +314,7 @@ function viewFor(plan: Json, slots: Json[], email: string) {
       const mine = s.student_email === email;
       return {
         id: s.id, startsAt: s.starts_at, mine,
+        ...(mine ? { canCancel: cancellable(s), ended: isOver(s, plan), feedbackReady: !!s.released_at } : {}),
         status: s.status === "free" ? "free" : s.status === "requested" ? "on_hold" : "booked",
         meetingLink: mine && s.status === "confirmed" ? s.meeting_link : null,
       };
@@ -278,11 +335,15 @@ export async function bookSlot(db: any, mail: Mail, input: Json, email: string, 
   const slot = view.slots.find((s) => s.id === input.slotId);
   if (!slot) throw new ApiError(404, "Time slot not found.");
   if (Date.parse(slot.startsAt) <= Date.now()) throw new ApiError(409, "That time has already passed.");
-  if (view.slots.some((s) => s.mine)) throw new ApiError(409, "You have already booked a time for this interview.");
+  const mine = (await slotsOf(db, [String(input.planId)])).find((s) => s.student_email === email);
+  if (mine && !expired(mine)) throw new ApiError(409, "You have already booked a time for this interview.");
+  if (mine) {
+    check((await db.from(SLOTS).update(freed()).eq("id", mine.id).eq("student_email", email)).error, "free expired slot");
+  }
 
   // Only a still-free slot is taken, so when two students click together one of them gets nothing.
   const { data, error } = await db.from(SLOTS)
-    .update({ status: "requested", student_email: email, student_name: short(name) || email.split("@")[0] })
+    .update({ status: "requested", booked_at: new Date().toISOString(), student_email: email, student_name: short(name) || email.split("@")[0] })
     .eq("id", slot.id).eq("status", "free").select("id");
   if (error?.code === "23505") throw new ApiError(409, "You have already booked a time for this interview.");
   check(error, "book slot");
@@ -302,11 +363,11 @@ export async function cancelBooking(db: any, mail: Mail, videos: Videos, planId:
   const view = await viewPlan(db, planId, email, mayBook);
   const slot = view.slots.find((s) => s.mine);
   if (!slot) throw new ApiError(404, "You have no booking to cancel.");
-  if (Date.parse(slot.startsAt) - Date.now() < CANCEL_NOTICE_MS) {
-    throw new ApiError(409, "It is less than a day away. Please contact your college to change it.");
-  }
   const { data: row, error: loadError } = await db.from(SLOTS).select("*").eq("id", slot.id).maybeSingle();
   check(loadError, "load slot");
+  if (!row || !cancellable(row)) {
+    throw new ApiError(409, "This booking can no longer be cancelled here. Please contact your college.");
+  }
   const { error } = await db.from(SLOTS).update(freed()).eq("id", slot.id).eq("student_email", email);
   check(error, "cancel booking");
   if (row) await clearBooking(db, mail, videos, row);

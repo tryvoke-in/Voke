@@ -28,6 +28,7 @@ function describe(slot: PanelSlot, durationMin: number, now: number) {
   const over = now > end;
   const today = new Date(start).toDateString() === new Date(now).toDateString();
   if (slot.status === "free") return { tabs: over ? [] : (["free"] as Tab[]), label: "Free", tone: "outline" as const };
+  if (slot.status === "requested" && now >= start) return { tabs: ["confirm"] as Tab[], label: "Not confirmed in time", tone: "destructive" as const };
   if (slot.status === "requested") return { tabs: over ? [] : (["confirm"] as Tab[]), label: "Needs confirmation", tone: "secondary" as const };
   if (over) {
     const label = !slot.joined ? "Missed" : slot.sent ? "Feedback sent" : slot.hasReport ? "Report to review" : "Report pending";
@@ -184,7 +185,7 @@ export default function CollegeInterviewerPanel() {
               <div className="flex flex-wrap gap-2">
                 {slot.status === "requested" && (
                   <>
-                    <Button size="sm" disabled={busy}
+                    <Button size="sm" disabled={busy || now >= Date.parse(slot.startsAt)}
                       onClick={() => act({ decision: "confirm", slotId: slot.id, studentEmail: slot.studentEmail! }, "Confirmed.")}>
                       Confirm
                     </Button>
