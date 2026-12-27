@@ -57,6 +57,7 @@ import {
   AlertCircle,
   Building2,
   Bell,
+  Target,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -75,6 +76,7 @@ import {
   downloadPayoutReceiptPdf,
 } from "@/utils/ambassadorAssets";
 import { AmbassadorOnboardingModal } from "@/components/ambassador/AmbassadorOnboardingModal";
+import { AmbassadorTargetsSection } from "@/components/ambassador/AmbassadorTargetsSection";
 
 const LIGHT_THEME_VARS: React.CSSProperties = {
   ["--background" as any]: "38 42% 93.5%",
@@ -98,6 +100,7 @@ const LIGHT_THEME_VARS: React.CSSProperties = {
 
 type PortalSection =
   | "overview"
+  | "targets"
   | "referrals"
   | "events"
   | "college_deals"
@@ -697,6 +700,7 @@ const AmbassadorDashboard: React.FC = () => {
     badge?: number;
   }> = [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
+    { id: "targets", label: "Targets", icon: Target },
     {
       id: "referrals",
       label: "Referrals",
@@ -723,6 +727,8 @@ const AmbassadorDashboard: React.FC = () => {
   const sectionTitle =
     activeSection === "overview"
       ? "Partner Overview"
+      : activeSection === "targets"
+      ? "Targets"
       : activeSection === "referrals"
       ? "Referred Students"
       : activeSection === "events"
@@ -1513,6 +1519,9 @@ const AmbassadorDashboard: React.FC = () => {
               </div>
             </div>
           )}
+
+          {/* ================= SECTION: TARGETS ================= */}
+          {activeSection === "targets" && <AmbassadorTargetsSection />}
 
           {/* ================= SECTION: REFERRALS ================= */}
           {activeSection === "referrals" && (
