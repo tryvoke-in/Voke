@@ -3,9 +3,10 @@ import { toast } from "sonner";
 import { Briefcase, Calculator, Code2, Lightbulb, Megaphone, Palette, PencilLine, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
+import BatchPicker from "@/components/college/BatchPicker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { buildStartTimes, createInterviewPlan, INTERVIEW_FORMATS } from "@/services/interviewService";
+import { buildStartTimes, createInterviewPlan, INTERVIEW_FORMATS, splitEmails } from "@/services/interviewService";
 
 const MAX_SLOTS = 300;
 const ICONS = { technical: Code2, management: Briefcase, marketing: Megaphone, finance: Calculator, hr: Users, design: Palette, other: PencilLine };
@@ -48,6 +49,7 @@ export function HumanInterviewForm({ onCreated }: { onCreated: () => void }) {
   const [durationMin, setDuration] = useState(30);
   const [breakMin, setBreak] = useState(10);
   const [removed, setRemoved] = useState<Set<string>>(new Set());
+  const [allowedBatches, setBatches] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
 
   const all = useMemo(() => buildStartTimes({ days, dayStart, dayEnd, durationMin, breakMin }), [days, dayStart, dayEnd, durationMin, breakMin]);
@@ -70,7 +72,7 @@ export function HumanInterviewForm({ onCreated }: { onCreated: () => void }) {
     e.preventDefault();
     setBusy(true);
     try {
-      await createInterviewPlan({ role, interviewerName, interviewerEmails: emails.split(/[,;\s]+/).filter(Boolean), durationMin, startTimes: times, format, criteria: criteria.split(",") });
+      await createInterviewPlan({ role, interviewerName, interviewerEmails: splitEmails(emails), allowedBatches, durationMin, startTimes: times, format, criteria: criteria.split(",") });
       toast.success("Interview created. Copy its link from Scheduled Interviews and send it to students.");
       onCreated();
     } catch (err) {
@@ -112,6 +114,11 @@ export function HumanInterviewForm({ onCreated }: { onCreated: () => void }) {
           <Label htmlFor="hi-email" className={HEADING}>Official emails (1 to 5)</Label>
           <Input id="hi-email" required placeholder="asha@company.com, ravi@company.com" value={emails} onChange={(e) => setEmails(e.target.value)} />
         </div>
+      </div>
+
+      <div className={SECTION}>
+        <span className={HEADING}>Who can book</span>
+        <BatchPicker value={allowedBatches} onChange={setBatches} />
       </div>
 
       <div className={SECTION}>

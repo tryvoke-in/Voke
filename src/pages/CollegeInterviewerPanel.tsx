@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { VokeLoader } from "@/components/ui/VokeLoader";
-import { actPanel, viewPanel, type PanelSlot, type PanelView } from "@/services/interviewService";
+import { actPanel, viewAllPanels, viewPanel, type PanelSlot, type PanelView } from "@/services/interviewService";
 
 const OPENS_EARLY = 10 * 60_000;
 const TABS = [
@@ -59,10 +59,14 @@ function addToCalendar(view: PanelView, slot: PanelSlot) {
   URL.revokeObjectURL(link.href);
 }
 
-/** Where an interviewer lands from their link, after signing in with their official email. */
+/**
+ * Where an interviewer lands from their link, after signing in with their official email.
+ * Without a plan in the address it shows every interview they are on.
+ */
 export default function CollegeInterviewerPanel() {
   const { planId = "" } = useParams();
-  const [view, setView] = useState<PanelView | null>(null);
+  const [views, setViews] = useState<PanelView[] | null>(null);
+  const [addTo, setAddTo] = useState("");
   const [error, setError] = useState("");
   const [tab, setTab] = useState<Tab>("today");
   const [newTime, setNewTime] = useState("");
@@ -71,7 +75,7 @@ export default function CollegeInterviewerPanel() {
 
   const load = useCallback(() => {
     setNow(Date.now());
-    return viewPanel(planId).then((d) => { setView(d); setError(""); }).catch((e) => setError(e.message));
+    return (planId ? viewPanel(planId).then((d) => [d]) : viewAllPanels()).then((d) => { setViews(d); setError(""); }).catch((e) => setError(e.message));
   }, [planId]);
 
   useEffect(() => {
@@ -80,21 +84,33 @@ export default function CollegeInterviewerPanel() {
     return () => clearInterval(timer);
   }, [load]);
 
-  if (!view) {
+  if (!views) {
     return error
       ? <main className="mx-auto max-w-xl p-6 text-center text-sm text-destructive">{error}</main>
       : <VokeLoader message="Loading your interviews..." />;
   }
 
-  const rows = view.slots.map((slot) => ({ slot, ...describe(slot, view.plan.durationMin, now) }));
+  if (!views.length) {
+    return (
+      <main className="mx-auto max-w-xl space-y-2 p-6 text-center text-sm">
+        <h1 className="text-xl font-bold">My interviews</h1>
+        <p className="text-muted-foreground">Nobody has added this email to an interview yet. If you expected one, check that you signed in with your official email.</p>
+      </main>
+    );
+  }
+  const all = !planId;
+  const [first] = views;
+  const rows = views.flatMap((view) => view.slots.map((slot) => ({ view, slot, ...describe(slot, view.plan.durationMin, now) })))
+    .sort((a, b) => a.slot.startsAt.localeCompare(b.slot.startsAt));
   const count = (id: Tab) => rows.filter((r) => r.tabs.includes(id)).length;
   const shown = rows.filter((r) => r.tabs.includes(tab));
   const next = rows.find((r) => r.tabs.includes("upcoming"));
 
-  const act = async (input: Parameters<typeof actPanel>[1], done: string) => {
+  const act = async (id: string, input: Parameters<typeof actPanel>[1], done: string) => {
     setBusy(true);
     try {
-      setView(await actPanel(planId, input));
+      const changed = await actPanel(id, input);
+      setViews((old) => old!.map((v) => (v.plan.id === id ? changed : v)));
       toast.success(done);
     } catch (e) {
       toast.error((e as Error).message);
@@ -114,13 +130,19 @@ export default function CollegeInterviewerPanel() {
     <main className="college-portal mx-auto max-w-5xl space-y-5 p-4 sm:p-6">
       <header className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{view.plan.collegeName} · Interview panel</p>
-          <h1 className="text-2xl font-bold">{view.plan.role}</h1>
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{all ? "All colleges" : first.plan.collegeName} · Interview panel</p>
+          <h1 className="text-2xl font-bold">{all ? "My interviews" : first.plan.role}</h1>
           <p className="text-sm text-muted-foreground">
-            {view.plan.durationMin} minutes each · {view.plan.interviewers.join(", ")}
+            {all ? `${views.length} ${views.length === 1 ? "interview" : "interviews"}: ${views.map((v) => v.plan.role).join(", ")}`
+              : `${first.plan.durationMin} minutes each · ${first.plan.interviewers.join(", ")}`}
           </p>
         </div>
-        <Button size="sm" variant="outline" onClick={load}>Refresh</Button>
+        <div className="flex gap-2">
+          {!all && first.plan.interviewers.includes(first.you) && (
+            <Button size="sm" variant="outline" asChild><Link to="/college/interviewer">All my interviews</Link></Button>
+          )}
+          <Button size="sm" variant="outline" onClick={load}>Refresh</Button>
+        </div>
       </header>
 
       <section className="grid grid-cols-2 gap-3 md:grid-cols-4" aria-label="Summary">
@@ -138,7 +160,7 @@ export default function CollegeInterviewerPanel() {
         <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/40 bg-primary/5 p-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Next interview</p>
-            <p className="font-semibold">{next.slot.studentName} · {day(next.slot.startsAt)}, {time(next.slot.startsAt)}</p>
+            <p className="font-semibold">{next.slot.studentName}{all && ` · ${next.view.plan.role}`} · {day(next.slot.startsAt)}, {time(next.slot.startsAt)}</p>
           </div>
           {now >= Date.parse(next.slot.startsAt) - OPENS_EARLY
             ? <Button asChild><Link to={`/college/interview-room/${next.slot.id}`}><Video />Join now</Link></Button>
@@ -158,9 +180,14 @@ export default function CollegeInterviewerPanel() {
         <form className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3"
           onSubmit={(e) => {
             e.preventDefault();
-            act({ decision: "add", startsAt: new Date(newTime).toISOString() }, "Time added.").then(() => setNewTime(""));
+            act(views.some((v) => v.plan.id === addTo) ? addTo : first.plan.id, { decision: "add", startsAt: new Date(newTime).toISOString() }, "Time added.").then(() => setNewTime(""));
           }}>
           <label htmlFor="new-time" className="text-sm font-medium">Add a time you are free</label>
+          {views.length > 1 && (
+            <select aria-label="Interview" className="h-10 rounded-md border bg-background px-2 text-sm" value={addTo || first.plan.id} onChange={(e) => setAddTo(e.target.value)}>
+              {views.map((v) => <option key={v.plan.id} value={v.plan.id}>{v.plan.role} · {v.plan.collegeName}</option>)}
+            </select>
+          )}
           <Input id="new-time" type="datetime-local" required className="w-60" value={newTime} onChange={(e) => setNewTime(e.target.value)} />
           <Button size="sm" type="submit" disabled={busy}><CalendarPlus />Add</Button>
         </form>
@@ -168,7 +195,7 @@ export default function CollegeInterviewerPanel() {
 
       <section className="space-y-2">
         {!shown.length && <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">Nothing here yet.</p>}
-        {shown.map(({ slot, label, tone }, i) => (
+        {shown.map(({ view, slot, label, tone }, i) => (
           <div key={slot.id}>
             {(!i || day(shown[i - 1].slot.startsAt) !== day(slot.startsAt)) && (
               <h2 className="mb-2 mt-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{day(slot.startsAt)}</h2>
@@ -179,6 +206,7 @@ export default function CollegeInterviewerPanel() {
               </div>
               <div className="min-w-40 flex-1">
                 <p className="text-sm font-medium">{slot.studentName || "Not booked yet"}</p>
+                {all && <p className="text-xs">{view.plan.role} · {view.plan.collegeName}</p>}
                 {slot.studentEmail && <p className="text-xs text-muted-foreground">{slot.studentEmail}</p>}
               </div>
               <Badge variant={tone}>{label}{slot.decision ? ` · ${slot.decision}` : ""}</Badge>
@@ -186,12 +214,12 @@ export default function CollegeInterviewerPanel() {
                 {slot.status === "requested" && (
                   <>
                     <Button size="sm" disabled={busy || now >= Date.parse(slot.startsAt)}
-                      onClick={() => act({ decision: "confirm", slotId: slot.id, studentEmail: slot.studentEmail! }, "Confirmed.")}>
+                      onClick={() => act(view.plan.id, { decision: "confirm", slotId: slot.id, studentEmail: slot.studentEmail! }, "Confirmed.")}>
                       Confirm
                     </Button>
                     <Button size="sm" variant="ghost" disabled={busy}
                       onClick={() => window.confirm("Ask this student to pick another time?") &&
-                        act({ decision: "release", slotId: slot.id, studentEmail: slot.studentEmail! }, "Time is free again.")}>
+                        act(view.plan.id, { decision: "release", slotId: slot.id, studentEmail: slot.studentEmail! }, "Time is free again.")}>
                       Can't make it
                     </Button>
                   </>
@@ -205,7 +233,7 @@ export default function CollegeInterviewerPanel() {
                   </>
                 )}
                 {slot.status === "free" && (
-                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => act({ decision: "remove", slotId: slot.id }, "Time removed.")}>
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => act(view.plan.id, { decision: "remove", slotId: slot.id }, "Time removed.")}>
                     Remove
                   </Button>
                 )}

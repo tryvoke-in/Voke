@@ -35,6 +35,7 @@ Deno.serve(async (req: Request) => {
       ai: groqAi,
       videos: createVideos(getAdminClient()),
       watch: watchInterview,
+      resumeLink: async (path) => (await getAdminClient().storage.from("resumes").createSignedUrl(path, 3600)).data?.signedUrl || null,
       background: (job) => (globalThis as any).EdgeRuntime?.waitUntil(job),
       mail: createMail(Deno.env.get("RESEND_API_KEY"), Deno.env.get("MAIL_FROM") || "Voke <noreply@tryvoke.in>"),
     });

@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 
-export interface Person { id: string; name: string; host: boolean; stream: MediaStream | null }
+export interface Person { id: string; name: string; host: boolean; stream: MediaStream | null; sharing?: boolean }
+export interface ChatMessage { id: string; name: string; text: string }
+/** `rev` goes up with every change, so an older copy never replaces a newer one. */
+export interface SharedCode { text: string; language: string; rev: number }
 
 const PART_MS = 30_000;
 const VIDEO_PART_MS = 120_000;
@@ -41,6 +44,19 @@ export function useInterviewCall(
   const [local, setLocal] = useState<MediaStream | null>(null);
   const [people, setPeople] = useState<Person[]>([]);
   const [error, setError] = useState("");
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const chat = useRef<ChatMessage[]>([]);
+  const addChat = useCallback((added: ChatMessage[]) => {
+    const fresh = added.filter((m) => m?.id && !chat.current.some((old) => old.id === m.id));
+    if (fresh.length) setMessages(chat.current = [...chat.current, ...fresh].slice(-300));
+  }, []);
+  const [code, setCodeState] = useState<SharedCode>({ text: "", language: "python", rev: 0 });
+  const codeRef = useRef(code);
+  const applyCode = useCallback((next: SharedCode) => setCodeState(codeRef.current = next), []);
+  const [sharing, setSharing] = useState(false);
+  const screen = useRef<MediaStreamTrack | null>(null);
+  const peersRef = useRef(new Map<string, { pc: RTCPeerConnection }>());
+  const emitRef = useRef<((kind: string, data?: unknown) => unknown) | null>(null);
   const [muted, setMuted] = useState(false);
   const [cameraOff, setCameraOff] = useState(false);
   const send = useRef(sendNotes);
@@ -69,10 +85,12 @@ export function useInterviewCall(
     if (!local || !roomId) return;
     const me = crypto.randomUUID();
     const peers = new Map<string, { pc: RTCPeerConnection; waiting: RTCIceCandidateInit[] }>();
+    peersRef.current = peers;
     const channel = supabase.channel(`interview-${roomId}`);
     channelRef.current = channel;
     const emit = (kind: string, to?: string, data?: unknown) =>
-      channel.send({ type: "broadcast", event: "signal", payload: { from: me, to, kind, data, name: myName, host: isHost } });
+      channel.send({ type: "broadcast", event: "signal", payload: { from: me, to, kind, data, name: myName, host: isHost, sharing: !!screen.current } });
+    emitRef.current = (kind, data) => emit(kind, undefined, data);
 
     const update = (id: string, change: Partial<Person> | null) =>
       setPeople((list) => {
@@ -93,7 +111,8 @@ export function useInterviewCall(
       const pc = new RTCPeerConnection({ iceServers: [{ urls: ["stun:stun.l.google.com:19302", "stun:stun.cloudflare.com:3478"] }] });
       const peer = { pc, waiting: [] as RTCIceCandidateInit[] };
       peers.set(id, peer);
-      local.getTracks().forEach((t) => pc.addTrack(t, local));
+      // Someone who joins while a screen is shared gets the screen straight away.
+      local.getTracks().forEach((t) => pc.addTrack(t.kind === "video" && screen.current ? screen.current : t, local));
       pc.onicecandidate = (e) => e.candidate && emit("ice", id, e.candidate.toJSON());
       pc.ontrack = (e) => update(id, { stream: e.streams[0] });
       pc.onconnectionstatechange = () => {
@@ -109,21 +128,30 @@ export function useInterviewCall(
       return peer;
     };
 
-    const handle = async ({ from, to, kind, data, name, host }: any) => {
+    const handle = async ({ from, to, kind, data, name, host, sharing: theirs }: any) => {
       if (from === me || (to && to !== me)) return;
       if (kind === "end") return void (!isHost && setEnded(true));
       if (kind === "bye") return drop(from);
+      if (kind === "share") return void (peers.has(from) && update(from, { sharing: !!theirs }));
+      if (kind === "chat") return addChat([{ id: String(data?.id), name: String(name), text: String(data?.text).slice(0, 2000) }]);
+      if (kind === "code" || kind === "state") {
+        const next = kind === "code" ? data : data?.code;
+        if (next?.rev > codeRef.current.rev) applyCode({ text: String(next.text), language: String(next.language), rev: Number(next.rev) });
+        if (kind === "state" && Array.isArray(data?.chat)) addChat(data.chat);
+        return;
+      }
       // Whoever was already in the room calls the newcomer, so only one side makes an offer.
       if (kind === "hello") {
         const { pc } = connect(from);
-        update(from, { name, host, stream: null });
+        update(from, { name, host, stream: null, sharing: !!theirs });
+        if (chat.current.length || codeRef.current.rev) emit("state", from, { chat: chat.current.slice(-100), code: codeRef.current });
         await pc.setLocalDescription(await pc.createOffer());
         return void emit("offer", from, pc.localDescription?.toJSON());
       }
       let peer = peers.get(from);
       if (kind === "offer") {
         peer = connect(from);
-        update(from, { name, host, stream: null });
+        update(from, { name, host, stream: null, sharing: !!theirs });
         await peer.pc.setRemoteDescription(data);
         await peer.pc.setLocalDescription(await peer.pc.createAnswer());
         emit("answer", from, peer.pc.localDescription?.toJSON());
@@ -155,6 +183,7 @@ export function useInterviewCall(
       emit("bye");
       peers.forEach(({ pc }) => pc.close());
       peers.clear();
+      emitRef.current = null;
       setPeople([]);
       supabase.removeChannel(channel);
     };
@@ -284,6 +313,54 @@ export function useInterviewCall(
     (kind === "audio" ? setMuted : setCameraOff)(!track.enabled);
   }, [local]);
 
+  /** Fills the editor with what was saved, unless someone has already typed. */
+  const loadCode = useCallback((text: string, language: string) => {
+    if (!codeRef.current.rev && !codeRef.current.text) applyCode({ text, language, rev: 0 });
+  }, [applyCode]);
+
+  const codeTimer = useRef<ReturnType<typeof setTimeout>>();
+  const changeCode = useCallback((text: string, language: string) => {
+    applyCode({ text: text.slice(0, 50_000), language, rev: codeRef.current.rev + 1 });
+    clearTimeout(codeTimer.current);
+    codeTimer.current = setTimeout(() => emitRef.current?.("code", codeRef.current), 250);
+  }, [applyCode]);
+
+  const sendChat = useCallback((text: string) => {
+    const message = { id: crypto.randomUUID(), name: myName, text };
+    addChat([message]);
+    emitRef.current?.("chat", message);
+  }, [addChat, myName]);
+
+  /** Swaps the camera for the screen in every open connection, so nobody has to reconnect. */
+  const showTrack = useCallback((track: MediaStreamTrack | null) => {
+    screen.current = track;
+    setSharing(!!track);
+    const next = track || local?.getVideoTracks()[0] || null;
+    peersRef.current.forEach(({ pc }) => pc.getSenders().find((s) => s.track?.kind === "video")?.replaceTrack(next).catch((e) => console.warn("[share]", e)));
+    emitRef.current?.("share");
+  }, [local]);
+
+  const toggleShare = useCallback(async () => {
+    if (screen.current) {
+      screen.current.stop();
+      return showTrack(null);
+    }
+    try {
+      const [track] = (await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 10 } })).getVideoTracks();
+      // The browser's own "Stop sharing" button.
+      track.onended = () => screen.current === track && showTrack(null);
+      showTrack(track);
+    } catch (e) {
+      if ((e as Error).name !== "NotAllowedError") setError("Your screen could not be shared. Try another browser.");
+    }
+  }, [showTrack]);
+  useEffect(() => {
+    if (local) return;
+    screen.current?.stop();
+    screen.current = null;
+    setSharing(false);
+  }, [local]);
+
   // Closing the page now would lose video, so the browser asks first.
   const unsaved = pending > 0 || (!!local && recordOn);
   useEffect(() => {
@@ -293,5 +370,5 @@ export function useInterviewCall(
     return () => window.removeEventListener("beforeunload", warn);
   }, [unsaved]);
 
-  return { pending, lostParts, local, people, error, muted, cameraOff, toggle, ended, end };
+  return { messages, sendChat, code, changeCode, loadCode, sharing, toggleShare, pending, lostParts, local, people, error, muted, cameraOff, toggle, ended, end };
 }

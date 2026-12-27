@@ -4,19 +4,23 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { VokeLoader } from "@/components/ui/VokeLoader";
+import CandidateProfile from "@/components/college/CandidateProfile";
+import InterviewTimer from "@/components/college/InterviewTimer";
+import InterviewTools from "@/components/college/InterviewTools";
+import MyScores from "@/components/college/MyScores";
 import DeviceCheck from "@/components/college/DeviceCheck";
 import InterviewReport from "@/components/college/InterviewReport";
 import { useInterviewCall } from "@/hooks/useInterviewCall";
 import { formatSlot, roomCalls, type RoomInfo } from "@/services/interviewService";
 
-function Video({ stream, muted, label }: { stream: MediaStream | null; muted?: boolean; label: string }) {
+function Video({ stream, muted, label, screen }: { stream: MediaStream | null; muted?: boolean; label: string; screen?: boolean }) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     if (ref.current) ref.current.srcObject = stream;
   }, [stream]);
   return (
-    <figure className="relative aspect-video overflow-hidden rounded-xl bg-black">
-      <video ref={ref} autoPlay playsInline muted={muted} className="h-full w-full object-cover" />
+    <figure className={`relative aspect-video overflow-hidden rounded-xl bg-black ${screen ? "md:col-span-2" : ""}`}>
+      <video ref={ref} autoPlay playsInline muted={muted} className={`h-full w-full ${screen ? "object-contain" : "object-cover"}`} />
       <figcaption className="absolute bottom-2 left-2 rounded bg-black/60 px-2 py-0.5 text-xs text-white">
         {stream ? label : `Waiting for ${label}`}
       </figcaption>
@@ -62,6 +66,32 @@ export default function CollegeInterviewRoom() {
   useEffect(() => {
     if (call.ended) load();
   }, [call.ended, load]);
+
+  const { loadCode, changeCode, code } = call;
+  const savedCode = useRef<string | null>(null);
+  useEffect(() => {
+    if (!info || savedCode.current !== null) return;
+    savedCode.current = info.code || "";
+    loadCode(info.code || "", info.codeLanguage || "python");
+  }, [info, loadCode]);
+  // Whoever typed last saves it; the others already have the same text on screen.
+  const typed = useRef(false);
+  const writeCode = useCallback((text: string, language: string) => {
+    typed.current = true;
+    changeCode(text, language);
+  }, [changeCode]);
+  useEffect(() => {
+    if (!typed.current) return;
+    const timer = setTimeout(() => {
+      typed.current = false;
+      calls.code(code.text, code.language).catch((e) => toast.error(`Code not saved: ${e.message}`));
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [code, calls]);
+  const chat = (text: string) => {
+    call.sendChat(text);
+    calls.chat(text).catch((e) => console.warn("[chat]", e.message));
+  };
 
   // Notes save themselves a moment after the interviewer stops typing.
   const savedNotes = useRef("");
@@ -115,11 +145,16 @@ export default function CollegeInterviewRoom() {
   return (
     <main className="mx-auto max-w-5xl space-y-4 p-4 sm:p-6">
       <header>
-        <h1 className="text-xl font-bold">{info.role} interview · {info.collegeName}</h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-xl font-bold">{info.role} interview · {info.collegeName}</h1>
+          {info.open && <InterviewTimer startsAt={info.startsAt} durationMin={info.durationMin} />}
+        </div>
         <p className="text-sm text-muted-foreground">
           {formatSlot(info.startsAt)} · {info.durationMin} minutes · {info.studentName} with {info.interviewerName}
         </p>
       </header>
+
+      {info.isHost && <CandidateProfile calls={calls} />}
 
       {info.open && !joined && (
         <p className="rounded-xl border p-3 text-sm">
@@ -161,18 +196,23 @@ export default function CollegeInterviewRoom() {
         <section className="space-y-3">
           <div className="grid gap-3 md:grid-cols-2">
             {call.people.map((p) => (
-              <Video key={p.id} stream={p.stream} label={`${p.name}${p.host ? " (interviewer)" : ""}`} />
+              <Video key={p.id} stream={p.stream} screen={p.sharing} label={`${p.name}${p.host ? " (interviewer)" : ""}${p.sharing ? " · sharing screen" : ""}`} />
             ))}
             <Video stream={call.local} muted label="You" />
           </div>
           {!call.people.length && <p className="text-sm text-muted-foreground">Waiting for others to join...</p>}
           {call.error && <p className="text-sm text-destructive">{call.error}</p>}
-          <div className="flex gap-2">
+          {call.sharing && <p className="text-sm font-medium text-primary">Others now see your screen instead of your camera.</p>}
+          <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={() => call.toggle("audio")}>{call.muted ? "Unmute" : "Mute"}</Button>
             <Button size="sm" variant="outline" onClick={() => call.toggle("video")}>{call.cameraOff ? "Camera on" : "Camera off"}</Button>
+            {!!navigator.mediaDevices?.getDisplayMedia && (
+              <Button size="sm" variant={call.sharing ? "default" : "outline"} onClick={call.toggleShare}>{call.sharing ? "Stop sharing" : "Share screen"}</Button>
+            )}
             <Button size="sm" variant="destructive" onClick={() => setJoined(false)}>Leave</Button>
             {info.isHost && <Button size="sm" onClick={() => endInterview()}>End interview and make report</Button>}
           </div>
+          <InterviewTools messages={call.messages} onChat={chat} code={code} onCode={writeCode} />
         </section>
       )}
 
@@ -191,6 +231,13 @@ export default function CollegeInterviewRoom() {
           {!!info.otherNotes?.length && info.otherNotes.map((n) => (
             <p key={n.author} className="rounded-lg border p-2 text-sm"><b>{n.author}:</b> {n.text}</p>
           ))}
+          {!joined && !!info.code?.trim() && (
+            <details className="rounded-xl border p-4 text-sm">
+              <summary className="cursor-pointer font-medium">Code written in the interview ({info.codeLanguage})</summary>
+              <pre className="mt-2 overflow-x-auto whitespace-pre text-xs">{info.code}</pre>
+            </details>
+          )}
+          <MyScores info={info} calls={calls} onChange={load} />
           <InterviewReport info={info} calls={calls} notes={notes} onChange={load} />
         </section>
       )}

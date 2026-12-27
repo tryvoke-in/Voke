@@ -10,7 +10,7 @@ export interface CollegeSlot {
   meeting_link: string | null;
   consent_at?: string | null;
   ended_at?: string | null;
-  report?: unknown;
+  report?: Report | null;
   released_at?: string | null;
   decision?: string | null;
 }
@@ -22,6 +22,8 @@ export interface InterviewPlan {
   duration_min: number;
   slots: CollegeSlot[];
   interviewer_emails?: string[];
+  allowed_batches?: string[];
+  criteria?: string[];
 }
 
 export interface StudentInterview {
@@ -61,6 +63,7 @@ export interface PanelView {
 export const viewPanel = (planId: string) => callPortal<PanelView>("panel_view", { planId });
 export const actPanel = (planId: string, input: { decision: "confirm" | "release" | "add" | "remove"; slotId?: string; studentEmail?: string; startsAt?: string }) =>
   callPortal<PanelView>("panel_act", { planId, ...input });
+export const viewAllPanels = () => callPortal<{ views: PanelView[] }>("panel_all").then((d) => d.views);
 export const panelLink = (planId: string) => `${window.location.origin}/college/interviewer/${planId}`;
 
 export const interviewLink = (planId: string) => `${window.location.origin}/college/interview/${planId}`;
@@ -87,8 +90,20 @@ export function buildStartTimes({ days, dayStart, dayEnd, durationMin, breakMin 
 }
 
 export const listInterviewPlans = () => callPortal<{ plans: InterviewPlan[] }>("interview_plans").then((d) => d.plans);
-export const createInterviewPlan = (plan: { role: string; interviewerName: string; interviewerEmails: string[]; format: string; criteria: string[]; durationMin: number; startTimes: string[] }) =>
+export const createInterviewPlan = (plan: { role: string; interviewerName: string; interviewerEmails: string[]; format: string; criteria: string[]; durationMin: number; startTimes: string[]; allowedBatches: string[] }) =>
   callPortal<{ planId: string }>("create_interview_plan", { plan });
+export const updateInterviewPlan = (input: { planId: string; interviewerName: string; interviewerEmails: string[]; allowedBatches: string[] }) =>
+  callPortal("update_interview_plan", input);
+export const interviewScores = (planId: string) =>
+  callPortal<{ ratings: (Rating & { slotId: string })[] }>("interview_scores", { planId }).then((d) => d.ratings);
+/** Batches the college itself gave its students, with how many are in each. */
+export const rosterBatches = async () => {
+  const { students } = await callPortal<{ students: { batch?: string; enrollmentType?: string }[] }>("students");
+  const count = new Map<string, number>();
+  for (const s of students) if (s.enrollmentType === "manual" && s.batch) count.set(s.batch, (count.get(s.batch) || 0) + 1);
+  return Array.from(count, ([name, n]) => ({ name, students: n })).sort((a, b) => a.name.localeCompare(b.name));
+};
+export const splitEmails = (text: string) => text.split(/[,;\s]+/).filter(Boolean);
 export const deleteInterviewPlan = (planId: string) => callPortal("delete_interview_plan", { planId });
 export const decideInterviewSlot = (input: { slotId: string; studentEmail: string; decision: "confirm" | "release"; meetingLink?: string }) =>
   callPortal("decide_interview_slot", input);
@@ -112,7 +127,19 @@ export interface Report {
   timeline?: { part: number; seconds: number; note: string }[];
 }
 
+export interface Rating { author: string; scores: Record<string, number>; opinion: "select" | "hold" | "reject" | null }
+export interface CandidateProfile {
+  name: string; email: string; branch: string; batch: string; targetRole: string;
+  github: string | null; linkedin: string | null; resume: string | null;
+}
+
 export interface RoomInfo {
+  code: string;
+  codeLanguage: string;
+  criteria?: string[];
+  myRating?: Rating | null;
+  otherRatings?: Rating[];
+  hiddenRatings?: number;
   isHost: boolean;
   ended: boolean;
   version?: number;
@@ -160,6 +187,10 @@ export const roomCalls = (slotId: string) => {
     audio: (audio: string, mime: string, ageMs: number) => callPortal("room_audio", { ...base, audio, mime, ageMs }),
     report: (privateNotes: string) => callPortal<{ report: Report; version: number }>("room_report", { ...base, privateNotes }),
     end: (reopen = false) => callPortal("room_end", { ...base, reopen }),
+    profile: () => callPortal<{ profile: CandidateProfile }>("room_profile", base),
+    rate: (scores: Record<string, number>, opinion: string) => callPortal("room_rate", { ...base, scores, opinion }),
+    chat: (text: string) => callPortal("room_chat", { ...base, text }),
+    code: (code: string, language: string) => callPortal("room_code", { ...base, code, language }),
     note: (privateNotes: string) => callPortal("room_note", { ...base, privateNotes }),
     save: (input: { report: Report | null; privateNotes: string; decision: string; release: boolean; version: number }) =>
       callPortal<{ version: number }>("room_save", { ...base, ...input }),

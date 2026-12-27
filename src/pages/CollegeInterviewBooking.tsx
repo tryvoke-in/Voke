@@ -60,6 +60,7 @@ export default function CollegeInterviewBooking() {
         <p className="text-sm text-muted-foreground">
           {data.plan.collegeName} · with {data.plan.interviewerName} · {data.plan.durationMin} minutes
         </p>
+        <p className="mt-1 text-xs text-muted-foreground">Your interviewer can see your Voke profile and resume.</p>
       </header>
 
       {expired && (

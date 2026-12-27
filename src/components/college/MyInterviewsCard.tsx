@@ -47,7 +47,7 @@ export default function MyInterviewsCard() {
             <p className="font-medium">You are interviewing: {p.role} · {p.collegeName}</p>
             <p className="text-muted-foreground">{p.upcoming} booked{p.nextAt ? ` · next ${formatSlot(p.nextAt)}` : ""}</p>
           </div>
-          <Button asChild size="sm"><Link to={`/college/interviewer/${p.planId}`}>Open</Link></Button>
+          <Button asChild size="sm"><Link to="/college/interviewer">Open</Link></Button>
         </div>
       ))}
     </section>

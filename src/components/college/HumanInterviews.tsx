@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import BatchPicker from "@/components/college/BatchPicker";
 import { Input } from "@/components/ui/input";
 import {
   decideInterviewSlot, deleteInterviewPlan, formatSlot,
-  interviewLink, panelLink, listInterviewPlans, type CollegeSlot, type InterviewPlan,
+  interviewLink, interviewScores, panelLink, splitEmails, updateInterviewPlan, listInterviewPlans, type CollegeSlot, type InterviewPlan,
 } from "@/services/interviewService";
 
 const roomPage = (slotId: string) => `${window.location.origin}/college/interview-room/${slotId}`;
@@ -23,11 +24,57 @@ function stateOf(slot: CollegeSlot, durationMin: number) {
 const mailTo = (to: string, subject: string, body: string) =>
   `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 
+/** One row per booking, with the AI's scores and each interviewer's own. */
+async function exportResults(plan: InterviewPlan) {
+  const [XLSX, ratings] = await Promise.all([import("xlsx"), interviewScores(plan.id)]);
+  const criteria = plan.criteria || [];
+  const rows = plan.slots.filter((s) => s.status !== "free").map((slot) => {
+    const given = ratings.filter((r) => r.slotId === slot.id);
+    const row: Record<string, string | number> = {
+      Student: slot.student_name || "", Email: slot.student_email || "", "Interview time": formatSlot(slot.starts_at),
+      Status: stateOf(slot, plan.duration_min), Decision: slot.decision || "",
+    };
+    for (const name of criteria) {
+      row[`${name} (AI)`] = slot.report?.scores?.find((s) => s.name === name)?.score ?? "";
+      const values = given.map((r) => r.scores[name]).filter((v) => typeof v === "number");
+      row[`${name} (interviewers' average)`] = values.length ? Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) / 10 : "";
+    }
+    row["Each interviewer"] = given.map((r) =>
+      `${r.author}: ${criteria.filter((c) => r.scores[c]).map((c) => `${c} ${r.scores[c]}`).join(", ")}${r.opinion ? ` (${r.opinion})` : ""}`).join("\n");
+    row.Summary = slot.report?.summary || "";
+    return row;
+  });
+  const book = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(rows), "Results");
+  XLSX.writeFile(book, `${plan.role.replace(/[^\w -]+/g, "").trim() || "Interview"} results.xlsx`);
+}
+
+function EditPlan({ plan, busy, onSave }: { plan: InterviewPlan; busy: boolean; onSave: (input: Parameters<typeof updateInterviewPlan>[0]) => void }) {
+  const [name, setName] = useState(plan.interviewer_name);
+  const [emails, setEmails] = useState((plan.interviewer_emails || []).join(", "));
+  const [batches, setBatches] = useState(plan.allowed_batches || []);
+  return (
+    <form className="space-y-3 rounded-lg border bg-muted/40 p-3 text-sm" onSubmit={(e) => {
+      e.preventDefault();
+      onSave({ planId: plan.id, interviewerName: name, interviewerEmails: splitEmails(emails), allowedBatches: batches });
+    }}>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="space-y-1 font-medium">Interviewer names<Input required value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="space-y-1 font-medium">Official emails (1 to 5)<Input required value={emails} onChange={(e) => setEmails(e.target.value)} /></label>
+      </div>
+      <p className="text-xs text-muted-foreground">Someone you remove can no longer open these interviews. Their notes and scores stay.</p>
+      <BatchPicker value={batches} onChange={setBatches} />
+      <Button size="sm" type="submit" disabled={busy}>Save changes</Button>
+    </form>
+  );
+}
+
 /** Booked times of every real-person interview, under the college's scheduled drives. */
 export function HumanInterviewList() {
   const [plans, setPlans] = useState<InterviewPlan[]>([]);
   const [links, setLinks] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState("");
 
   const load = useCallback(() => listInterviewPlans().then(setPlans).catch((e) => toast.error(e.message)), []);
   useEffect(() => {
@@ -41,6 +88,7 @@ export function HumanInterviewList() {
     try {
       await action();
       toast.success(done);
+      setEditing("");
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -74,7 +122,7 @@ export function HumanInterviewList() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="font-semibold">{plan.role} · {plan.interviewer_name}</h3>
-                <p className="text-xs text-muted-foreground">{booked.length} of {plan.slots.length} times taken</p>
+                <p className="text-xs text-muted-foreground">{booked.length} of {plan.slots.length} times taken · {plan.allowed_batches?.length ? `Batch ${plan.allowed_batches.join(", ")} only` : "Whole college"}</p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" onClick={() => copy(plan.id)}>Copy student link</Button>
@@ -83,6 +131,14 @@ export function HumanInterviewList() {
                     .then(() => toast.success("Interviewer link copied. They sign in with their official email."))}>
                   Copy interviewer link
                 </Button>
+                <Button size="sm" variant="outline" aria-expanded={editing === plan.id} onClick={() => setEditing(editing === plan.id ? "" : plan.id)}>
+                  {editing === plan.id ? "Close" : "Edit"}
+                </Button>
+                {booked.length > 0 && (
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => exportResults(plan), "Results downloaded.")}>
+                    Export results
+                  </Button>
+                )}
                 {!!plan.interviewer_emails?.length && (
                   <Button size="sm" variant="outline" asChild>
                     <a href={mailTo(plan.interviewer_emails.join(","), `${plan.role} interviews on Voke`,
@@ -98,6 +154,7 @@ export function HumanInterviewList() {
                 </Button>
               </div>
             </div>
+            {editing === plan.id && <EditPlan plan={plan} busy={busy} onSave={(input) => run(() => updateInterviewPlan(input), "Changes saved.")} />}
             <p className="break-all text-xs text-muted-foreground">{interviewLink(plan.id)}</p>
             {booked.map((slot) => (
               <div key={slot.id} className="flex flex-wrap items-center gap-2 border-t pt-3 text-sm">

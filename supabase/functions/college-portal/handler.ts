@@ -21,6 +21,8 @@ import type { Videos } from "./videos.ts";
 
 export interface Deps {
   videos: Videos;
+  /** A short-lived link to a file in the private resumes bucket. */
+  resumeLink: (path: string) => Promise<string | null>;
   watch: room.Watch;
   background: (job: Promise<unknown>) => void;
   ai: Ai;
@@ -861,25 +863,31 @@ async function updateProfile(deps: Deps, row: CollegeRow, colleges: CollegeRow[]
 // ─── Entry point ─────────────────────────────────────────────────────────────
 
 /** A college's students: its email domains, or anyone it added to its roster. */
-async function mayBookInterview(deps: Deps, email: string, collegeId: string): Promise<boolean> {
+async function mayBookInterview(deps: Deps, email: string, collegeId: string): Promise<{ batch: string } | null> {
   const colleges = await loadColleges(deps.db);
   const college = colleges.find((c) => c.college.id === collegeId)?.college;
-  if (!college) return false;
-  if (emailInDomains(email, college.domains)) return true;
+  if (!college) return null;
   const { byKey } = await loadStudentRows(deps.db, [email]);
-  return [email, studentAltKey(email)].some((key) => {
+  for (const key of [studentAltKey(email), email]) {
     const row = byKey.get(key);
-    return row?.status === STUDENT && ownsRow(college, parse(row.phone_number) || {}, colleges);
-  });
+    const student = parse(row?.phone_number) || {};
+    if (row?.status === STUDENT && ownsRow(college, student, colleges)) {
+      // Only a batch the college entered counts: students fill in their own details when they sign up.
+      return { batch: student.enrollmentType === "manual" ? String(student.batch || "") : "" };
+    }
+  }
+  return emailInDomains(email, college.domains) ? { batch: "" } : null;
 }
 
 async function studentInterview(deps: Deps, body: Json): Promise<Json> {
-  const email = await requireStudent(deps);
+  const user = await deps.getUser();
+  const email = lower(user?.email);
+  if (!user || !email) throw new ApiError(401, "Please sign in to continue.");
   if (!(await deps.allow(`interview:${email}`, 60, 300))) {
     throw new ApiError(429, "Too many requests. Please wait a few minutes and try again.");
   }
   const mayBook = (collegeId: string) => mayBookInterview(deps, email, collegeId);
-  if (body.action === "interview_book") return interviews.bookSlot(deps.db, deps.mail, body, email, body.name, mayBook);
+  if (body.action === "interview_book") return interviews.bookSlot(deps.db, deps.mail, body, { id: user.id, email }, body.name, mayBook);
   if (body.action === "interview_cancel") return interviews.cancelBooking(deps.db, deps.mail, deps.videos, body.planId, email, mayBook);
   return interviews.viewPlan(deps.db, body.planId, email, mayBook);
 }
@@ -893,7 +901,7 @@ async function roomRequest(deps: Deps, body: Json): Promise<Json> {
   const user = await deps.getUser();
   const caller = { email: lower(user?.email), collegeId: await readToken(deps, body.token) };
   const bucket = `room:${String(body.slotId).slice(0, 40)}:${caller.email || deps.ip}`;
-  if (!(await deps.allow(bucket, 120, 300))) throw new ApiError(429, "Too many requests. Please wait a moment.");
+  if (!(await deps.allow(bucket, 240, 300))) throw new ApiError(429, "Too many requests. Please wait a moment.");
   switch (body.action) {
     case "room_consent": return room.setConsent(deps.db, body, caller);
     case "room_audio": return room.addAudio(deps.db, deps.ai, body, caller);
@@ -907,6 +915,13 @@ async function roomRequest(deps: Deps, body: Json): Promise<Json> {
       return { saved: true, version: saved.version };
     }
     case "room_end": return room.endInterview(deps.db, body, caller);
+    case "room_rate": return room.rate(deps.db, body, caller);
+    case "room_code": return room.saveCode(deps.db, body, caller);
+    case "room_chat": return room.saveChat(deps.db, body, caller);
+    case "room_profile": return room.profile(deps.db, deps.resumeLink, async (email) => {
+      const { byKey } = await loadStudentRows(deps.db, [email]);
+      return parse(studentSlot(byKey, email).row?.phone_number) || {};
+    }, body, caller);
     case "room_note": return room.saveNote(deps.db, body, caller);
     case "room_upload": return room.uploadUrl(deps.db, deps.videos, body, caller);
     case "room_analyse": return room.startAnalysis(deps.db, deps.videos, deps.watch, deps.background, body, caller);
@@ -946,12 +961,22 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
     case "room_analyse":
     case "room_end":
     case "room_note":
+    case "room_rate":
+    case "room_code":
+    case "room_chat":
+    case "room_profile":
       return roomRequest(deps, body);
 
     case "my_interviews": {
       const email = await requireStudent(deps);
       if (!(await deps.allow(`mine:${email}`, 60, 300))) throw new ApiError(429, "Too many requests. Please wait a moment.");
       return interviews.myInterviews(db, email);
+    }
+
+    case "panel_all": {
+      const email = await requireStudent(deps);
+      if (!(await deps.allow(`panel:${email}`, 60, 300))) throw new ApiError(429, "Too many requests. Please wait a moment.");
+      return interviews.panelAll(db, email, (plans) => deps.background(dueReports(deps, plans)));
     }
 
     case "panel_view":
@@ -997,7 +1022,7 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
   }
 
   // College admins
-  const collegeActions = ["session", "students", "save_students", "remove_students", "drives", "results", "review_result", "save_drive", "delete_drive", "update_profile", "interview_plans", "create_interview_plan", "delete_interview_plan", "decide_interview_slot"];
+  const collegeActions = ["session", "students", "save_students", "remove_students", "drives", "results", "review_result", "save_drive", "delete_drive", "update_profile", "interview_plans", "create_interview_plan", "delete_interview_plan", "update_interview_plan", "interview_scores", "decide_interview_slot"];
   if (!collegeActions.includes(body?.action)) throw new ApiError(400, "Unknown action.");
   const { row, colleges } = await requireCollege(deps, body.token);
   const { college } = row;
@@ -1028,6 +1053,10 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
     }
     case "create_interview_plan":
       return interviews.createPlan(db, college, body.plan);
+    case "update_interview_plan":
+      return interviews.updatePlan(db, college.id, body);
+    case "interview_scores":
+      return interviews.planScores(db, college.id, body.planId);
     case "delete_interview_plan":
       return interviews.deletePlan(db, deps.mail, deps.videos, college.id, body.planId);
     case "decide_interview_slot":
