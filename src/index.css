@@ -342,15 +342,32 @@ html.lenis body {
   pointer-events: none;
 }
 
-/* Gamified Journey Map Animations */
-@keyframes svg-dash {
-  to {
-    stroke-dashoffset: -268;
-  }
+/* Career path scene */
+@keyframes star {
+  0%, 100% { opacity: 0.85; }
+  50% { opacity: 0.25; }
 }
 
-.animate-dash {
-  animation: svg-dash 4s linear infinite;
+.animate-star {
+  animation: star 4.5s ease-in-out infinite;
+}
+
+@keyframes cloud {
+  0%, 100% { transform: translateX(-20px); }
+  50% { transform: translateX(50px); }
+}
+
+.animate-cloud {
+  animation: cloud 48s ease-in-out infinite;
+}
+
+@keyframes beacon {
+  0% { transform: scale(1); opacity: 0.6; }
+  70%, 100% { transform: scale(1.7); opacity: 0; }
+}
+
+.animate-beacon {
+  animation: beacon 2.6s ease-out infinite;
 }
 
 @keyframes spin-slow {
@@ -381,54 +398,6 @@ html.lenis body {
   animation: spin-reverse 1.2s linear infinite;
 }
 
-@keyframes wiggle {
-
-  0%,
-  100% {
-    transform: rotate(-4deg);
-  }
-
-  50% {
-    transform: rotate(4deg);
-  }
-}
-
-.animate-wiggle {
-  animation: wiggle 1.2s ease-in-out infinite;
-}
-
-@keyframes bounce-subtle {
-
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-
-  50% {
-    transform: translateY(-3px);
-  }
-}
-
-.animate-bounce-subtle {
-  animation: bounce-subtle 2s ease-in-out infinite;
-}
-
-@keyframes pulse-subtle {
-
-  0%,
-  100% {
-    transform: scale(1);
-  }
-
-  50% {
-    transform: scale(1.04);
-  }
-}
-
-.animate-pulse-subtle {
-  animation: pulse-subtle 2.5s ease-in-out infinite;
-}
-
 @keyframes flag-wave {
 
   0%,
@@ -454,38 +423,14 @@ html.lenis body {
   animation: flag-wave 2.4s ease-in-out infinite;
 }
 
-@keyframes cloud-drift {
-  0% {
-    transform: translateX(0);
-  }
-
-  50% {
-    transform: translateX(35px);
-  }
-
-  100% {
-    transform: translateX(0);
-  }
+/* Bars beside the name of whoever is talking on an interview call */
+@keyframes voice {
+  0%, 100% { transform: scaleY(0.3); }
+  30% { transform: scaleY(1); }
+  60% { transform: scaleY(0.5); }
+  80% { transform: scaleY(0.85); }
 }
 
-.animate-cloud-drift {
-  animation: cloud-drift 18s ease-in-out infinite;
-}
-
-@keyframes cloud-drift-reverse {
-  0% {
-    transform: translateX(0);
-  }
-
-  50% {
-    transform: translateX(-30px);
-  }
-
-  100% {
-    transform: translateX(0);
-  }
-}
-
-.animate-cloud-drift-reverse {
-  animation: cloud-drift-reverse 22s ease-in-out infinite;
+.animate-voice {
+  animation: voice 0.9s ease-in-out infinite;
 }

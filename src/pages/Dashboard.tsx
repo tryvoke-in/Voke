@@ -1026,14 +1026,9 @@ const Dashboard = () => {
               </div>
             </div>
 
-            {/* Gamified Animated Career Journey */}
+            {/* Career path */}
             <div className="mt-8">
-              <CareerJourneyMap
-                profile={profile}
-                userStreak={userStreak}
-                allSessions={allSessions}
-                onUpdate={() => loadData(true)}
-              />
+              <CareerJourneyMap profile={profile} allSessions={allSessions} />
             </div>
 
             {/* Upcoming Interview Schedule & Events */}
