@@ -8,7 +8,7 @@ import { scoreColor } from "@/components/college/scoreStyle";
 export function ThinkingProfile({ scores, forJob = false }: { scores?: ThinkingScore[]; forJob?: boolean }) {
   if (!scores?.length) return null;
   return (
-    <Card className="bg-card dark:bg-card/30 backdrop-blur-xl border-border dark:border-border/50 shadow-sm">
+    <Card className="rounded-2xl border-border bg-card shadow-sm">
       <CardHeader className="pb-2">
         <CardTitle className="text-base flex items-center gap-2">
           <Brain className="w-5 h-5 text-sky-700 dark:text-sky-500" />
@@ -24,7 +24,7 @@ export function ThinkingProfile({ scores, forJob = false }: { scores?: ThinkingS
         {scores.map((item) => (
           <div key={item.label} className="space-y-2">
             <div className="flex items-end justify-between gap-3">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{item.label}</span>
+              <span className="text-sm font-semibold">{item.label}</span>
               {item.score === null ? (
                 <span className="text-xs text-muted-foreground">Not seen</span>
               ) : (

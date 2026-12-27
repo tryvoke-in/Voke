@@ -1,7 +1,8 @@
 import { Moon, Sun } from "lucide-react";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
+import { useIsDark } from "@/hooks/useIsDark";
 
 interface ThemeToggleProps {
   className?: string;
@@ -9,27 +10,11 @@ interface ThemeToggleProps {
 }
 
 export const ThemeToggle: React.FC<ThemeToggleProps> = ({ className, iconClassName }) => {
-  const [theme, setTheme] = useState<"light" | "dark">(() => {
-    if (typeof window !== "undefined") {
-      const stored = localStorage.getItem("theme");
-      if (stored === "light" || stored === "dark") return stored;
-      return document.documentElement.classList.contains("dark") ? "dark" : "light";
-    }
-    return "dark";
-  });
+  const theme = useIsDark() ? "dark" : "light";
 
   const buttonRef = useRef<HTMLButtonElement>(null);
   const isTransitioningRef = useRef(false);
   const [waveId, setWaveId] = useState(0);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    if (theme === "dark" && !root.classList.contains("dark")) {
-      root.classList.add("dark");
-    } else if (theme === "light" && root.classList.contains("dark")) {
-      root.classList.remove("dark");
-    }
-  }, [theme]);
 
   const applyTheme = (nextTheme: "light" | "dark") => {
     const root = document.documentElement;
@@ -39,7 +24,6 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({ className, iconClassNa
       root.classList.remove("dark");
     }
     localStorage.setItem("theme", nextTheme);
-    setTheme(nextTheme);
   };
 
   const triggerShockwave = (nextTheme: "light" | "dark", originX: number, originY: number) => {

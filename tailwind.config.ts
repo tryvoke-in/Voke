@@ -117,5 +117,9 @@ export default {
     },
   },
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  plugins: [require("tailwindcss-animate")],
+  plugins: [
+    // Screens with room for larger text beside a form: wide, and not too short
+    ({ addVariant }: { addVariant: (name: string, rule: string) => void }) =>
+      addVariant("roomy", "@media (min-width: 1280px) and (min-height: 700px)"),
+    require("tailwindcss-animate")],
 } satisfies Config;

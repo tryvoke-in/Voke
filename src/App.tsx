@@ -11,6 +11,7 @@ import { ProfileCompletionGuard } from "./components/ProfileCompletionGuard";
 import { WaitlistGuard } from "./components/WaitlistGuard";
 import AnalyticsTracker from "./components/AnalyticsTracker";
 import SEO from "./components/SEO";
+import PageTheme from "./components/PageTheme";
 import { TokenProvider } from "./contexts/TokenContext";
 import { TokenCounterWidget } from "./components/TokenCounterWidget";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -26,6 +27,7 @@ const App = () => (
         <TokenProvider>
           <OnlinePresenceProvider>
             <BrowserRouter>
+              <PageTheme />
               <SEO />
               <AnalyticsTracker />
               <WaitlistGuard>
