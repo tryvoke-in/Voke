@@ -16,7 +16,7 @@ export function ThinkingProfile({ scores, forJob = false }: { scores?: ThinkingS
         </CardTitle>
         <p className="text-xs text-muted-foreground leading-relaxed">
           {forJob
-            ? "Scored against the job description. English or accent does not affect the score."
+            ? `${scores.some((s) => s.label === "Resume match") ? "The interview counts for 80% of the score and the resume for 20%." : "Scored against the job description."} English or accent does not affect the score.`
             : "Scored on reasoning only. There are no correct answers, and English or accent does not affect the score."}
         </p>
       </CardHeader>

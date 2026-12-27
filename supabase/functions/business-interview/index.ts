@@ -2,7 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { getAdminClient, jsonResponse, rateLimit, requireUser, tooManyRequests } from "../_shared/auth.ts";
 import { callGeminiPipeline } from "../_shared/gemini-pipeline.ts";
 import { callGroqWithRotation } from "../_shared/groq-key-pool.ts";
-import { answeredTopics, cleanLines, cleanText, evaluate, type ModelRequest, nextTurn } from "./core.ts";
+import { answeredTopics, asLevel, cleanLines, cleanText, evaluate, type ModelRequest, nextTurn } from "./core.ts";
 import { GROQ_MODEL } from "../_shared/groq-model.ts";
 
 const corsHeaders = {
@@ -69,10 +69,13 @@ Deno.serve(async (req: Request) => {
       : undefined;
     if (job && !job.description) return reply({ error: "This interview has no job description." }, 409);
 
+    // Job description interviews made before levels existed get the middle one.
+    const level = asLevel(drive.difficulty) ?? (job ? "medium" : undefined);
+
     if (action === "evaluate") {
       if (answeredTopics(body.messages).length === 0) return reply({ error: "There are no answers to score." }, 400);
       try {
-        return reply(await evaluate(body.messages, callModel, job));
+        return reply(await evaluate(body.messages, callModel, { job, level, resume: cleanLines(body.resume, 8000) }));
       } catch (err) {
         console.error("[business-interview] scoring failed:", err);
         return reply({ error: "Scoring is not available right now. Please try again.", retryable: true }, 503);
@@ -81,6 +84,7 @@ Deno.serve(async (req: Request) => {
 
     return reply(await nextTurn(body.messages, {
       job,
+      level,
       studentName: cleanText(body.studentName, 60) || "there",
       collegeName: cleanText(drive.collegeName, 120) || "your college",
       focus: cleanText(drive.instructions, 800),

@@ -42,6 +42,7 @@ import { CollegePortalShell } from "@/components/college/CollegePortalShell";
 import { ScheduleInterviewModal } from "@/components/college/ScheduleInterviewModal";
 import { InterviewConversationTranscript } from "@/components/college/InterviewConversationTranscript";
 import { RecordedVideoPlayer } from "@/components/college/RecordedVideoPlayer";
+import { StruggleNotice, loweredLevel } from "@/components/college/StruggleNotice";
 import { ThinkingProfile } from "@/components/college/ThinkingProfile";
 import { ProctoringReview } from "@/components/college/ProctoringReview";
 import { NonVerbalScorecard } from "@/components/vision/NonVerbalScorecard";
@@ -232,11 +233,12 @@ const CollegeDriveDetails: React.FC = () => {
       </div>
 
       <div className="mt-8 overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(40,33,26,0.03)]">
-        <dl className="grid gap-px bg-border sm:grid-cols-3">
+        <dl className={`grid gap-px bg-border ${drive.difficulty ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
           {[
             { label: "Target Role", value: drive.targetRole },
             { label: "Passing Benchmark", value: `${drive.passingScore}%` },
             { label: "Duration", value: `${drive.durationMinutes} mins` },
+            ...(drive.difficulty ? [{ label: "Question Level", value: drive.difficulty[0].toUpperCase() + drive.difficulty.slice(1) }] : []),
           ].map((fact) => (
             <div key={fact.label} className="bg-card px-5 py-4">
               <dt className="text-sm text-muted-foreground">{fact.label}</dt>
@@ -284,6 +286,7 @@ const CollegeDriveDetails: React.FC = () => {
             <TableRow className="border-t border-border bg-muted/40 hover:bg-muted/40 [&>th]:h-11 [&>th]:text-xs [&>th]:font-semibold">
               <TableHead className="pl-5">Candidate Email</TableHead>
               <TableHead>Status</TableHead>
+              {isJobTrack && <TableHead className="text-right">Resume</TableHead>}
               <TableHead className="text-right">Score</TableHead>
               <TableHead>Selection Verdict</TableHead>
               <TableHead className="pr-5 text-right">Actions</TableHead>
@@ -295,6 +298,7 @@ const CollegeDriveDetails: React.FC = () => {
                 const isCompleted = candidate.status === "Completed";
                 const hasScored = isCompleted && typeof candidate.score === "number" && !candidate.scorePending;
                 const isScorePending = isCompleted && !hasScored;
+                const resumeScore = candidate.detailedScores?.thinking?.find((s) => s.label === "Resume match")?.score;
                 const review = candidate.proctoring?.review;
                 const isCandidatePassed =
                   hasScored &&
@@ -314,6 +318,9 @@ const CollegeDriveDetails: React.FC = () => {
                     <TableCell className={isCompleted ? "" : "text-amber-700 dark:text-amber-300"}>
                       {candidate.status}
                     </TableCell>
+                    {isJobTrack && (
+                      <TableCell className="text-right tabular-nums">{resumeScore == null ? <span className="text-muted-foreground">-</span> : `${resumeScore}%`}</TableCell>
+                    )}
                     <TableCell className="text-right font-semibold tabular-nums">
                       {hasScored ? (
                         <span
@@ -324,6 +331,9 @@ const CollegeDriveDetails: React.FC = () => {
                           }
                         >
                           {candidate.score}%
+                          {loweredLevel(candidate.detailedScores) && (
+                            <span className="block text-xs font-medium text-amber-700 dark:text-amber-400">Struggled: {loweredLevel(candidate.detailedScores)}</span>
+                          )}
                         </span>
                       ) : isScorePending ? (
                         <span className="font-medium text-amber-700 dark:text-amber-400">Feedback Logged</span>
@@ -388,7 +398,7 @@ const CollegeDriveDetails: React.FC = () => {
               })
             ) : (
               <TableRow className="hover:bg-transparent">
-                <TableCell colSpan={5} className="py-14 text-center text-muted-foreground">
+                <TableCell colSpan={isJobTrack ? 6 : 5} className="py-14 text-center text-muted-foreground">
                   No candidate records found for this drive yet.
                 </TableCell>
               </TableRow>
@@ -400,7 +410,7 @@ const CollegeDriveDetails: React.FC = () => {
       {isJobTrack && (
         <section className="mt-6 rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(40,33,26,0.03)] p-4 md:p-5">
           <h2 className="text-base font-semibold">Job description</h2>
-          <p className="mt-1 text-sm text-muted-foreground">The AI asks each student questions from this and scores them against it.</p>
+          <p className="mt-1 text-sm text-muted-foreground">The AI asks each student questions from this and scores them against it. The resume counts for 20% of the score.</p>
           <p className="mt-4 max-h-80 max-w-[75ch] overflow-y-auto whitespace-pre-line break-words text-sm leading-relaxed">{drive.jobDescription}</p>
         </section>
       )}
@@ -581,6 +591,8 @@ const CollegeDriveDetails: React.FC = () => {
                   {liveReportCandidate.feedback}
                 </p>
               </div>
+
+              <StruggleNotice answers={liveReportCandidate.answers} detailedScores={liveReportCandidate.detailedScores} />
 
               <ThinkingProfile scores={liveReportCandidate.detailedScores?.thinking} forJob={isJobTrack} />
 

@@ -6,9 +6,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
-  Calendar, Clock, Lightbulb, Users, Award, Briefcase, CheckCircle2, Plus, Trash2, BookOpen, FileText, FileSpreadsheet, Download, Code2, Search, Pencil, ArrowUp, ArrowDown
+  Calendar, Clock, Gauge, Lightbulb, Users, Award, Briefcase, CheckCircle2, Plus, Trash2, BookOpen, FileText, FileSpreadsheet, Download, Code2, Search, Pencil, ArrowUp, ArrowDown
 } from "lucide-react";
-import { College, CollegeStudent, CollegeCustomQuestion, CollegeScheduledDrive, collegeService } from "@/services/collegeService";
+import { College, CollegeStudent, CollegeCustomQuestion, CollegeScheduledDrive, InterviewLevel, collegeService } from "@/services/collegeService";
 import { extractResumeText } from "@/utils/pdfParser";
 import { toast } from "sonner";
 import * as XLSX from "xlsx";
@@ -181,6 +181,12 @@ const OPEN_ROLE_HIRING_PRESET_QUESTIONS: CollegeCustomQuestion[] = [
   }
 ];
 
+const LEVELS: { id: InterviewLevel; name: string; about: string }[] = [
+  { id: "easy", name: "Easy", about: "Basics, one thing at a time" },
+  { id: "medium", name: "Medium", about: "Applying skills and explaining choices" },
+  { id: "hard", name: "Hard", about: "Tough situations, like a senior interviewer would ask" },
+];
+
 const EMPTY_EMAILS: string[] = [];
 const MIN_JD_CHARS = 80;
 const MAX_JD_CHARS = 6000;
@@ -319,6 +325,7 @@ export const ScheduleInterviewModal = ({
       setCodingQuota(1);
     }
   };
+  const [difficulty, setDifficulty] = useState<InterviewLevel>("medium");
   const [jobDescription, setJobDescription] = useState("");
   const [isReadingJd, setIsReadingJd] = useState(false);
   const handleJdFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -417,6 +424,7 @@ export const ScheduleInterviewModal = ({
       if (existingDrive.targetRole) setTargetRole(existingDrive.targetRole);
       if (existingDrive.interviewType) setInterviewType(existingDrive.interviewType);
       setJobDescription(existingDrive.jobDescription || "");
+      setDifficulty(existingDrive.difficulty || "medium");
       setDriveTrack(isExistingBusiness ? "business" : isExistingJob ? "job" : isExistingAmbassador ? "ambassador" : isExistingRoleHiring ? "role_hiring" : "technical");
       if (existingDrive.scheduledDate) setScheduledDate(existingDrive.scheduledDate.split("T")[0]);
       if (existingDrive.deadlineDate) setDeadlineDate(existingDrive.deadlineDate.split("T")[0]);
@@ -942,6 +950,7 @@ export const ScheduleInterviewModal = ({
         codingQuestionCount: isSequentialProTrack || isAiTrack ? 0 : codingEach,
         questionCountLimit: isSequentialProTrack || isAiTrack ? finalQuestions.length : theoryEach + codingEach,
         instructions: instructions.trim(),
+        difficulty: isAiTrack ? difficulty : undefined,
         jobDescription: isJobTrack ? jobDescription.trim() : undefined,
         targetCompanies: isAiTrack ? [] : companies,
         status: "active" as const
@@ -1074,8 +1083,8 @@ export const ScheduleInterviewModal = ({
   const heading = "text-sm font-bold text-foreground";
   const label = "mb-1.5 block text-xs font-medium text-muted-foreground";
   const field = "h-10 rounded-lg border-border bg-background text-sm text-foreground";
-  const chip = (active: boolean) =>
-    `h-9 rounded-lg border px-3 text-[13px] font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+  const chip = (active: boolean, height = "h-9") =>
+    `${height} rounded-lg border px-3 text-[13px] font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
       active ? "border-voke-600 bg-voke-600 text-white" : "border-border bg-background text-foreground hover:border-voke-600/50 hover:bg-voke-500/10"
     }`;
   const tab = (active: boolean) =>
@@ -1113,6 +1122,7 @@ export const ScheduleInterviewModal = ({
     { Icon: Calendar, name: "Open", value: `${shortDate(scheduledDate)} – ${shortDate(deadlineDate)}` },
     { Icon: Clock, name: "Length", value: `${durationMinutes} min` },
     { Icon: BookOpen, name: "Questions", value: questionSummary },
+    ...(isAiTrack ? [{ Icon: Gauge, name: "Level", value: LEVELS.find(l => l.id === difficulty)!.name }] : []),
     { Icon: Award, name: "Pass mark", value: `${passingScore}%` },
   ];
 
@@ -1180,7 +1190,7 @@ export const ScheduleInterviewModal = ({
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <label htmlFor="schedule-jd" className={heading}>Job description</label>
-                        <p className="mt-0.5 text-xs text-muted-foreground">The AI asks every student questions based on this</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">The AI asks questions from this, and compares each resume with it</p>
                       </div>
                       <label className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-3 text-xs font-semibold text-foreground transition-colors focus-within:ring-2 focus-within:ring-ring hover:bg-muted ${isReadingJd ? "pointer-events-none opacity-60" : ""}`}>
                         <FileText className="h-4 w-4" />{isReadingJd ? "Reading..." : "Upload PDF"}
@@ -1232,7 +1242,17 @@ export const ScheduleInterviewModal = ({
                     </div>
                   </div>
                   {isAiTrack && (
-                    <div className="sm:col-span-2">
+                    <div role="group" aria-label="Question level">
+                      <span className={label}>Question level</span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {LEVELS.map(({ id, name, about }) => (
+                          <button key={id} type="button" aria-pressed={difficulty === id} title={about} onClick={() => setDifficulty(id)} className={chip(difficulty === id, "h-10")}>{name}</button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {isAiTrack && (
+                    <div>
                       <label htmlFor="schedule-focus" className={label}>What should the AI focus on? (optional)</label>
                       <Input id="schedule-focus" placeholder={isJobTrack ? "e.g. customer handling" : "e.g. retail examples"} value={instructions} maxLength={800} onChange={e => setInstructions(e.target.value)} className={field} />
                     </div>

@@ -145,6 +145,9 @@ export interface CandidateQuestionAnswer {
   score: number; // 0-100
   keyPointsCovered?: string[];
   keyPointsMissed?: string[];
+  /** The level this was asked at, and whether the student got stuck, when the AI writes the questions. */
+  level?: InterviewLevel;
+  struggled?: boolean;
 }
 
 export interface ThinkingScore {
@@ -173,6 +176,8 @@ export interface ScheduledDriveCandidate {
     confidence?: number;
     /** Business Thinking interviews only. */
     thinking?: ThinkingScore[];
+    /** The level the college set, and the one the interview ended at. It drops when a student is really stuck. */
+    levelChange?: { from: InterviewLevel; to: InterviewLevel };
     strengths?: string[];
     improvements?: string[];
   };
@@ -227,6 +232,8 @@ function mergeDriveCandidate(
   };
 }
 
+export type InterviewLevel = "easy" | "medium" | "hard";
+
 export interface CollegeScheduledDrive {
   id: string;
   collegeId: string;
@@ -251,6 +258,8 @@ export interface CollegeScheduledDrive {
   instructions: string;
   /** What the job needs, for "job_description" interviews. The AI asks from it. */
   jobDescription?: string;
+  /** How hard the AI's questions are, for interviews where the AI writes them. */
+  difficulty?: InterviewLevel;
   targetCompanies?: string[];
   status: "scheduled" | "active" | "completed";
   candidatesCount: number;

@@ -955,7 +955,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
     const messages = logs.map((l) => ({ role: l.role, content: l.text || "" }));
     for (let attempt = 1; ; attempt++) {
       const { data, error } = await supabase.functions
-        .invoke("business-interview", { body: { action: "evaluate", driveId: drive?.id, messages } })
+        .invoke("business-interview", { body: { action: "evaluate", driveId: drive?.id, messages, ...(isJobTrack ? { resume: resumeTextRef.current.slice(0, 8000) } : {}) } })
         .catch((err) => ({ data: null, error: err }));
       if (!error && typeof data?.overallScore === "number") {
         return data as {
@@ -966,6 +966,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
           strengths: string[];
           improvements: string[];
           answers: CandidateQuestionAnswer[];
+          levelChange?: NonNullable<ScheduledDriveCandidate["detailedScores"]>["levelChange"];
         };
       }
       console.warn(`[CollegeAssessment] Scoring attempt ${attempt} failed:`, error);
@@ -1084,6 +1085,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
     let strengths: string[] = [];
     let improvements: string[] = [];
     let thinking: ThinkingScore[] | undefined;
+    let levelChange: NonNullable<ScheduledDriveCandidate["detailedScores"]>["levelChange"];
     setEvaluationStage("Reading through each of your answers...");
 
     if (userResponses.length > 0) {
@@ -1097,6 +1099,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
           problem_solving: isJobTrack ? find("Problem solving") : Math.round((find("Structure") + find("Reasoning")) / 2),
         };
         ({ overallScore: calculatedScore, strengths, improvements, answers: finalAnswers } = review);
+        levelChange = review.levelChange;
         evalFeedback = review.summary;
         setThinkingScores(thinking);
       } else {
@@ -1158,6 +1161,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
           strengths,
           improvements,
           ...(thinking ? { thinking } : {}),
+          ...(levelChange ? { levelChange } : {}),
         },
         visionReport: visionReport || undefined,
         antiCheatViolations: proctoringReport.warnings,
@@ -1642,7 +1646,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                       <span className="block text-sm font-semibold text-foreground">
                         {isReadingResume ? "Reading your resume..." : resumeText ? "Resume added. Choose a file to replace it" : "Add your resume (PDF)"}
                       </span>
-                      <span className="block text-xs text-muted-foreground">The interviewer will ask about your projects, skills and achievements.</span>
+                      <span className="block text-xs text-muted-foreground">{isJobTrack ? "Needed to start. It is compared with the job and counts for 20% of your score." : "The interviewer will ask about your projects, skills and achievements."}</span>
                     </span>
                     <input
                       type="file"
@@ -1659,7 +1663,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                 )}
                 <Button
                   onClick={() => setShowProctoringNotice(true)}
-                  disabled={status === LiveStatus.CONNECTING || loading || isReadingResume}
+                  disabled={status === LiveStatus.CONNECTING || loading || isReadingResume || (isJobTrack && !resumeText)}
                   size="lg"
                   className="h-14 px-8 rounded-2xl bg-[#0F6B38] hover:bg-[#0B572D] text-white font-bold text-sm shadow-xl shadow-[#0F6B38]/30 transition-all hover:scale-105 active:scale-95 flex items-center gap-2.5 cursor-pointer"
                 >
