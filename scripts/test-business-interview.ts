@@ -83,13 +83,21 @@ check('only a known level is accepted', asLevel('hard') === 'hard' && asLevel('H
 const both = (resumeMarks: Record<string, unknown>) => async (r: { system: string }) => r.system.includes("student's resume")
   ? JSON.stringify({ matches: ['Ran a sampling campaign'], missing: ['Excel'], ...resumeMarks }) : marks(80)(r);
 const fits = { relevant_work: 90, skills_match: 90, results: 80, education: 80 }, other = { relevant_work: 10, skills_match: 10, results: 10, education: 20 };
-const [near, far] = await Promise.all([fits, other].map((m) => evaluate(answered, both(m), { job, resume: 'text' })));
+const [near, far] = await Promise.all([fits, other].map((m) => evaluate(answered, both(m), { job, resume: 'Ran a sampling campaign in two colleges. Built apps in React, C++ and SQL.' })));
 check('same interview, better matching resume: higher score', near.overallScore === 82 && far.overallScore === 66 && near.dimensions[0].label === 'Resume match', `${near.overallScore} ${far.overallScore}`);
 check('the resume score says what matches and what is missing', near.dimensions[0].note.includes('sampling campaign') && near.dimensions[0].note.includes('Excel'));
-const silent = await evaluate([{ role: 'assistant', content: '[TOPIC:requirement] Q?' }, { role: 'user', content: 'I do not know' }], both({ relevant_work: 100, skills_match: 100, results: 100, education: 100 }), { job, resume: 'text' });
+const silent = await evaluate([{ role: 'assistant', content: '[TOPIC:requirement] Q?' }, { role: 'user', content: 'I do not know' }], both({ relevant_work: 100, skills_match: 100, results: 100, education: 100 }), { job, resume: 'Ran a sampling campaign in two colleges. Built apps in React, C++ and SQL.' });
 check('a resume cannot rescue an empty interview', silent.overallScore <= 20, String(silent.overallScore));
-const broken = await evaluate(answered, both({ relevant_work: null }), { job, resume: 'text' }).then(() => 'scored', () => 'refused');
+const broken = await evaluate(answered, both({ relevant_work: null }), { job, resume: 'Ran a sampling campaign in two colleges. Built apps in React, C++ and SQL.' }).then(() => 'scored', () => 'refused');
 check('an unreadable resume score is never made up', broken === 'refused', broken);
+
+const noteFor = async (matches: string[], missing: string[] = [], scores = fits) => (await evaluate(answered, both({ ...scores, matches, missing }), { job, resume: 'Ran a sampling campaign\nin two colleges. Built apps in React, C++ and SQL.' })).dimensions[0].note;
+const kept = await noteFor(['Git and version control experience', 'ran a Sampling Campaign in two colleges.', 'React', 'Java']);
+check('a match that is not written in the resume is dropped', !/Git|Java/.test(kept) && kept.includes('Sampling Campaign in two colleges, React.'), kept);
+check('part of a word does not count as a match', !/Reac\b|C#/.test(await noteFor(['Reac', 'C#', 'SQL'])));
+check('nothing is called missing when the resume has it', (await noteFor(['React'], ['SQL', 'None', 'Excel'])).endsWith('Not shown: Excel.'));
+const invented = await noteFor(['Git']);
+check('invented matches are never shown, even alone', !/Git|Matches|Little/.test(invented), invented);
 
 // Lowering the level when a student is really stuck.
 const talk = (answers: string[], stuck: boolean[] = []): Message[] => [{ role: 'assistant', content: 'About you?' }, { role: 'user', content: 'I do not know what to say, I am nervous' }, { role: 'assistant', content: '[TOPIC:requirement] Q0?' },
