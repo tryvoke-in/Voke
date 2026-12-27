@@ -226,7 +226,11 @@ const CompanyDetail = () => {
                         <div className="flex gap-2">
                             <Button
                                 className="bg-primary text-primary-foreground font-medium shadow-md hover:bg-primary/90 gap-2"
-                                onClick={() => navigate(`/voice-assistant?company=${encodeURIComponent(companyName)}`)}
+                                onClick={() => {
+                                    // A job interview left open earlier would otherwise start instead.
+                                    sessionStorage.removeItem("voke_job_interview_context");
+                                    navigate("/elite-prep", { state: { companyName } });
+                                }}
                             >
                                 <Sparkles className="h-4 w-4" /> Start AI Mock Interview
                             </Button>

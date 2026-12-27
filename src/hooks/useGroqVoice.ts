@@ -53,6 +53,8 @@ interface UseGroqVoiceReturn {
     speakText: (text: string) => Promise<void>;
     /** The words being spoken now, for subtitles. */
     caption: string;
+    /** What the candidate has said so far in this answer, for subtitles. */
+    userCaption: string;
     /** The last line could not be voiced, so it has to be readable. */
     speechFailed: boolean;
     manualSubmitMode: boolean;
@@ -324,6 +326,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
 
     const [caption, setCaption] = useState('');
     const [speechFailed, setSpeechFailed] = useState(false);
+    const [userCaption, setUserCaption] = useState('');
     const [captioner] = useState(() => createCaptioner(setCaption));
     useEffect(() => captioner.stop, [captioner]);
 
@@ -364,6 +367,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
 
         try {
             const chunks = paceForSpeech(speechText);
+            setUserCaption('');
             captioner.queue(chunks[0] || '', speechRateRef.current || 1);
             setSpeechFailed(!('speechSynthesis' in window));
             console.log('DEBUG: Speaking AI response via Web Speech API:', speechText);
@@ -702,6 +706,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
             return;
         }
         lastSubmittedUserTurnRef.current = { text: trimmedMsg.toLowerCase(), ts: now };
+        setUserCaption(trimmedMsg);
 
         nudgedRef.current = false;
         // A full answer was accepted: reset the cross-cycle transcript buffer.
@@ -1103,6 +1108,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                         abortCountRef.current = 0;
                         // The browser repeats finished text; only new words mean they are still talking.
                         if (!newWords) return;
+                        setUserCaption(heard);
                         if (pendingAnswerRef.current) {
                             if (!hasContinued(pendingAnswerRef.current.text, heard)) return;
                             reopenAnswer();
@@ -1390,6 +1396,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         submitCurrentSpeech,
         speakText: speakResponse,
         caption,
+        userCaption,
         speechFailed,
         manualSubmitMode,
         setManualSubmitMode,

@@ -231,12 +231,15 @@ const ElitePrep: React.FC = () => {
       setProgress(null);
       return;
     }
+    // Coming from a company page, that company is already chosen. Only the first five are shown in Step 2.
+    const wanted = String(location.state?.companyName || '').trim().toLowerCase();
+    const company = (wanted && TOP_COMPANIES.slice(0, 5).find((c) => c.name.toLowerCase() === wanted)) || null;
     setSelectedType(typeItem);
     saveSelectedType(typeItem.id);
-    saveSelectedCompany(null);
+    saveSelectedCompany(company?.id ?? null);
     saveSelectedRole(null);
     saveSelectedDifficulty(null);
-    setSelectedCompany(null);
+    setSelectedCompany(company);
     setSelectedRole(null);
     setSelectedDifficulty(null);
     setRounds([]);

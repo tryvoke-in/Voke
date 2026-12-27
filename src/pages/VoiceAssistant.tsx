@@ -1,15 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useGroqVoice } from '@/hooks/useGroqVoice';
-import { AudioVisualizerSimple } from '@/components/AudioVisualizerSimple';
-import { LiveStatus, MessageLog } from '@/types/voice';
-import {
-  Mic, MicOff, X, MessageSquare, Sparkles, AlertCircle, ArrowLeft,
-  Code2, Play, Send, Maximize2, Minimize2, FileText, LogOut, Video,
-  VideoOff, Camera, User, Briefcase, Building2, Layers, Award, Target,
-  Settings, ChevronRight, Check, Volume2, Radio, Terminal, RefreshCw,
-  Clock, ShieldCheck, CheckCircle2, Bot, HelpCircle, ChevronDown, ChevronUp,
-  Cpu, Zap, BookOpen, Laptop, Edit3
-} from 'lucide-react';
+import { LiveStatus } from '@/types/voice';
+import { ArrowLeft, Code2, Play, Send, Terminal, RefreshCw, CheckCircle2, BookOpen, Loader2 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -27,37 +19,18 @@ import { loadUserProfileContext } from "@/utils/profileContext";
 import { useTokenCounter } from "@/contexts/TokenContext";
 import { collegeService, CollegeScheduledDrive, ScheduledDriveCandidate } from "@/services/collegeService";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { CallLobby } from "@/components/interview/CallLobby";
+import { CallRoom } from "@/components/interview/CallRoom";
+import { CameraOff, VoiceBars } from "@/components/interview/CallParts";
+import { InterviewerVoice, type InterviewerMood } from "@/components/interview/InterviewerVoice";
+import { cn } from "@/lib/utils";
 import { motion, AnimatePresence } from "motion/react";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
 import { INTERVIEWER_UNAVAILABLE, isInterviewerAvailable } from '@/services/voice/interviewerStatus';
 import { StandardVoiceBrain } from '@/services/voice/StandardVoiceBrain';
 import { useInterviewVision } from '@/hooks/useInterviewVision';
 import { VisionTelemetryHUD } from '@/components/vision/VisionTelemetryHUD';
 import { useAntiCheat } from '@/hooks/useAntiCheat';
 import { analyzeCandidateResponses } from '@/utils/assessmentScoring';
-
-const PRESET_ROLES = [
-  "Full Stack Developer",
-  "Frontend Engineer",
-  "Backend Engineer",
-  "Software Engineer (SDE II)",
-  "AI & Machine Learning Engineer",
-  "System Design & Architecture",
-];
-
-const PRESET_COMPANIES = [
-  "Google", "Amazon", "Microsoft", "Meta", "Uber", "High-Growth Startup"
-];
-
-const PRESET_EXPERIENCE = [
-  { id: "Fresh Graduate / Entry", label: "Fresher / Entry (0-1 yr)" },
-  { id: "Mid-Level (2-5 yrs)", label: "Mid-Level (2-5 yrs)" },
-  { id: "Senior / Lead (5+ yrs)", label: "Senior (5+ yrs)" },
-];
 
 const VoiceAssistant: React.FC = () => {
   const navigate = useNavigate();
@@ -79,7 +52,8 @@ const VoiceAssistant: React.FC = () => {
     isUserSpeaking,
     isAiSpeaking,
     isThinking,
-    volume,
+    caption,
+    userCaption,
     logs,
     errorDetails,
     sendHiddenContext,
@@ -88,21 +62,18 @@ const VoiceAssistant: React.FC = () => {
     setManualSubmitMode
   } = useGroqVoice({ brain: standardBrainRef.current });
 
-  const messagesEndRef = useRef<HTMLDivElement>(null);
   const { credits, hasGivenFeedback, isPremium, canTakeInterview, loading: creditsLoading, consumeCredit, refreshCredits, grantFeedbackCredits } = useInterviewCredits('voice');
   const { startTracking, stopTracking, resetCounter } = useTokenCounter();
   const [userContext, setUserContext] = useState<string>('');
   const [loadingContext, setLoadingContext] = useState(true);
   const [interviewMode, setInterviewMode] = useState<'voice' | 'coding'>('voice');
 
-  // Interview Target Context State
-  const [targetRole, setTargetRole] = useState<string>(() => searchParams.get("role") || "Full Stack Developer");
-  const [customRole, setCustomRole] = useState<string>(() => searchParams.get("topic") || searchParams.get("customRole") || "");
-  const [selectedDomain, setSelectedDomain] = useState<string>("Full Stack & Web Development");
+  // Role and company belong to college drives and ambassador interviews only.
+  // A normal Pro interview is general; role and company practice lives in Elite.
+  const [targetRole, setTargetRole] = useState<string>(() => searchParams.get("role") || "");
+  const [customRole] = useState<string>(() => searchParams.get("topic") || searchParams.get("customRole") || "");
   const [interviewType, setInterviewType] = useState<string>(() => searchParams.get("type") || "Comprehensive Technical & Behavioral Mock");
-  const [targetCompany, setTargetCompany] = useState<string>("Google");
-  const [customCompany, setCustomCompany] = useState<string>("");
-  const [experienceLevel, setExperienceLevel] = useState<string>("Mid-Level (2-5 yrs)");
+  const [targetCompany, setTargetCompany] = useState<string>("Tryvoke");
   const [candidateProfileName, setCandidateProfileName] = useState<string>("Candidate");
   const [githubProjectsText, setGithubProjectsText] = useState<string>("");
 
@@ -123,6 +94,7 @@ const VoiceAssistant: React.FC = () => {
     );
 
   const isOpenSequentialProDrive = isAmbassadorRole || isRoleHiringDrive;
+  const isGeneralInterview = !collegeDrive && !driveId && !isAmbassadorRole;
 
   // Video & Camera state
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -134,7 +106,6 @@ const VoiceAssistant: React.FC = () => {
   const [isCameraOn, setIsCameraOn] = useState<boolean>(true);
   const [hasCameraPermission, setHasCameraPermission] = useState<boolean>(false);
   const [isRecordingVideo, setIsRecordingVideo] = useState<boolean>(false);
-  const [isTranscriptOpen, setIsTranscriptOpen] = useState<boolean>(true);
 
   // Vision & Non-Verbal Telemetry Engine
   const activeVisionVideoRef = interviewMode === 'coding' ? miniVideoRef : videoRef;
@@ -187,14 +158,6 @@ const VoiceAssistant: React.FC = () => {
   const [ambassadorSubmissionComplete, setAmbassadorSubmissionComplete] = useState(false);
   const [isAllQuestionsDone, setIsAllQuestionsDone] = useState(false);
   const hasNotifiedCompletionRef = useRef(false);
-
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  };
-
-  useEffect(() => {
-    scrollToBottom();
-  }, [logs]);
 
   // Camera setup & stream management (medium resolution for crisp Vision AI & compact video uploads)
   const startCamera = async () => {
@@ -368,14 +331,14 @@ const VoiceAssistant: React.FC = () => {
     };
   }, [disconnect]);
 
+  // The lobby, the call and the coding view each mount their own video element, so check after every render.
   useEffect(() => {
-    if (videoRef.current && mediaStreamRef.current) {
-      videoRef.current.srcObject = mediaStreamRef.current;
-    }
-    if (miniVideoRef.current && mediaStreamRef.current) {
-      miniVideoRef.current.srcObject = mediaStreamRef.current;
-    }
-  }, [hasCameraPermission, interviewMode, status]);
+    const stream = mediaStreamRef.current;
+    if (!stream) return;
+    [videoRef.current, miniVideoRef.current].forEach((video) => {
+      if (video && video.srcObject !== stream) video.srcObject = stream;
+    });
+  });
 
   // Handle recording trigger on status change
   useEffect(() => {
@@ -461,7 +424,7 @@ const VoiceAssistant: React.FC = () => {
         }
 
         // Handle VERDICT / INTERVIEW_COMPLETE — AI signals all questions are done.
-        // Do NOT auto-terminate: prompt the candidate to click the red End Interview button on screen.
+        // Do NOT auto-terminate: prompt the candidate to press End interview.
         if (
           lastMsg.text.includes('[INTERVIEW_COMPLETE]') ||
           lastMsg.text.includes('[VERDICT:PASS]') ||
@@ -470,7 +433,7 @@ const VoiceAssistant: React.FC = () => {
           setIsAllQuestionsDone(true);
           if (!hasNotifiedCompletionRef.current) {
             hasNotifiedCompletionRef.current = true;
-            toast.success("All interview questions complete! Please click the red 'End Interview' button on screen to finish and submit.", {
+            toast.success("All interview questions complete! Press End interview to finish and submit.", {
               duration: 12000,
             });
           }
@@ -550,10 +513,8 @@ const VoiceAssistant: React.FC = () => {
         if (profileCtx) {
           setCandidateProfileName(profileCtx.fullName || user.email?.split("@")[0] || 'Candidate');
           if (profileCtx.context) {
-            setGithubProjectsText(profileCtx.context);
-          }
-          if (profileCtx.targetRole) {
-            setTargetRole(profileCtx.targetRole);
+            // The interview is general, so the role and company saved in the profile stay out of it.
+            setGithubProjectsText(profileCtx.context.replace(/^Target (Role|Company): .*\n?/gm, ""));
           }
         }
       }
@@ -610,14 +571,10 @@ const VoiceAssistant: React.FC = () => {
     startTracking();
 
     const activeRole = customRole.trim() || targetRole;
-    const activeCompany = customCompany.trim() || targetCompany;
+    const activeCompany = targetCompany;
 
     let context = `Candidate Name: ${candidateProfileName}\n`;
-    context += `TARGET JOB ROLE: ${activeRole}\n`;
-    context += `DOMAIN/SPECIALIZATION: ${selectedDomain}\n`;
-    context += `INTERVIEW FOCUS: ${interviewType}\n`;
-    context += `TARGET COMPANY: ${activeCompany}\n`;
-    context += `EXPERIENCE LEVEL: ${experienceLevel}\n`;
+    context += `INTERVIEW FOCUS: General technical and behavioral interview\n`;
 
     if (githubProjectsText) {
       context += `\n=== CANDIDATE RESUME & GITHUB PROJECTS CONTEXT ===\n${githubProjectsText}\n================================================\n`;
@@ -778,7 +735,7 @@ CRITICAL GUIDELINES:
       return;
     }
 
-    context += `\nINSTRUCTION: You are an expert lead interviewer at ${activeCompany}. You are conducting a realistic ${interviewType} for ${candidateProfileName} applying as a ${experienceLevel} ${activeRole} specializing in ${selectedDomain}.
+    context += `\nINSTRUCTION: You are an expert lead interviewer conducting a realistic general technical and behavioral interview with ${candidateProfileName}. This interview is NOT for any particular company, job title or seniority: never name a company you represent or a position being filled. Match the topics and difficulty to the skills and experience in their resume and projects.
 CRITICAL INTERVIEW GUIDELINES:
 1. STRICTLY CRISP & CONCISE: Ask maximum 1 to 2 short sentences (under 30 words total). No long speeches, no monologue, no repeating what the candidate said.
 2. DEEP RESUME & GITHUB PROJECT VERIFICATION: Ask questions targeting the candidate's real GitHub projects BY NAME and the technologies listed in their resume.
@@ -799,7 +756,7 @@ CRITICAL INTERVIEW GUIDELINES:
       await startCamera();
     }
 
-    const greeting = `Welcome ${candidateProfileName}! Thanks for joining today's technical interview for the ${activeRole} position at ${activeCompany}. To get started, please introduce yourself, tell me about your technical background, and give me a brief overview of the main projects on your resume.`;
+    const greeting = `Welcome ${candidateProfileName}! Thanks for joining today's interview. To get started, please introduce yourself, tell me about your technical background, and give me a brief overview of the main projects on your resume.`;
 
     connect({
       systemPrompt: context,
@@ -821,7 +778,7 @@ CRITICAL INTERVIEW GUIDELINES:
     const videoBlob = await stopVideoRecordingAsync();
 
     const activeRole = customRole.trim() || targetRole;
-    const activeCompany = customCompany.trim() || targetCompany;
+    const sessionRole = isGeneralInterview || !activeRole ? "Pro Interview" : `${activeRole} (${targetCompany})`;
 
     const { data: { user } } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
     const activeEmail = (user?.email || userEmail || currentUser?.email || (collegeDrive?.targetEmails && collegeDrive.targetEmails[0]) || "student@voke.in").toLowerCase().trim();
@@ -909,7 +866,7 @@ CRITICAL INTERVIEW GUIDELINES:
           const { data, error } = await supabase.functions.invoke('evaluate-interview', {
             body: {
               messages: formattedMessages,
-              interview_type: `Pro Interview - ${activeRole}`,
+              interview_type: isGeneralInterview || !activeRole ? "Pro Interview" : `Pro Interview - ${activeRole}`,
               visionTelemetry: visionReport
             }
           }).catch((err) => ({ data: null, error: err }));
@@ -969,7 +926,7 @@ CRITICAL INTERVIEW GUIDELINES:
       const sessionPayload = {
         id: sessionId,
         user_id: effectiveUserId,
-        role: `${activeRole} (${activeCompany})`,
+        role: sessionRole,
         time_limit_minutes: Math.ceil(duration / 60) || 1,
         status: 'completed',
         interview_type: (collegeDrive || driveId) ? 'college_assessment' : 'pro_interview',
@@ -1009,7 +966,7 @@ CRITICAL INTERVIEW GUIDELINES:
             .insert({
               id: sessionId,
               user_id: effectiveUserId,
-              role: `${activeRole} (${activeCompany})`,
+              role: sessionRole,
               time_limit_minutes: Math.ceil(duration / 60) || 1,
               status: 'completed',
               interview_type: (collegeDrive || driveId) ? 'college_assessment' : 'pro_interview',
@@ -1067,7 +1024,7 @@ CRITICAL INTERVIEW GUIDELINES:
             driveId: effectiveDriveId,
             driveSnapshot: collegeDrive || {
               id: effectiveDriveId,
-              collegeName: (targetCompany && targetCompany !== "Google") ? targetCompany : "Tryvoke",
+              collegeName: targetCompany,
               title: customRole || targetRole || "Placement Drive",
               targetRole: targetRole || "Candidate",
               interviewType: (isAmbassadorRole ? "campus_ambassador" : isRoleHiringDrive ? "role_hiring" : "technical_ai") as any,
@@ -1194,6 +1151,33 @@ CRITICAL INTERVIEW GUIDELINES:
   };
 
   const isConnected = status === LiveStatus.CONNECTED;
+  const isConnecting = status === LiveStatus.CONNECTING;
+  const isInCall = isConnected || isConnecting;
+
+  const interviewerName = isAmbassadorRole
+    ? "Campus Ambassador Lead"
+    : isRoleHiringDrive
+      ? `${collegeDrive?.targetRole || targetRole} Hiring Lead`
+      : "AI interviewer";
+  const interviewerMood: InterviewerMood = isAiSpeaking ? "speaking" : isThinking ? "thinking" : isConnected ? "listening" : "idle";
+
+  // Subtitles follow whoever spoke last; the interviewer's line stays up until the candidate answers.
+  const isYourLine = !isAiSpeaking && !!userCaption;
+  const subtitle = {
+    speaker: isYourLine ? "You" : interviewerName,
+    text: (isYourLine ? userCaption : caption).replace(/[*_`#]+/g, "").trim(),
+    isYou: isYourLine,
+  };
+
+  const lastQuestion = [...logs].reverse().find((l) => l.role === "assistant")?.text;
+
+  const openCodeEditor = () => {
+    setInterviewMode("coding");
+    if ((!problemStatement || problemStatement.includes("Listen to the interviewer")) && lastQuestion) {
+      const clean = lastQuestion.replace(/\[.*?\]/g, "").trim();
+      if (clean) setProblemStatement(clean);
+    }
+  };
 
   useEffect(() => {
     if (isConnected) {
@@ -1224,73 +1208,71 @@ CRITICAL INTERVIEW GUIDELINES:
   }, [isConnected]);
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col relative overflow-x-clip font-sans select-none">
+    <div
+      className={cn(
+        "relative flex flex-col overflow-x-clip bg-background font-sans text-foreground select-none",
+        isInCall && interviewMode === "voice" ? "h-[100dvh] min-h-[600px]" : "min-h-[100dvh]"
+      )}
+    >
+      <header className="z-30 flex h-16 w-full shrink-0 items-center justify-between gap-3 px-3 sm:px-5">
+        <div className="flex min-w-0 items-center gap-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Back to dashboard"
+            title="Back to dashboard"
+            onClick={() => {
+              if (showMandatoryFeedback && !hasCompletedFeedback) {
+                toast.error("Please complete the compulsory interview feedback before exiting.");
+                return;
+              }
+              navigate('/dashboard');
+            }}
+            className="h-10 w-10 shrink-0 cursor-pointer rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </Button>
+          <div className="min-w-0 leading-tight">
+            <p className="truncate text-sm font-semibold text-foreground">
+              {isGeneralInterview ? "Pro Interview" : customRole.trim() || targetRole || "Interview"}
+            </p>
+            {!isGeneralInterview && (
+              <p className="truncate text-[13px] text-muted-foreground">
+                {isAmbassadorRole ? "Campus Ambassador interview" : `${targetCompany} interview`}
+                {collegeDrive ? `, passing score ${collegeDrive.passingScore || 75}%` : ""}
+              </p>
+            )}
+          </div>
+        </div>
 
-      {/* Atmospheric Theme Gradient Glows */}
-      <div className="absolute top-0 left-0 w-full h-full overflow-hidden pointer-events-none z-0">
-        <div className="absolute -top-32 left-1/4 w-[500px] h-[500px] bg-primary/10 dark:bg-primary/15 rounded-full blur-3xl" />
-        <div className="absolute top-1/3 -right-32 w-[600px] h-[600px] bg-sky-500/10 dark:bg-sky-600/10 rounded-full blur-3xl" />
-        <div className="absolute -bottom-32 left-1/3 w-[500px] h-[500px] bg-cyan-500/10 dark:bg-cyan-500/10 rounded-full blur-3xl" />
-      </div>
-
-      {/* Top Floating Controls (No Header Bar) */}
-      <div className="w-full px-4 sm:px-6 pt-4 pb-2 flex items-center justify-between z-30 select-none">
-        {/* Dashboard Button */}
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            if (showMandatoryFeedback && !hasCompletedFeedback) {
-              toast.error("Please complete the compulsory interview feedback before exiting.");
-              return;
-            }
-            navigate('/dashboard');
-          }}
-          className="rounded-xl px-2.5 py-1.5 text-xs sm:text-sm font-medium hover:bg-muted text-muted-foreground hover:text-foreground transition-all flex items-center gap-1.5 cursor-pointer"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Dashboard</span>
-        </Button>
-
-        {/* Right Actions: Connected controls (if active) + Theme Toggle */}
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           {isConnected && (
             <>
+              <span className="flex items-center gap-2 px-2 text-sm font-medium tabular-nums text-foreground" title="This interview is being recorded">
+                <span className="h-2 w-2 rounded-full bg-[#D93A2F]" />
+                <span className="sr-only">Recording</span>
+                {formatTime(duration)}
+              </span>
               {!collegeDrive && !driveId && (
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => window.location.reload()}
-                  className="rounded-xl text-xs font-semibold text-muted-foreground hover:text-foreground transition-all flex items-center gap-1.5 h-10 px-3"
-                  title="Cancel Session & Start Over"
+                  className="h-10 cursor-pointer rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                  title="Leave without submitting and start over"
                 >
-                  <X className="w-3.5 h-3.5" />
-                  <span>Cancel</span>
+                  <RefreshCw className="h-4 w-4 sm:mr-1.5" />
+                  <span className="hidden sm:inline">Start over</span>
                 </Button>
               )}
-              <Button
-                data-testid="end-interview-btn"
-                size="sm"
-                onClick={handleEndInterview}
-                disabled={isSaving}
-                title="Finish and submit your interview"
-                className={`h-10 px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs gap-1.5 shadow-lg shadow-red-600/25 transition-all cursor-pointer ${
-                  isAllQuestionsDone ? "ring-2 ring-red-400 animate-pulse" : ""
-                }`}
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>{isSaving ? "Submitting..." : "End Interview"}</span>
-              </Button>
             </>
           )}
-
-          {/* Theme Toggle */}
           <ThemeToggle />
         </div>
-      </div>
+      </header>
 
       {/* Main Container Area */}
-      <div className="z-10 flex-1 flex flex-col w-full relative">
+      <div className="relative z-10 flex min-h-0 w-full flex-1 flex-col">
 
         {/* Credits Gate / Loading / Single-Attempt Lock Screen */}
         {(checkingAttemptLock || loadingContext || (creditsLoading && !driveId && !collegeDrive)) ? (
@@ -1379,344 +1361,46 @@ CRITICAL INTERVIEW GUIDELINES:
           </div>
         ) : (
 
-          /* =========================================================================
-             DIRECT INTERVIEW ROOM (VOICE OR CODING MODE)
-             ========================================================================= */
-          <div className="flex-1 flex flex-col w-full max-w-6xl mx-auto p-3 sm:p-5 md:p-6 gap-4 animate-in fade-in duration-300">
-
-            {interviewMode === 'voice' ? (
-              /* --- VOICE & VIDEO 1-ON-1 CALL STAGE --- */
-              <div className="flex-1 flex flex-col gap-4">
-
-                {/* Subheader / Role Context Banner */}
-                <div className="flex items-center justify-between flex-wrap gap-2 px-1">
-                  {collegeDrive && (
-                    <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 text-xs px-2.5 py-1">
-                      Passing Benchmark: {collegeDrive.passingScore || 75}%
-                    </Badge>
-                  )}
-                  {isAmbassadorRole ? (
-                    <Badge className="bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30 text-xs px-2.5 py-1">
-                      Campus Ambassador Track (Non-Technical)
-                    </Badge>
-                  ) : isRoleHiringDrive ? (
-                    <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 text-xs px-2.5 py-1">
-                      {collegeDrive?.targetRole || targetRole} • Open Hiring Track
-                    </Badge>
-                  ) : null}
-                </div>
-
-                {/* 1-on-1 Video Grid (Interviewer vs Candidate) */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 flex-1 min-h-[340px] items-stretch">
-
-                  {/* Card 1: AI Interviewer */}
-                  <div className="relative bg-card/90 dark:bg-card/70 border border-border/80 rounded-3xl overflow-hidden backdrop-blur-2xl shadow-xl flex flex-col items-center justify-end min-h-[320px] p-6 group transition-all">
-
-                    {/* Top Status Header Pill */}
-                    <div className="absolute top-4 left-4 z-20 flex items-center gap-2 bg-background/90 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-border/80 text-xs font-bold text-foreground shadow-xs">
-                      <div className="w-2 h-2 rounded-full bg-[#0F6B38] animate-pulse" />
-                      <span>
-                        {isAmbassadorRole
-                          ? "Campus Ambassador Lead"
-                          : isRoleHiringDrive
-                            ? `${collegeDrive?.targetRole || targetRole} Hiring Lead`
-                            : "AI Lead Interviewer"}
-                      </span>
-                    </div>
-
-                    {/* Connecting State */}
-                    {status === LiveStatus.CONNECTING && (
-                      <div className="absolute inset-0 flex items-center justify-center z-30 bg-background/80 backdrop-blur-sm">
-                        <div className="flex flex-col items-center gap-3">
-                          <div className="w-9 h-9 border-4 border-[#0F6B38] border-t-transparent rounded-full animate-spin" />
-                          <span className="text-xs font-bold text-foreground">
-                            Connecting AI interviewer...
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Center: Audio Visualizer */}
-                    <AudioVisualizerSimple
-                      isUserSpeaking={isUserSpeaking}
-                      isAiSpeaking={isAiSpeaking}
-                      volume={volume}
-                      size="lg"
-                    />
-
-                    {/* Dynamic AI Status Footer */}
-                    <div className="relative z-10 flex items-center justify-center gap-2 flex-wrap">
-                      <div className={`text-xs font-bold px-3.5 py-1 rounded-full border flex items-center gap-2 transition-all ${isAiSpeaking
-                          ? 'bg-[#F5F1E9]/15 dark:bg-[#F5F1E9]/10 text-black dark:text-white border-[#D8D3C9] dark:border-[#BDB8AD]/30 shadow-xs'
-                          : isUserSpeaking
-                            ? 'bg-[#F5F1E9]/15 dark:bg-[#F5F1E9]/10 text-black dark:text-white border-[#D8D3C9] dark:border-[#BDB8AD]/30 shadow-xs'
-                            : 'bg-[#F5F1E9] dark:bg-[#F5F1E9]/10 text-black dark:text-white border-[#D8D3C9] dark:border-[#BDB8AD]/30 shadow-xs'
-                        }`}>
-                        <div className={`w-2 h-2 rounded-full ${isAiSpeaking
-                            ? 'bg-blue-500 animate-ping'
-                            : isUserSpeaking
-                              ? 'bg-blue-500 animate-ping'
-                              : 'bg-emerald-500'
-                          }`} />
-                        <span>
-                          {isAiSpeaking ? "Interviewer Speaking..." : isThinking ? "Thinking..." : isUserSpeaking ? "Listening to you..." : isConnected ? "Ready & Listening" : "Standby • Click Start Below"}
-                        </span>
-                      </div>
-
-                      {/* {logs.some(l => l.role === 'assistant') && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            const lastAssistantMsg = [...logs].reverse().find(l => l.role === 'assistant');
-                            if (lastAssistantMsg) speakText(lastAssistantMsg.text);
-                          }}
-                          className="text-[11px] h-6 px-3 rounded-full border-border bg-secondary/50 text-foreground hover:bg-primary hover:text-primary-foreground transition-all shadow-xs flex items-center gap-1"
-                        >
-                          <Volume2 className="w-3 h-3" /> Replay Voice
-                        </Button>
-                      )} */}
-                    </div>
-                  </div>
-
-                  {/* Card 2: Candidate Video Feed (Webcam) */}
-                  <div className="relative bg-card/90 dark:bg-card/70 border border-border/80 rounded-3xl overflow-hidden backdrop-blur-2xl shadow-xl flex flex-col items-center justify-center min-h-[320px] transition-all">
-
-                    {/* Top Left: Candidate Badge */}
-                    <div className="absolute top-4 left-4 z-20 flex items-center gap-2 bg-background/90 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-border/80 text-xs font-bold text-foreground shadow-xs">
-                      <User className="w-3.5 h-3.5 text-primary" />
-                      <span>{candidateProfileName}</span>
-                    </div>
-
-                    {/* Top Right: Live Recording Pill */}
-                    {isConnected && (
-                      <div className="absolute top-4 right-4 z-20 flex items-center gap-1.5 bg-red-600 text-white backdrop-blur-md px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shadow-md animate-pulse">
-                        REC
-                      </div>
-                    )}
-
-                    {/* Video Element / Fallback */}
-                    {hasCameraPermission && isCameraOn ? (
-                      <>
-                        <video
-                          ref={videoRef}
-                          autoPlay
-                          playsInline
-                          muted
-                          className="w-full h-full object-cover min-h-[320px] rounded-3xl transform -scale-x-100"
-                        />
-                        <VisionTelemetryHUD telemetry={visionTelemetry} alerts={visionAlerts} />
-                      </>
-                    ) : (
-                      <div className="flex flex-col items-center justify-center gap-3 p-8 text-center min-h-[320px]">
-                        <div className="w-16 h-16 rounded-2xl bg-[#D8D3C9] dark:bg-[#D8D3C9]/10 border border-border flex items-center justify-center text-muted-foreground">
-                          <VideoOff className="w-7 h-7" />
-                        </div>
-                        <p className="text-xs sm:text-sm font-semibold text-muted-foreground">
-                          Camera feed is disabled
-                        </p>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={startCamera}
-                          className="text-xs rounded-xl gap-2 font-semibold border-border bg-card text-foreground"
-                        >
-                          <Camera className="w-3.5 h-3.5 text-primary" /> Enable Camera
-                        </Button>
-                      </div>
-                    )}
-
-                    {/* Bottom Video Controls Overlay */}
-                    <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-background/90 hover:bg-[#D8D3C9] cursor-pointer backdrop-blur-md p-1.5 px-3 rounded-full border border-border/80 shadow-md">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        onClick={toggleCamera}
-                        className="h-7 w-7 rounded-full text-foreground hover:bg-transparent hover:text-foreground"
-                        title={isCameraOn ? "Turn Camera Off" : "Turn Camera On"}
-                      >
-                        {isCameraOn ? <Video className="w-4 h-4 text-emerald-500" /> : <VideoOff className="w-4 h-4 text-red-500" />}
-                      </Button>
-                    </div>
-                  </div>
-
-                </div>
-
-                {/* Floating Interactive Bottom Dock (sticky so controls stay visible without scrolling) */}
-                <div className={isConnected ? "sticky bottom-3 z-30 flex flex-col items-center gap-2 my-1" : "flex items-center justify-center my-1 z-20"}>
-                  {!isConnected ? (
-                    <Button
-                      onClick={handleStartConfiguredInterview}
-                      disabled={status === LiveStatus.CONNECTING || loadingContext}
-                      size="lg"
-                      className="h-14 px-8 rounded-2xl bg-[#0F6B38] hover:bg-[#0B572D] text-white font-bold text-sm shadow-xl shadow-[#0F6B38]/30 transition-all hover:scale-105 active:scale-95 flex items-center gap-2.5 cursor-pointer"
-                    >
-                      <Mic className="w-5 h-5 text-white" />
-                      <span>Start Pro Interview</span>
-                    </Button>
-                  ) : (
-                    <>
-                      {isAllQuestionsDone && (
-                        <div className="px-4 py-1.5 rounded-full bg-emerald-500/15 dark:bg-emerald-500/20 border border-emerald-500/40 backdrop-blur-xl text-emerald-700 dark:text-emerald-300 text-xs font-bold shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-bottom-2">
-                          <span>All questions completed! Click the red End Interview button at the top to submit.</span>
-                        </div>
-                      )}
-                      <div className="p-2 px-3 sm:px-4 rounded-2xl bg-card/95 dark:bg-card/85 backdrop-blur-2xl border border-border/80 shadow-2xl flex items-center gap-2 sm:gap-3 flex-wrap justify-center">
-
-                        {/* 1. Quick Speech Submit Button */}
-                        <Button
-                          onClick={submitCurrentSpeech}
-                          variant="outline"
-                          size="sm"
-                          className="h-10 rounded-xl bg-[#0F6B38]/10 hover:bg-[#0F6B38]/20 text-[#0F6B38] dark:text-emerald-400 border-[#0F6B38]/30 font-semibold text-xs gap-1.5 transition-all"
-                          title="Optional: your answer is sent by itself when you stop talking"
-                        >
-                          <Send className="w-3.5 h-3.5" />
-                          <span>Send now</span>
-                        </Button>
-
-                        <div className="h-5 w-[1px] bg-border/80 hidden sm:block" />
-
-                        {/* 2. Camera Toggle */}
-                        <Button
-                          onClick={toggleCamera}
-                          variant="outline"
-                          size="sm"
-                          className="h-10 rounded-xl dark:bg-secondary/60 bg-[#E3DFD6] hover:bg-transparent text-foreground border-border font-semibold text-xs gap-1.5 transition-all"
-                          title="Toggle Webcam"
-                        >
-                          {isCameraOn ? <Video className="w-3.5 h-3.5 text-emerald-500" /> : <VideoOff className="w-3.5 h-3.5 text-red-500" />}
-                          <span className="hidden sm:inline">{isCameraOn ? "Camera On" : "Camera Off"}</span>
-                        </Button>
-
-                        {/* 3. Code Editor Toggle (Hidden for open-link sequential drives) */}
-                        {!isOpenSequentialProDrive && (
-                          <Button
-                            onClick={() => {
-                              const nextMode = interviewMode === 'coding' ? 'voice' : 'coding';
-                              setInterviewMode(nextMode);
-                              if (nextMode === 'coding') {
-                                toast.info("💻 Code Editor opened.");
-                                if (!problemStatement || problemStatement.includes("Listen to the interviewer")) {
-                                  const assistantLogs = logs.filter(l => l.role === 'assistant');
-                                  const lastAssistant = assistantLogs[assistantLogs.length - 1];
-                                  if (lastAssistant) {
-                                    const clean = lastAssistant.text
-                                      .replace(/\[START_CODING\]/gi, '')
-                                      .replace(/\[Coding Challenge.*?\]:?/gi, '')
-                                      .replace(/\[Coding Question.*?\]:?/gi, '')
-                                      .replace(/\[.*?\]/g, '')
-                                      .trim();
-                                    if (clean) setProblemStatement(clean);
-                                  }
-                                }
-                              }
-                            }}
-                            variant="outline"
-                            size="sm"
-                            className="h-10 rounded-xl dark:bg-secondary/60 bg-[#E3DFD6] hover:bg-transparent text-foreground border-border font-semibold text-xs gap-1.5 transition-all shadow-xs"
-                            title="Toggle Interactive Code Editor"
-                          >
-                            <Code2 className="w-3.5 h-3.5 text-primary" />
-                            <span>Code Editor</span>
-                          </Button>
-                        )}
-
-                      </div>
-                    </>
-                  )}
-                </div>
-
-                {/* Live Conversation Transcript Drawer */}
-                <div className="w-full max-w-6xl mx-auto rounded-3xl bg-card/90 dark:bg-card/60 backdrop-blur-2xl border border-border/80 shadow-xl overflow-hidden">
-                  <div
-                    className="p-3.5 px-5 flex items-center justify-between border-b border-border/60 cursor-pointer dark:bg-secondary/20 dark:hover:bg-secondary/40 bg-[#D8D3C9]/50 hover:bg-[#D8D3C9]/80 transition-colors"
-                    onClick={() => setIsTranscriptOpen(!isTranscriptOpen)}
-                  >
-                    <span className="text-xs font-bold text-foreground flex items-center gap-2">
-                      <FileText className="w-3.5 h-3.5 text-primary" /> Live Interview Dialogue Transcript
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] text-muted-foreground">
-                        {logs.length} exchange{logs.length === 1 ? '' : 's'}
-                      </span>
-                      {isTranscriptOpen ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
-                    </div>
-                  </div>
-
-                  {isTranscriptOpen && (
-                    <div className="max-h-56 overflow-y-auto p-4 space-y-3">
-                      {logs.length === 0 ? (
-                        <div className="py-8 text-center text-xs text-muted-foreground font-medium">
-                          Conversation dialogue will appear here in real-time as you and the AI speak.
-                        </div>
-                      ) : (
-                        logs.map((log) => (
-                          <div
-                            key={log.id}
-                            className={`flex ${log.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                          >
-                            <div className={`
-                              max-w-[85%] rounded-2xl px-4 py-2.5 text-xs sm:text-sm shadow-xs flex items-start gap-2.5
-                              ${log.role === 'user'
-                                ? 'bg-primary text-primary-foreground rounded-br-sm'
-                                : 'bg-[#E5E1DA]/70 dark:bg-zinc-800/80 text-foreground border border-border/70 rounded-bl-sm'
-                              }
-                            `}>
-                              <div className="flex-1 leading-relaxed">
-                                <span className="text-[10px] font-bold opacity-75 block mb-0.5 uppercase tracking-wider">
-                                  {log.role === 'user' ? candidateProfileName : 'AI Interviewer'}
-                                </span>
-                                <div className="prose dark:prose-invert prose-xs text-inherit max-w-none">
-                                  <ReactMarkdown>
-                                    {log.text
-                                      .replace('[START_CODING]', '')
-                                      .replace('[END_CODING]', '')
-                                      .replace(/\[INTERVIEW_COMPLETE\]/gi, '')
-                                      .replace(/\[VERDICT:[^\]]*\]/gi, '')
-                                      .split('[DETAILED_FEEDBACK]')[0]}
-                                  </ReactMarkdown>
-                                </div>
-                              </div>
-                              {log.role === 'assistant' && (
-                                <button
-                                  onClick={() => speakText(log.text)}
-                                  title="Listen to AI voice"
-                                  className="p-1 rounded-md text-primary hover:bg-primary/20 transition-all shrink-0 mt-0.5"
-                                >
-                                  <Volume2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        ))
-                      )}
-                      <div ref={messagesEndRef} />
-                    </div>
-                  )}
-                </div>
-
-                {/* Socratic Feedback Alert (if generated) */}
-                {feedback && (
-                  <div className="w-full max-w-6xl mx-auto bg-card/90 dark:bg-card/60 border border-emerald-500/30 rounded-2xl p-4 shadow-xl animate-in slide-in-from-bottom-5">
-                    <h3 className="text-emerald-600 dark:text-emerald-300 font-bold mb-2 flex items-center gap-2 text-xs uppercase tracking-wider">
-                      <Sparkles className="w-4 h-4" /> Interviewer Assessment on Last Challenge
-                    </h3>
-                    <ScrollArea className="h-28 rounded-xl bg-secondary/30 dark:bg-black/20 p-3">
-                      <div className="prose dark:prose-invert prose-xs text-foreground leading-relaxed">
-                        <ReactMarkdown>{feedback}</ReactMarkdown>
-                      </div>
-                    </ScrollArea>
-                  </div>
-                )}
-
-              </div>
+          !isInCall ? (
+            <CallLobby
+              name={candidateProfileName}
+              videoRef={videoRef}
+              stream={mediaStreamRef.current}
+              isCameraOn={isCameraOn}
+              hasCameraPermission={hasCameraPermission}
+              onToggleCamera={toggleCamera}
+              onRequestCamera={startCamera}
+              onStart={handleStartConfiguredInterview}
+            />
+          ) : interviewMode === 'voice' ? (
+            <CallRoom
+              interviewerName={interviewerName}
+              candidateName={candidateProfileName}
+              mood={interviewerMood}
+              isConnecting={isConnecting}
+              isCandidateSpeaking={isUserSpeaking && interviewerMood === "listening"}
+              subtitle={subtitle}
+              videoRef={videoRef}
+              isCameraOn={isCameraOn}
+              hasCameraPermission={hasCameraPermission}
+              onToggleCamera={toggleCamera}
+              onRequestCamera={startCamera}
+              onRepeat={() => lastQuestion && speakText(lastQuestion)}
+              canRepeat={!!lastQuestion && !isAiSpeaking && !isThinking}
+              onSendAnswer={submitCurrentSpeech}
+              onOpenEditor={isOpenSequentialProDrive ? undefined : openCodeEditor}
+              onEnd={handleEndInterview}
+              isEnding={isSaving}
+              isFinished={isAllQuestionsDone}
+              feedback={feedback}
+              overlay={<VisionTelemetryHUD telemetry={visionTelemetry} alerts={visionAlerts} />}
+            />
             ) : (
               /* --- LIVE CODING SPLIT IDE STAGE --- */
-              <div className="flex-1 flex flex-col h-[calc(100vh-6rem)] gap-3">
+              <div className="mx-auto flex h-[calc(100dvh-4rem)] w-full flex-1 flex-col gap-3 px-3 pb-3 sm:px-5 sm:pb-4">
 
                 {/* Top Coding Header & Controls */}
-                <div className="flex items-center justify-between bg-card/80 backdrop-blur-xl border border-border/80 rounded-2xl p-3 px-4 shadow-md">
+                <div className="flex items-center justify-between flex-wrap gap-3 rounded-2xl border border-border bg-card p-2.5">
                   <div className="flex items-center gap-3">
                     <Button
                       variant="outline"
@@ -1725,14 +1409,14 @@ CRITICAL INTERVIEW GUIDELINES:
                       className="rounded-xl text-xs font-semibold gap-1.5 border-border bg-secondary/50"
                     >
                       <ArrowLeft className="w-3.5 h-3.5" />
-                      <span>Back to 1-on-1 Video</span>
+                      <span>Back to call</span>
                     </Button>
 
                     <div className="h-4 w-[1px] bg-border hidden sm:block" />
 
                     <div className="flex items-center gap-2 text-xs font-bold text-foreground">
-                      <Code2 className="w-4 h-4 text-primary" />
-                      <span>Interactive Coding Assessment</span>
+                      <Code2 className="w-4 h-4 text-[#0F6B38] dark:text-emerald-400" />
+                      <span>Coding round</span>
                     </div>
                   </div>
 
@@ -1764,58 +1448,46 @@ CRITICAL INTERVIEW GUIDELINES:
                       size="sm"
                       onClick={handleSubmitCode}
                       disabled={isSubmitting}
-                      className="rounded-xl text-xs font-semibold bg-primary hover:bg-primary/90 text-primary-foreground gap-1.5 shadow-md shadow-primary/20"
+                      className="rounded-xl text-xs font-semibold bg-foreground text-background hover:bg-foreground/85 gap-1.5"
                     >
                       <Send className="w-3 h-3" />
-                      <span>Submit & Discuss</span>
+                      <span>Submit and discuss</span>
                     </Button>
                   </div>
                 </div>
 
                 {/* Resizable Code & Challenge Workspace */}
-                <ResizablePanelGroup direction="horizontal" className="flex-1 rounded-2xl border border-border/80 bg-card/60 backdrop-blur-xl overflow-hidden shadow-2xl">
+                <ResizablePanelGroup direction="horizontal" className="min-h-0 flex-1 overflow-hidden rounded-2xl border border-border bg-card">
 
                   {/* Left Panel: Problem Statement & Webcam Mini PiP */}
                   <ResizablePanel defaultSize={35} minSize={25} className="flex flex-col border-r border-border/80 bg-background/50">
-                    <div className="p-3 border-b border-border/60 bg-secondary/30 flex items-center justify-between text-xs font-bold text-foreground">
-                      <span className="flex items-center gap-1.5">
-                        <BookOpen className="w-3.5 h-3.5 text-primary" /> Problem Description
-                      </span>
-                      <span className="text-[10px] text-muted-foreground font-mono">
-                        REC {formatTime(duration)}
-                      </span>
-                    </div>
-
-                    {/* Mini Candidate Video Stream */}
-                    <div className="relative w-full h-32 bg-black border-b border-border/60 overflow-hidden">
-                      {hasCameraPermission && isCameraOn ? (
-                        <>
-                          <video
-                            ref={miniVideoRef}
-                            autoPlay
-                            playsInline
-                            muted
-                            className="w-full h-full object-cover transform -scale-x-100"
-                          />
-                          <VisionTelemetryHUD telemetry={visionTelemetry} alerts={visionAlerts} variant="minimal" />
-                        </>
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-xs text-muted-foreground">
-                          Camera stream paused
-                        </div>
-                      )}
-                      <div className="absolute top-2 left-2 bg-black/60 backdrop-blur-md text-[10px] px-2 py-0.5 rounded text-white font-mono flex items-center gap-1">
-                        <div className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
-                        Candidate Cam
+                    {/* The call carries on beside the problem */}
+                    <div className="grid h-36 shrink-0 grid-cols-2 gap-1.5 p-1.5">
+                      <div className="relative overflow-hidden rounded-xl">
+                        <InterviewerVoice compact mood={interviewerMood} words={isAiSpeaking ? caption : ""} isCandidateSpeaking={isUserSpeaking && interviewerMood === "listening"} />
+                        <VoiceBars active={isAiSpeaking} className="absolute bottom-2.5 left-2.5 text-white" />
+                      </div>
+                      <div className="relative overflow-hidden rounded-xl bg-[#1C2B26]">
+                        <video
+                          ref={miniVideoRef}
+                          autoPlay
+                          playsInline
+                          muted
+                          className={cn("h-full w-full -scale-x-100 object-cover", !(hasCameraPermission && isCameraOn) && "invisible")}
+                        />
+                        {hasCameraPermission && isCameraOn
+                          ? <VisionTelemetryHUD telemetry={visionTelemetry} alerts={visionAlerts} variant="minimal" />
+                          : <CameraOff name={candidateProfileName} compact />}
+                        <VoiceBars active={isUserSpeaking && interviewerMood === "listening"} className="absolute bottom-2.5 left-2.5 text-white" />
                       </div>
                     </div>
 
                     {/* Problem Statement Text */}
                     <div className="flex-1 overflow-y-auto p-4 text-xs sm:text-sm text-foreground leading-relaxed space-y-4">
-                      <div className="p-3 rounded-xl bg-card border border-border/60 shadow-xs">
-                        <div className="font-bold text-primary mb-1.5 text-xs uppercase tracking-wider">
-                          Challenge Prompt
-                        </div>
+                      <div>
+                        <h2 className="mb-2 flex items-center gap-2 text-base font-semibold text-foreground">
+                          <BookOpen className="h-4 w-4 text-[#0F6B38] dark:text-emerald-400" /> Problem
+                        </h2>
                         <div className="prose dark:prose-invert prose-xs max-w-none text-foreground whitespace-pre-wrap">
                           {problemStatement}
                         </div>
@@ -1878,41 +1550,36 @@ CRITICAL INTERVIEW GUIDELINES:
                   </ResizablePanel>
                 </ResizablePanelGroup>
 
-                {/* Bottom Voice Bar during Coding */}
-                <div className="h-14 bg-card/90 backdrop-blur-xl border border-border/80 rounded-2xl flex items-center px-4 justify-between shadow-xl">
-                  <div className="flex items-center gap-3">
-                    <div className={`w-2.5 h-2.5 rounded-full ${isAiSpeaking ? 'bg-blue-500 animate-ping' : isUserSpeaking ? 'bg-cyan-500 animate-ping' : 'bg-emerald-500'}`} />
-                    <span className="text-xs font-bold text-foreground">
-                      {isAiSpeaking ? "Interviewer speaking..." : isThinking ? "Thinking..." : isUserSpeaking ? "Listening to your explanation..." : "Voice session active"}
-                    </span>
+                {/* Subtitles and call controls while coding */}
+                <div className="flex min-h-[4.5rem] shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-2xl border border-border bg-card px-4 py-3">
+                  <div className="min-w-0 flex-1 basis-72">
+                    <p className="text-[13px] font-semibold text-[#0F6B38] dark:text-emerald-400">{subtitle.speaker}</p>
+                    <div className="flex max-h-[2.9em] flex-col justify-end overflow-hidden text-sm leading-[1.45] text-foreground">
+                      <p>{subtitle.text || (isThinking ? "Thinking about your answer" : "Explain your approach out loud as you code.")}</p>
+                    </div>
                   </div>
-
                   <div className="flex items-center gap-2">
                     <Button
                       onClick={submitCurrentSpeech}
-                      variant="outline"
-                      size="sm"
-                      className="rounded-xl text-xs font-semibold bg-primary/10 text-primary border-primary/30"
+                      disabled={isAiSpeaking || isThinking}
+                      className="h-10 cursor-pointer rounded-full bg-[#0F6B38] px-5 text-sm font-semibold text-white hover:bg-[#0B572D]"
                     >
-                      <Send className="w-3 h-3 mr-1" /> Send Speech
+                      I've finished answering
                     </Button>
                     {!isAmbassadorRole && (
                       <Button
-                        size="sm"
-                        variant="destructive"
                         onClick={handleEndInterview}
-                        className="rounded-xl text-xs font-semibold"
+                        disabled={isSaving}
+                        className="h-10 cursor-pointer rounded-full bg-[#D93A2F] px-5 text-sm font-semibold text-white hover:bg-[#BD2D23]"
                       >
-                        <LogOut className="w-3.5 h-3.5 mr-1" /> End Interview
+                        End interview
                       </Button>
                     )}
                   </div>
                 </div>
 
               </div>
-            )}
-
-          </div>
+            )
         )}
 
       </div>
@@ -1927,15 +1594,13 @@ CRITICAL INTERVIEW GUIDELINES:
             className="fixed inset-0 z-50 bg-background/85 backdrop-blur-xl flex flex-col items-center justify-center p-4"
           >
             <div className="w-full max-w-md bg-card border border-border/80 rounded-3xl p-8 shadow-2xl text-center space-y-6 animate-in zoom-in-95 duration-200">
-              <div className="w-16 h-16 rounded-3xl bg-primary/15 border border-primary/30 mx-auto flex items-center justify-center text-primary shadow-lg">
-                <Sparkles className="w-8 h-8 animate-spin" style={{ animationDuration: '3s' }} />
-              </div>
+              {!retryScoring && <Loader2 className="mx-auto h-10 w-10 animate-spin text-[#0F6B38] dark:text-emerald-400" />}
 
               <div className="space-y-2">
                 <h3 className="text-xl font-bold tracking-tight text-foreground">
-                  Finalizing Pro Interview
+                  Preparing your report
                 </h3>
-                <p className="text-xs sm:text-sm text-muted-foreground font-medium animate-pulse">
+                <p className="text-xs sm:text-sm text-muted-foreground font-medium">
                   {retryScoring
                     ? "Your interview could not be scored just now. Your answers are safe on this page, so please keep it open and try again."
                     : evaluationStage || "Analyzing dialogue transcript and generating comprehensive performance scorecard..."}
@@ -1945,10 +1610,6 @@ CRITICAL INTERVIEW GUIDELINES:
                     <RefreshCw className="w-4 h-4 mr-2" /> Try again
                   </Button>
                 )}
-              </div>
-
-              <div className="w-full bg-secondary h-2 rounded-full overflow-hidden">
-                <div className="h-full bg-primary animate-pulse w-3/4 rounded-full" />
               </div>
             </div>
           </motion.div>
