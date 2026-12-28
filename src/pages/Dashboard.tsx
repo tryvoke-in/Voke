@@ -1,4 +1,5 @@
 import MyInterviewsCard from "@/components/college/MyInterviewsCard";
+import MyCollegeResults from "@/components/college/MyCollegeResults";
 import { useEffect, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
@@ -26,7 +27,7 @@ import { DailyQuestionWidget } from "@/components/dashboard/DailyQuestionWidget"
 import { WeeklyGoals } from "@/components/dashboard/WeeklyGoals";
 import { InterviewCalendarWidget } from "@/components/dashboard/InterviewCalendarWidget";
 import { CompactAICoach } from "@/components/dashboard/CompactAICoach";
-import { collegeService } from "@/services/collegeService";
+import { collegeService, asSessionRow, type MyCollegeResult } from "@/services/collegeService";
 
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -63,6 +64,7 @@ const Dashboard = () => {
   const [profile, setProfile] = useState<any>(null);
   const [sessions, setSessions] = useState<any[]>([]);
   const [allSessions, setAllSessions] = useState<any[]>([]);
+  const [collegeResults, setCollegeResults] = useState<MyCollegeResult[]>([]);
   const [communityPulsePosts, setCommunityPulsePosts] = useState<any[]>([]);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -265,6 +267,10 @@ const Dashboard = () => {
         });
       }
 
+      // Asked for now and added when it arrives, so a slow answer never holds up the dashboard.
+      const collegeReports = collegeService.getMyResultsAsync();
+      collegeReports.catch(() => { /* handled below */ });
+
       // 2. Fetch Text Interviews
       const { data: textSessions } = await supabase
         .from("interview_sessions")
@@ -343,10 +349,11 @@ const Dashboard = () => {
           score: null,
           overall_score: null
         }))
-      ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      ];
+      const newestFirst = (list: any[]) => [...list].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
-      setSessions(allActivity.slice(0, 5));
-      setAllSessions(allActivity);
+      setSessions(newestFirst(allActivity).slice(0, 5));
+      setAllSessions(newestFirst(allActivity));
 
       // Calculate Question Solving Streak specifically
       const questionDates = (solvedQuestions || []).map((sq: any) => sq.solved_at || sq.created_at);
@@ -356,6 +363,17 @@ const Dashboard = () => {
       // Calculate Stats (includes all activity for overall platform streak)
       const statsData = calculateRealStats(textSessions || [], videoSessions || [], peerSessions || [], user.id, solvedQuestions || []);
       setRealStats(statsData);
+
+      // College AI interviews are saved with the college, so they are fetched and counted separately.
+      collegeReports.then((results) => {
+        setCollegeResults(results);
+        if (!results.length) return;
+        const college = results.map(asSessionRow);
+        const everything = newestFirst([...allActivity, ...college]);
+        setSessions(everything.slice(0, 5));
+        setAllSessions(everything);
+        setRealStats(calculateRealStats([...(textSessions || []), ...college], videoSessions || [], peerSessions || [], user.id, solvedQuestions || []));
+      }).catch((err) => console.warn("Could not load your college reports:", err));
 
     } catch (error) {
       console.error("Error loading data:", error);
@@ -715,6 +733,7 @@ const Dashboard = () => {
               <div className="lg:col-span-8 space-y-8">
                 <CodingProfilesDialog profile={profile} onUpdate={() => loadData(true)} />
                 <MyInterviewsCard />
+                <MyCollegeResults results={collegeResults} />
 
                 {/* Hero Section */}
                 <motion.div

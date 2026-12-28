@@ -176,6 +176,8 @@ export interface ScheduledDriveCandidate {
     confidence?: number;
     /** Business Thinking interviews only. */
     thinking?: ThinkingScore[];
+    /** How the student came across, such as how well they explain their work. Never part of the score. */
+    delivery?: ThinkingScore[];
     /** The level the college set, and the one the interview ended at. It drops when a student is really stuck. */
     levelChange?: { from: InterviewLevel; to: InterviewLevel };
     strengths?: string[];
@@ -187,7 +189,33 @@ export interface ScheduledDriveCandidate {
   antiCheatViolations?: number;
   proctoring?: ProctoringReport;
   videoUrl?: string;
+  /** Only on this device: the college does not have it yet. */
+  unsent?: boolean;
 }
+
+/** One finished AI interview, as the student's own dashboard lists it. */
+export interface MyCollegeResult {
+  driveId: string;
+  /** "submitted" shows no score by design, "checking" has none yet, "review" is with the college. */
+  state: "scored" | "submitted" | "checking" | "review";
+  title: string;
+  collegeName: string;
+  completedAt: string;
+  durationMinutes: number;
+  score: number | null;
+  technical: number | null;
+  communication: number | null;
+  bodyLanguage: number | null;
+}
+
+/** A college result shaped like an `interview_sessions` row. */
+export const asSessionRow = (r: MyCollegeResult) => ({
+  id: r.driveId, type: "College", kind: "College" as const, interview_type: "college_assessment", role: r.title, status: "completed",
+  date: r.completedAt, created_at: r.completedAt, completed_at: r.completedAt, total_duration_seconds: r.durationMinutes * 60,
+  score: r.score, overall_score: r.score, six_q_score: null,
+  confidence_score: r.technical, delivery_score: r.communication, body_language_score: r.bodyLanguage,
+  metrics: { technical_accuracy: r.technical, communication: r.communication }, body_score: r.bodyLanguage,
+});
 
 function mergeDriveCandidate(
   existing: ScheduledDriveCandidate | undefined,
@@ -335,7 +363,7 @@ try {
 } catch { /* no browser storage */ }
 
 /** Actions that only read, so asking again is always safe. */
-const RETRYABLE_ACTIONS = new Set(["directory", "session", "students", "drives", "results", "get_drive", "my_drives", "my_result"]);
+const RETRYABLE_ACTIONS = new Set(["directory", "session", "students", "drives", "results", "get_drive", "my_drives", "my_result", "my_results"]);
 const RETRY_DELAYS_MS = [1000, 3000];
 
 export async function callPortal<T>(action: string, body: Record<string, unknown> = {}): Promise<T> {
@@ -870,23 +898,42 @@ export const collegeService = {
     } catch { /* no browser storage */ }
   },
 
-  /** The signed-in student's finished attempt at a drive, if any. */
+  /** Every AI interview the signed-in student has finished, newest first. */
+  async getMyResultsAsync(): Promise<MyCollegeResult[]> {
+    return (await callPortal<{ results: MyCollegeResult[] }>("my_results")).results || [];
+  },
+
+  /** The same results shaped like `interview_sessions` rows, for pages that count and average interviews. */
+  async getMyResultRowsAsync() {
+    try {
+      return (await this.getMyResultsAsync()).map(asSessionRow);
+    } catch (err) {
+      console.warn("Could not load your college reports:", err);
+      return [];
+    }
+  },
+
+  /**
+   * The signed-in student's finished attempt at a drive, if any. The server's copy always wins;
+   * the one on this device is only for when the server cannot be reached.
+   */
   async hasCandidateCompletedDriveAsync(driveId: string, studentEmail: string): Promise<ScheduledDriveCandidate | null> {
     if (!driveId || !studentEmail) return null;
     const lockKey = `voke_drive_attempt_lock_${driveId}_${emailKey(studentEmail)}`;
     const isDone = (c?: ScheduledDriveCandidate | null) => !!c && (c.status === "Completed" || typeof c.score === "number");
-    const local = readStored<ScheduledDriveCandidate>(lockKey);
-    // A review can still change the outcome, so that case always asks the server.
-    if (isDone(local) && local?.proctoring?.review !== "pending") return local;
+    const stored = readStored<ScheduledDriveCandidate>(lockKey);
+    const local = isDone(stored) ? stored : null;
     try {
-      const { result } = await callPortal<{ result: ScheduledDriveCandidate | null }>("my_result", { driveId });
-      if (!isDone(result)) return isDone(local) ? local : null;
+      let { result } = await callPortal<{ result: ScheduledDriveCandidate | null }>("my_result", { driveId });
+      // It never reached the college, so send it now.
+      if (!isDone(result) && local?.unsent) ({ result } = await callPortal<{ result: ScheduledDriveCandidate }>("submit_result", { driveId, result: local }));
+      if (!isDone(result)) return local;
       writeStored(lockKey, result);
       return result;
     } catch (err) {
       // The server also refuses a second submission, so a failed check here is safe.
       console.warn("Could not check for an earlier attempt:", err);
-      return isDone(local) ? local : null;
+      return local;
     }
   },
 
@@ -926,7 +973,7 @@ export const collegeService = {
       videoUrl: result.videoUrl
     };
     const lockKey = `voke_drive_attempt_lock_${input.driveId}_${email}`;
-    writeStored(lockKey, candidate);
+    writeStored(lockKey, { ...candidate, unsent: true });
 
     const calendarKey = "voke_user_calendar_events_v2";
     const events = readStored<any[]>(calendarKey);

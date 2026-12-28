@@ -2,7 +2,8 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { getAdminClient, jsonResponse, rateLimit, requireUser, tooManyRequests } from "../_shared/auth.ts";
 import { callGeminiPipeline } from "../_shared/gemini-pipeline.ts";
 import { callGroqWithRotation } from "../_shared/groq-key-pool.ts";
-import { answeredTopics, asLevel, cleanLines, cleanText, evaluate, type ModelRequest, nextTurn } from "./core.ts";
+import { answeredTopics, asLevel, cleanLines, cleanText, evaluate, type ModelRequest, nextTurn, toDriveScore } from "./core.ts";
+import { keepDriveScore } from "../_shared/drive-score.ts";
 import { GROQ_MODEL } from "../_shared/groq-model.ts";
 
 const corsHeaders = {
@@ -75,7 +76,9 @@ Deno.serve(async (req: Request) => {
     if (action === "evaluate") {
       if (answeredTopics(body.messages).length === 0) return reply({ error: "There are no answers to score." }, 400);
       try {
-        return reply(await evaluate(body.messages, callModel, { job, level, resume: cleanLines(body.resume, 8000) }));
+        const review = await evaluate(body.messages, callModel, { job, level, resume: cleanLines(body.resume, 8000) });
+        await keepDriveScore(getAdminClient(), String(body.driveId), auth.user.email, drive.collegeName, toDriveScore(review, job));
+        return reply(review);
       } catch (err) {
         console.error("[business-interview] scoring failed:", err);
         return reply({ error: "Scoring is not available right now. Please try again.", retryable: true }, 503);

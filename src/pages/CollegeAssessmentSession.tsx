@@ -117,6 +117,14 @@ function buildConversationAnswers(
   }));
 }
 
+/** The coloured tiles on the student's report. */
+const resultAreas = (areas: ThinkingScore[], problemSolving?: number | null, communication?: number | null) => [
+  ...areas,
+  // The AI-led interviews already score problem solving as one of their areas.
+  { label: "Problem solving", score: areas.length ? undefined : problemSolving, note: "" },
+  { label: "Communication", score: communication, note: "" },
+].filter((a): a is ThinkingScore => a.score !== undefined && (a.score !== null || a.note !== ""));
+
 export default function CollegeAssessmentSession() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -605,18 +613,16 @@ export default function CollegeAssessmentSession() {
       // Expiry check: past deadlineDate -> block entry (link expired). Today == deadline is allowed (full day).
       const deadlineDateOnly = (targetDrive?.deadlineDate || "").split("T")[0];
 
-      if (targetDrive && isDriveExpired(targetDrive.deadlineDate)) {
+      // A finished interview can always be opened again, even after the deadline.
+      const completed = targetDrive ? await collegeService.hasCandidateCompletedDriveAsync(targetDrive.id, email) : null;
+      if (targetDrive && !completed && isDriveExpired(targetDrive.deadlineDate)) {
         setDriveLoadError(
           `This interview link has expired. The deadline for "${targetDrive.title || "this drive"}" was ${deadlineDateOnly}. Please contact your placement team if you need a new link.`
         );
       } else if (targetDrive) {
         setDrive(targetDrive);
         setTimeLeftSeconds((targetDrive.durationMinutes || 30) * 60);
-
-        const completed = await collegeService.hasCandidateCompletedDriveAsync(targetDrive.id, email);
-        if (completed) {
-          setAlreadyCompletedRecord(completed);
-        }
+        if (completed) setAlreadyCompletedRecord(completed);
       } else {
         toast.error("Could not load this assessment drive. Stay on this page and click Retry.");
         setDriveLoadError(
@@ -821,8 +827,8 @@ export default function CollegeAssessmentSession() {
         // The unique start keeps an earlier, unfinished attempt from being mixed into this one.
         systemPrompt: `${crypto.randomUUID()} ${isJobTrack ? "job" : "business thinking"} interview`,
         initialGreeting: isJobTrack
-          ? `Hi ${studentName}, welcome to your interview for the ${drive.targetRole} role with ${drive.collegeName}. We have about ${drive.durationMinutes || 20} minutes. I'll ask about the skills and situations this job involves, so be specific and take your time. To start, could you tell me a little about yourself and why this role interests you?`
-          : `Hi ${studentName}, welcome to your interview with ${drive.collegeName}. We have about ${drive.durationMinutes || 20} minutes. There are no right or wrong answers today. I want to hear how you think, so think out loud and take your time. To start, could you tell me a little about yourself?`,
+          ? `Hi ${studentName}, welcome to your interview for the ${drive.targetRole} role with ${drive.collegeName}. We have up to ${drive.durationMinutes || 20} minutes. I'll ask about the skills and situations this job involves, so be specific and take your time. To start, could you tell me a little about yourself and why this role interests you?`
+          : `Hi ${studentName}, welcome to your interview with ${drive.collegeName}. We have up to ${drive.durationMinutes || 20} minutes. There are no right or wrong answers today. I want to hear how you think, so think out loud and take your time. To start, could you tell me a little about yourself?`,
       });
       return;
     }
@@ -959,6 +965,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
         return data as {
           overallScore: number;
           dimensions: ThinkingScore[];
+          delivery?: ThinkingScore[];
           communication: number | null;
           summary: string;
           strengths: string[];
@@ -979,6 +986,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
       const { data, error } = await supabase.functions
         .invoke("college-interview-evaluator", {
           body: {
+            driveId: drive?.id || driveId,
             answers: answers.slice(0, 60).map(({ questionId, question, studentAnswer }) => ({ questionId, question, studentAnswer })),
             submittedCode,
             driveInfo: {
@@ -1084,6 +1092,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
     let strengths: string[] = [];
     let improvements: string[] = [];
     let thinking: ThinkingScore[] | undefined;
+    let delivery: ThinkingScore[] = [];
     let levelChange: NonNullable<ScheduledDriveCandidate["detailedScores"]>["levelChange"];
     setEvaluationStage("Reading through each of your answers...");
 
@@ -1100,7 +1109,8 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
         ({ overallScore: calculatedScore, strengths, improvements, answers: finalAnswers } = review);
         levelChange = review.levelChange;
         evalFeedback = review.summary;
-        setThinkingScores(thinking);
+        delivery = (review.delivery ?? []).map(({ label, score, note, quote }) => ({ label, score, note, quote }));
+        setThinkingScores([...thinking, ...delivery]);
       } else {
         const review = await scoreInterview(structuredAnswers);
         ({ overallScore: calculatedScore, metrics: evalMetrics, strengths, improvements, answers: finalAnswers } = review);
@@ -1162,6 +1172,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
           strengths,
           improvements,
           ...(thinking ? { thinking } : {}),
+          ...(delivery.length ? { delivery } : {}),
           ...(levelChange ? { levelChange } : {}),
         },
         visionReport: visionReport || undefined,
@@ -1285,6 +1296,42 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
   if (alreadyCompletedRecord) {
     const review = alreadyCompletedRecord.proctoring?.review;
     const wasStopped = review === "pending" || review === "disqualified";
+    if (!wasStopped) {
+      const marks = alreadyCompletedRecord.detailedScores;
+      const areas = [...(marks?.thinking || []), ...(marks?.delivery || [])];
+      const waiting = !!alreadyCompletedRecord.scorePending;
+      return (
+        <div className="college-portal min-h-screen bg-background text-foreground flex flex-col font-sans">
+          <header className="sticky top-0 z-50 flex items-center justify-between border-b border-border/80 bg-background/85 px-4 py-3 backdrop-blur-xl sm:px-6">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <img src="/images/voke_logo.png" alt="Voke" className="h-7 w-7 shrink-0 object-contain sm:h-8 sm:w-8" />
+              <h1 className="truncate text-sm font-bold tracking-tight sm:text-base">{drive.collegeName || "Campus Assessment"}</h1>
+            </div>
+            <ThemeToggle />
+          </header>
+          <main className="mx-auto w-full max-w-[96rem] flex-1 px-3 py-4 sm:px-6 lg:px-14">
+            <StudentResult
+              title={drive.title || "Your interview"}
+              collegeName={drive.collegeName || "your college"}
+              role={drive.targetRole}
+              score={isOpenSequentialTrack || waiting ? null : alreadyCompletedRecord.score ?? 0}
+              scorePending={waiting}
+              // What went well and what to work on have their own lists, so only the summary is taken from here.
+              summary={(alreadyCompletedRecord.feedback || "").split(/\s*(?:What went well|Work on next): /)[0]}
+              strengths={marks?.strengths || []}
+              improvements={marks?.improvements || []}
+              answers={alreadyCompletedRecord.answers || []}
+              areas={resultAreas(areas, marks?.problemSolving, marks?.communication)}
+              visionReport={alreadyCompletedRecord.visionReport || null}
+              conversation={(alreadyCompletedRecord.transcript || []).map((l) => ({ role: l.role, text: stripControlTags(l.text || "") }))}
+              syncing={false}
+              saved={!alreadyCompletedRecord.unsent}
+              onExit={() => navigate("/dashboard")}
+            />
+          </main>
+        </div>
+      );
+    }
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-4 text-foreground">
         <Card className="max-w-lg w-full border-border bg-card shadow-2xl rounded-3xl">
@@ -1296,14 +1343,12 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
               <Badge className="bg-amber-500/15 text-amber-500 border-amber-500/30 text-xs px-3 py-1">
                 Single Attempt Only
               </Badge>
-              <h2 className="text-2xl font-bold text-foreground">{review === "pending" ? "Your Interview Is Under Review" : review === "disqualified" ? "You Were Disqualified" : "Assessment Already Submitted"}</h2>
-              {wasStopped && (
-                <p className="text-sm leading-relaxed">
-                  {review === "pending"
-                    ? `It ended after ${MAX_WARNINGS} proctoring warnings. We are reviewing what happened. Nothing is final yet.`
-                    : "Your interview was reviewed after 3 proctoring warnings. Please contact your placement team if you have questions."}
-                </p>
-              )}
+              <h2 className="text-2xl font-bold text-foreground">{review === "pending" ? "Your Interview Is Under Review" : "You Were Disqualified"}</h2>
+              <p className="text-sm leading-relaxed">
+                {review === "pending"
+                  ? `It ended after ${MAX_WARNINGS} proctoring warnings. We are reviewing what happened. Nothing is final yet.`
+                  : "Your interview was reviewed after 3 proctoring warnings. Please contact your placement team if you have questions."}
+              </p>
               <p className="text-sm text-muted-foreground leading-relaxed">
                 You have already completed{" "}
                 <span className="font-semibold text-foreground">{drive?.title || "this assessment"}</span>
@@ -1311,19 +1356,6 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
                 Re-attempts from the same assessment link are not allowed.
               </p>
             </div>
-            {!wasStopped && !isOpenSequentialTrack && typeof alreadyCompletedRecord.score === "number" && (
-              <div className="bg-muted/50 border border-border rounded-2xl p-4 flex items-center justify-around text-sm">
-                <div>
-                  <div className="text-xs text-muted-foreground">Recorded Score</div>
-                  <div className="text-xl font-bold text-foreground">{alreadyCompletedRecord.score}%</div>
-                </div>
-                <div className="h-8 w-px bg-border" />
-                <div>
-                  <div className="text-xs text-muted-foreground">Status</div>
-                  <div className="text-sm font-bold text-emerald-500">Submitted</div>
-                </div>
-              </div>
-            )}
             <Button onClick={() => navigate("/dashboard")} className="w-full rounded-xl h-11 font-semibold">
               <ArrowLeft className="w-4 h-4 mr-2" />
               Return to Dashboard
@@ -1412,12 +1444,7 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
             strengths={finalPoints.strengths}
             improvements={finalPoints.improvements}
             answers={evaluatedAnswers}
-            areas={[
-              ...thinkingScores,
-              // The AI-led interviews already score problem solving as one of their areas.
-              { label: "Problem solving", score: thinkingScores.length ? undefined : finalMetrics?.problem_solving, note: "" },
-              { label: "Communication", score: finalMetrics?.communication, note: "" },
-            ].filter((a): a is ThinkingScore => a.score !== undefined && (a.score !== null || a.note !== ""))}
+            areas={resultAreas(thinkingScores, finalMetrics?.problem_solving, finalMetrics?.communication)}
             visionReport={savedVisionReport}
             conversation={logs.map((l) => ({ role: l.role, text: stripControlTags(l.text) }))}
             syncing={isVideoSyncing}

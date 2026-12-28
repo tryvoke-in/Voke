@@ -12,6 +12,7 @@
  * Everything the handler needs is passed in, so it can be tested without Deno.
  */
 
+import { SCORE_STATUS, scoreKey } from "../_shared/drive-score.ts";
 import { ApiError } from "./errors.ts";
 import * as analysis from "./analysis.ts";
 import * as interviews from "./interviews.ts";
@@ -684,9 +685,43 @@ async function myResult(deps: Deps, driveId: unknown) {
   return { result: parse((await loadRow(deps.db, resultKey(id, email), RESULT))?.phone_number) };
 }
 
-const RESULT_FIELDS = [
-  "studentName", "durationMinutes", "feedback", "detailedScores", "answers", "transcript", "visionReport", "antiCheatViolations",
-];
+/** These interviews show the student no score, only that they were submitted. */
+const hidesScore = (drive: Json): boolean =>
+  ["campus_ambassador", "role_hiring"].includes(drive.interviewType)
+  || (!["business_thinking", "job_description"].includes(drive.interviewType) && /ambassador/i.test(`${drive.title || ""} ${drive.targetRole || ""}`));
+
+/** Every AI interview this student has finished, so they can find their reports again. The full report comes from my_result. */
+async function myResults(deps: Deps) {
+  const email = await requireStudent(deps);
+  // In a LIKE, "_" also matches other letters, so the exact ending is checked again below.
+  const ending = resultKey("", email);
+  const rows = (await fetchAll(() => deps.db.from("waitlist").select("id, email, phone_number").eq("status", RESULT).like("email", `%${ending}`), "load own results"))
+    .filter((row) => String(row.email).endsWith(ending));
+  const mine = rows.map((row) => ({ driveId: String(row.email).slice(0, -ending.length), result: parse(row.phone_number) })).filter((m) => m.result && DRIVE_ID.test(m.driveId));
+  const drives = new Map<string, Json>();
+  for (let i = 0; i < mine.length; i += 100) {
+    const { data, error } = await deps.db.from("waitlist").select("email, phone_number").eq("status", DRIVE).in("email", mine.slice(i, i + 100).map((m) => driveKey(m.driveId)));
+    check(error, "load own drives");
+    for (const row of data || []) { const drive = parse(row.phone_number); if (drive?.id) drives.set(String(drive.id), drive); }
+  }
+  const results = mine.flatMap(({ driveId, result }) => {
+    const drive = drives.get(driveId);
+    if (!drive || !result) return [];
+    const review = result.proctoring?.review;
+    const state = review === "pending" || review === "disqualified" ? "review" : result.scorePending ? "checking" : hidesScore(drive) ? "submitted" : "scored";
+    const marks = state === "scored" ? result.detailedScores || {} : {};
+    return [{
+      driveId, state, title: drive.title || drive.targetRole || "College interview", collegeName: drive.collegeName || "",
+      completedAt: result.completedAt || "", durationMinutes: Number(result.durationMinutes) || 0,
+      score: state === "scored" ? Number(result.score) || 0 : null,
+      technical: marks.technicalAccuracy ?? null, communication: marks.communication ?? null, bodyLanguage: state === "scored" ? result.visionReport?.overallNonVerbalScore ?? null : null,
+    }];
+  }).sort((a, b) => String(b.completedAt).localeCompare(String(a.completedAt)));
+  return { results };
+}
+
+/** What the browser may report. The score, feedback and marks come from the server's own copy instead. */
+const RESULT_FIELDS = ["studentName", "durationMinutes", "transcript", "visionReport", "antiCheatViolations"];
 
 const passMark = (drive: Json): number => Number(drive.passingScore) || 75;
 
@@ -702,16 +737,19 @@ async function submitResult(deps: Deps, driveId: unknown, input: Json) {
   const existing = parse((await loadRow(deps.db, key, RESULT))?.phone_number);
   const videoUrl = safeUrl(input.videoUrl);
   let result: Json;
-  if (existing) {
+  if (existing && !existing.scorePending) {
     // One attempt only. A recording that finished uploading late may still be attached.
     if (!videoUrl || existing.videoUrl) return { result: existing };
     result = { ...existing, videoUrl };
   } else {
-    const score = Number(input.score);
-    if (!Number.isFinite(score) || score < 0 || score > 100) throw new ApiError(400, "Invalid interview score.");
+    const kept = parse((await loadRow(deps.db, scoreKey(id, email), SCORE_STATUS))?.phone_number);
+    const score = Math.min(100, Math.max(0, Number(kept?.score) || 0));
+    // Nothing said is a real 0. Anything else without a score of ours waits, and never passes.
+    const saidNothing = !(Array.isArray(input.transcript) ? input.transcript : []).some((t: Json) => t?.role === "user" && text(t?.text));
+    const scorePending = !kept && !saidNothing;
     // Three proctoring warnings end an interview, but only a person can disqualify the student.
     const underReview = input.proctoring?.endedByWarnings === true;
-    const isPassed = !underReview && input.isPassed !== false && score >= passMark(drive);
+    const isPassed = !!kept && !underReview && input.isPassed !== false && score >= passMark(drive);
     result = { driveId: id };
     for (const field of RESULT_FIELDS) if (input[field] !== undefined) result[field] = input[field];
     result = {
@@ -720,9 +758,12 @@ async function submitResult(deps: Deps, driveId: unknown, input: Json) {
       studentName: text(input.studentName, 120) || nameFromEmail(email),
       status: "Completed",
       score: Math.round(score),
-      scorePending: false,
+      scorePending,
       isPassed,
-      selectionVerdict: underReview ? "PENDING" : isPassed ? "SELECTED" : "NOT_SELECTED",
+      feedback: kept?.feedback || (scorePending ? "This interview was saved, but its score could not be confirmed." : "No answers were recorded in this interview."),
+      detailedScores: kept?.detailedScores,
+      answers: kept?.answers || [],
+      selectionVerdict: underReview || scorePending ? "PENDING" : isPassed ? "SELECTED" : "NOT_SELECTED",
       completedAt: new Date().toISOString(),
       ...(input.proctoring && typeof input.proctoring === "object"
         ? { proctoring: { ...input.proctoring, review: underReview ? "pending" : "none" } }
@@ -731,6 +772,8 @@ async function submitResult(deps: Deps, driveId: unknown, input: Json) {
     };
   }
   await upsertRow(deps.db, { email: key, college_name: drive.collegeName || "", phone_number: JSON.stringify(result), status: RESULT });
+  // The copy has done its job. If this fails, it is only an unused row.
+  if (!existing || existing.scorePending) await deps.db.from("waitlist").delete().eq("email", scoreKey(id, email)).eq("status", SCORE_STATUS);
   return { result };
 }
 
@@ -964,6 +1007,8 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
       return myDrives(deps);
     case "my_result":
       return myResult(deps, body.driveId);
+    case "my_results":
+      return myResults(deps);
     case "submit_result":
       return submitResult(deps, body.driveId, body.result);
     case "get_drive":

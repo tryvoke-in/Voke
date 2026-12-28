@@ -1,5 +1,7 @@
 /** Scoring rules for college interviews. No network or Deno code here, so it can be tested directly. */
 
+import { type DriveScore, writtenFeedback } from "../_shared/drive-score.ts";
+
 export interface AnswerInput { questionId: string; question: string; studentAnswer: string }
 export interface DriveInfo { targetRole: string; collegeName: string; passingScore: number; driveTitle?: string }
 export interface AnswerScore { questionId: string; score: number; aiFeedback: string; quote: string }
@@ -169,4 +171,24 @@ export async function evaluate(answers: AnswerInput[], drive: DriveInfo, models:
     }
   }
   throw failure;
+}
+
+/** What is saved for the college. Exchanges that were not an answer, such as "can you repeat that?", are left out. */
+export function toDriveScore(result: Evaluation, answers: AnswerInput[]): DriveScore {
+  const scores = new Map(result.perAnswerScores.map((a) => [a.questionId, a]));
+  return {
+    score: result.overallScore,
+    feedback: writtenFeedback(result.overallFeedback, result.strengths, result.improvements),
+    detailedScores: {
+      technicalAccuracy: result.metrics.technical_accuracy ?? undefined,
+      communication: result.metrics.communication ?? undefined,
+      problemSolving: result.metrics.problem_solving ?? undefined,
+      strengths: result.strengths,
+      improvements: result.improvements,
+    },
+    answers: answers.flatMap((a) => {
+      const scored = scores.get(a.questionId);
+      return scored ? [{ ...a, score: scored.score, aiFeedback: scored.aiFeedback }] : [];
+    }),
+  };
 }

@@ -13,6 +13,8 @@ interface Props {
   role?: string;
   /** Null when this kind of interview shows the student no score. */
   score: number | null;
+  /** The score exists but is not confirmed yet, so none is shown. */
+  scorePending?: boolean;
   summary: string;
   strengths: string[];
   improvements: string[];
@@ -103,7 +105,7 @@ function Fold({ title, Icon, startOpen = false, children }: { title: string; Ico
 
 /** What a student sees after finishing a college interview: a coloured tile for each score, then what to do next. */
 export function StudentResult({
-  title, collegeName, role, score, summary, strengths, improvements, answers, areas, visionReport, conversation, syncing, saved, onExit,
+  title, collegeName, role, score, scorePending, summary, strengths, improvements, answers, areas, visionReport, conversation, syncing, saved, onExit,
 }: Props) {
   const scored = score !== null;
   const tiles = scored ? areas : [];
@@ -138,7 +140,12 @@ export function StudentResult({
             <p className="my-auto py-4 text-[96px] font-extrabold leading-none tracking-tighter">
               <span className="sr-only">Your score: </span>{score}<span className="text-5xl text-[#7C5CD6] dark:text-[#B9A5F2]">%</span>
             </p>
-          ) : <p className="my-auto py-4 text-3xl font-extrabold tracking-tight">Interview submitted</p>}
+          ) : (
+            <div className="my-auto py-4">
+              <p className="text-3xl font-extrabold tracking-tight">Interview submitted</p>
+              {scorePending && <p className="mt-2 text-sm">Your score is not ready yet. Please check with {collegeName}.</p>}
+            </div>
+          )}
           {saved && <p className="flex items-center gap-1.5 text-xs font-medium text-[#4b3a86] dark:text-[#CFC2F5]"><CheckCircle2 className="h-3.5 w-3.5" />Shared with {collegeName}</p>}
         </section>
         {tiles.length > 0 && (

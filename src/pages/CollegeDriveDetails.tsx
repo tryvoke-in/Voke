@@ -418,8 +418,8 @@ const CollegeDriveDetails: React.FC = () => {
         <section className="mt-6 rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(40,33,26,0.03)] p-4 md:p-5">
           <h2 className="text-base font-semibold">Questions are created by the AI</h2>
           <p className="mt-2 max-w-[75ch] text-sm leading-relaxed text-muted-foreground">
-            Each student gets different guesstimates, business cases, business judgement and behavioural questions, with
-            follow-ups based on what they say. There are no correct answers: students are scored on structure, assumptions,
+            In interviews of about 20 minutes, each student is asked about their resume, one guesstimate and one behavioural question, with
+            follow-ups based on what they say. Longer interviews add more questions. It ends once these are covered, even if time is left. There are no correct answers: students are scored on structure, assumptions,
             reasoning, business sense and adaptability.
           </p>
         </section>
@@ -595,6 +595,7 @@ const CollegeDriveDetails: React.FC = () => {
               <StruggleNotice answers={liveReportCandidate.answers} detailedScores={liveReportCandidate.detailedScores} />
 
               <ThinkingProfile scores={liveReportCandidate.detailedScores?.thinking} forJob={isJobTrack} />
+              <ThinkingProfile scores={liveReportCandidate.detailedScores?.delivery} delivery />
 
               <ProctoringReview
                 proctoring={liveReportCandidate.proctoring}

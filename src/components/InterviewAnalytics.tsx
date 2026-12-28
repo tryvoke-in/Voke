@@ -1,3 +1,4 @@
+import { collegeService } from "@/services/collegeService";
 import { useEffect, useState } from "react";
 import { KIND_LABELS, fromInterviewRow, fromLegacyVideoRow, summarize } from "@/lib/interviewProgress";
 import { supabase } from "@/integrations/supabase/client";
@@ -29,13 +30,14 @@ const InterviewAnalytics = ({ userId }: InterviewAnalyticsProps) => {
 
     const loadAnalytics = async () => {
         try {
-            const [textRes, videoRes, peerRes] = await Promise.all([
+            const [college, textRes, videoRes, peerRes] = await Promise.all([
+                collegeService.getMyResultRowsAsync(),
                 supabase.from("interview_sessions").select("*").eq("user_id", userId).order("created_at"),
                 supabase.from("video_interview_sessions").select("*").eq("user_id", userId).order("created_at"),
                 supabase.from("peer_interview_sessions").select("*").or(`host_user_id.eq.${userId},guest_user_id.eq.${userId}`).order("created_at")
             ]);
 
-            const textSessions = textRes.data || [];
+            const textSessions = [...(textRes.data || []), ...(college as unknown as NonNullable<typeof textRes.data>)];
             const videoSessions = videoRes.data || [];
             const peerSessions = (peerRes.data || []).filter((p: any) => p.status === 'completed');
 

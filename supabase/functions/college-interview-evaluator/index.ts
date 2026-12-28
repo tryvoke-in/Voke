@@ -4,7 +4,7 @@
  * Scores a whole college interview in one AI call when it ends. The rules and
  * checks are in core.ts. Requires a signed-in student.
  *
- * Request:  { answers: [{ questionId, question, studentAnswer }], submittedCode?, driveInfo }
+ * Request:  { driveId, answers: [{ questionId, question, studentAnswer }], submittedCode?, driveInfo }
  * Response: Evaluation in core.ts, or 503 when no AI could score it.
  */
 
@@ -12,7 +12,9 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { callGroqWithRotation } from "../_shared/groq-key-pool.ts";
 import { callGeminiPipeline } from "../_shared/gemini-pipeline.ts";
 import { GROQ_MODEL } from "../_shared/groq-model.ts";
-import { type AnswerInput, CODE_ID, type DriveInfo, evaluate, EVALUATION_SCHEMA } from "./core.ts";
+import { type AnswerInput, CODE_ID, type DriveInfo, evaluate, EVALUATION_SCHEMA, toDriveScore } from "./core.ts";
+import { getAdminClient } from "../_shared/auth.ts";
+import { keepDriveScore } from "../_shared/drive-score.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -89,11 +91,13 @@ Deno.serve(async (req: Request) => {
   let answers: AnswerInput[];
   let driveInfo: DriveInfo;
   let submittedCode = "";
+  let driveId = "";
 
   try {
     const body = await req.json();
     answers = body.answers;
     driveInfo = body.driveInfo;
+    driveId = String(body.driveId ?? "");
     submittedCode = String(body.submittedCode || "").slice(0, 8000);
   } catch {
     return errorResponse(400, "Invalid JSON body");
@@ -128,14 +132,25 @@ Deno.serve(async (req: Request) => {
   if (submittedCode.trim()) {
     exchanges.push({ questionId: CODE_ID, question: "Code submitted for the coding question", studentAnswer: submittedCode });
   }
+  // The college's own copy of the interview decides how it is scored, not the browser's.
+  let saved: Record<string, unknown> | null = null;
+  if (/^[A-Za-z0-9-]{1,80}$/.test(driveId)) {
+    const { data, error } = await getAdminClient().from("waitlist").select("phone_number")
+      .eq("email", `${driveId}@drives.voke.internal`).eq("status", "college_drive_record").maybeSingle();
+    if (error) return errorResponse(503, "Scoring is not available right now. Please try again.");
+    saved = data ? JSON.parse((data as { phone_number: string }).phone_number) : null;
+    // These have their own scoring, and must not be scored by this one.
+    if (["business_thinking", "job_description"].includes(String(saved?.interviewType))) return errorResponse(400, "This interview is scored differently.");
+  }
   const drive: DriveInfo = {
-    targetRole: String(driveInfo.targetRole).slice(0, 200),
-    collegeName: String(driveInfo.collegeName).slice(0, 200),
-    passingScore: Number(driveInfo.passingScore) || 75,
+    targetRole: String(saved?.targetRole || driveInfo.targetRole).slice(0, 200),
+    collegeName: String(saved?.collegeName || driveInfo.collegeName).slice(0, 200),
+    passingScore: Number(saved?.passingScore || driveInfo.passingScore) || 75,
   };
 
   try {
     const result = await evaluate(exchanges, drive, [callGroq, callGemini]);
+    if (saved) await keepDriveScore(getAdminClient(), driveId, user.email, saved.collegeName, toDriveScore(result, exchanges));
     console.log(`[college-interview-evaluator] Scored ${exchanges.length} exchanges for user ${user.id}: ${result.overallScore}`);
     return new Response(JSON.stringify(result), {
       status: 200,

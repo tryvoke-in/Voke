@@ -85,7 +85,7 @@ export const CareerJourneyMap: React.FC<CareerJourneyMapProps> = ({
   }, [allSessions]);
 
   const interviewCount = useMemo(() => {
-    return allSessions.filter((s: any) => s.type === 'Text' || s.type === 'Video' || s.type === 'Peer').length;
+    return allSessions.filter((s: any) => s.type === 'Text' || s.type === 'Video' || s.type === 'Peer' || s.type === 'College').length;
   }, [allSessions]);
 
   const systemDesignCount = useMemo(() => {
@@ -112,7 +112,7 @@ export const CareerJourneyMap: React.FC<CareerJourneyMapProps> = ({
     });
 
     // 2. XP from Completed Interview Simulations (150 XP per mock + score bonus)
-    const interviewSessions = allSessions.filter((s: any) => s.type === 'Text' || s.type === 'Video' || s.type === 'Peer');
+    const interviewSessions = allSessions.filter((s: any) => s.type === 'Text' || s.type === 'Video' || s.type === 'Peer' || s.type === 'College');
     interviewSessions.forEach((s: any) => {
       xp += 150;
       const score = s.overall_score || s.score || 0;
@@ -151,7 +151,7 @@ export const CareerJourneyMap: React.FC<CareerJourneyMapProps> = ({
   const mocksToday = useMemo(() => {
     const today = new Date().toISOString().split("T")[0];
     return allSessions.filter((s: any) => {
-      const isMock = s.type === 'Text' || s.type === 'Video' || s.type === 'Peer';
+      const isMock = s.type === 'Text' || s.type === 'Video' || s.type === 'Peer' || s.type === 'College';
       if (!isMock) return false;
       const d = s.date || s.created_at;
       return d && d.startsWith(today);

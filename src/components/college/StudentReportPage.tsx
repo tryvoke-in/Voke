@@ -288,6 +288,7 @@ function AttemptReport({ attempt, report, student, displayName, view, onView }: 
           </div>
         )}
         <ThinkingProfile scores={attempt.detailedScores?.thinking} forJob={attempt.type === "job_description"} />
+        <ThinkingProfile scores={attempt.detailedScores?.delivery} delivery />
         {skills.length > 0 && (
           <Panel title="Skills">
             <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">

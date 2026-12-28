@@ -1,21 +1,24 @@
-import { Brain } from "lucide-react";
+import { Brain, MessageCircle } from "lucide-react";
 import type { ThinkingScore } from "@/services/collegeService";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { scoreColor } from "@/components/college/scoreStyle";
 
-/** Area by area scores: how the student thought, or how well they match the job for job description interviews. */
-export function ThinkingProfile({ scores, forJob = false }: { scores?: ThinkingScore[]; forJob?: boolean }) {
+/** Area by area scores: how the student thought, how well they match the job, or (delivery) how they came across. */
+export function ThinkingProfile({ scores, forJob = false, delivery = false }: { scores?: ThinkingScore[]; forJob?: boolean; delivery?: boolean }) {
   if (!scores?.length) return null;
+  const Icon = delivery ? MessageCircle : Brain;
   return (
     <Card className="rounded-2xl border-border bg-card shadow-sm">
       <CardHeader className="pb-2">
         <CardTitle className="text-base flex items-center gap-2">
-          <Brain className="w-5 h-5 text-sky-700 dark:text-sky-500" />
-          {forJob ? "Match with the job" : "Thinking Profile"}
+          <Icon className="w-5 h-5 text-sky-700 dark:text-sky-500" />
+          {delivery ? "How they came across" : forJob ? "Match with the job" : "Thinking Profile"}
         </CardTitle>
         <p className="text-xs text-muted-foreground leading-relaxed">
-          {forJob
+          {delivery
+            ? "The AI's impression of how they explained themselves. These marks are not part of the score or the pass mark."
+            : forJob
             ? `${scores.some((s) => s.label === "Resume match") ? "The interview counts for 80% of the score and the resume for 20%." : "Scored against the job description."} English or accent does not affect the score.`
             : "Scored on reasoning only. There are no correct answers, and English or accent does not affect the score."}
         </p>

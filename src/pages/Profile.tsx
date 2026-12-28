@@ -1063,13 +1063,14 @@ const Profile = () => {
 
   const loadStats = async (userId: string) => {
     try {
-      const [textRes, videoRes, peerRes] = await Promise.all([
+      const [college, textRes, videoRes, peerRes] = await Promise.all([
+        collegeService.getMyResultRowsAsync(),
         supabase.from("interview_sessions").select("overall_score, status, completed_at").eq("user_id", userId),
         supabase.from("video_interview_sessions").select("overall_score, status, analyzed_at").eq("user_id", userId),
         supabase.from("peer_interview_sessions").select("*").or(`host_user_id.eq.${userId},guest_user_id.eq.${userId}`)
       ]);
 
-      const text = textRes.data || [];
+      const text = [...(textRes.data || []), ...college];
       const video = videoRes.data || [];
       const peer = (peerRes.data || []).filter((p: any) => p.status === 'completed');
 
