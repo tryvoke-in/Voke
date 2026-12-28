@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { checkReferralDevice } from "@/utils/deviceCheck";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { trackEvent } from "@/utils/analytics";
@@ -169,6 +170,7 @@ const Auth = () => {
         const storedUtm = getStoredUTM();
         const pendingRef = localStorage.getItem("voke_pending_referral");
         const refCode = storedUtm?.utm_source || pendingRef || "";
+        if (refCode) checkReferralDevice(refCode, session.user.id);
         if (refCode && !session.user.user_metadata?.utm_source) {
           supabase.auth.updateUser({
             data: {
