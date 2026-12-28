@@ -1,24 +1,50 @@
 import { supabase, SUPABASE_URL } from "@/integrations/supabase/client";
 
-const FIRST_AUDIO_LIMIT_MS = 2500;
 const cache = new Map<string, Promise<Blob | null>>();
 let player: HTMLAudioElement | null = null;
 let stopCurrent: (() => void) | null = null;
+// False means the browser voice speaks for the rest of this interview
+let seated = false;
+let minutes = 30;
+let heartbeat: ReturnType<typeof setInterval> | undefined;
+
+const call = async (body: Record<string, unknown>) => {
+  const token = (await supabase.auth.getSession()).data.session?.access_token;
+  if (!token) return null;
+  return fetch(`${SUPABASE_URL}/functions/v1/tts`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ ...body, minutes }),
+    signal: AbortSignal.timeout(20000), // only guards against a hung network
+    keepalive: true,
+  });
+};
+
+/** Takes a voice seat for one interview. Never blocks the start for long. */
+export const startAiVoice = async (interviewMinutes: number) => {
+  endAiVoice();
+  minutes = interviewMinutes;
+  cache.clear();
+  seated = await Promise.race([
+    call({ action: "start" }).then(async (r) => Boolean(r?.ok && (await r.json()).voice)).catch(() => false),
+    new Promise<boolean>((r) => setTimeout(() => r(false), 4000)),
+  ]);
+  if (seated) heartbeat = setInterval(() => void call({ action: "ping" }).catch(() => {}), 45_000);
+};
+
+export const endAiVoice = () => {
+  clearInterval(heartbeat);
+  stopCurrent?.();
+  if (seated) void call({ action: "end" }).catch(() => {});
+  seated = false;
+};
 
 const fetchAudio = (text: string) => {
   let audio = cache.get(text);
   if (!audio) {
-    audio = (async () => {
-      const token = (await supabase.auth.getSession()).data.session?.access_token;
-      if (!token) return null;
-      const res = await fetch(`${SUPABASE_URL}/functions/v1/tts`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
-        signal: AbortSignal.timeout(6000),
-      });
-      return res.ok ? await res.blob() : null;
-    })().catch(() => null);
+    audio = call({ text })
+      .then((res) => (res?.ok ? res.blob() : null))
+      .catch(() => null);
     cache.set(text, audio);
     audio.then((blob) => blob || cache.delete(text));
   }
@@ -40,17 +66,19 @@ export const playAiVoice = async (chunks: string[], rate: number, onStart: (inde
     player?.pause();
     finish(false);
   };
+  if (!seated) return 0;
   player ??= new Audio();
 
   for (let i = 0; i < chunks.length; i++) {
     const loading = fetchAudio(chunks[i]);
     if (chunks[i + 1]) fetchAudio(chunks[i + 1]); // load the next sentence early
-    const blob = await Promise.race([
-      loading,
-      new Promise<null>((r) => setTimeout(() => r(null), i === 0 ? FIRST_AUDIO_LIMIT_MS : 6000)),
-    ]);
+    const blob = await loading;
     if (stopped) return -1;
-    if (!blob) return i;
+    if (!blob) {
+      stopCurrent = null;
+      endAiVoice();
+      return i;
+    }
 
     const url = URL.createObjectURL(blob);
     const played = await new Promise<boolean>((resolve) => {

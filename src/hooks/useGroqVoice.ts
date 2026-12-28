@@ -14,7 +14,7 @@ import {
     paceForSpeech,
 } from '@/utils/interviewLedger';
 import { createCaptioner } from '@/utils/captioner';
-import { playAiVoice, stopAiVoice } from '@/services/voice/aiVoice';
+import { playAiVoice, stopAiVoice, startAiVoice, endAiVoice } from '@/services/voice/aiVoice';
 import { endOfTurnDelay, hasContinued, NUDGE_AFTER_MS, pickVoice, sameWords, TURN_END_BY_VOLUME_MS } from '@/utils/turnTaking';
 
 const NUDGE_TEXT = "Take your time. You can start with whatever comes to mind first.";
@@ -69,6 +69,8 @@ interface UseGroqVoiceProps {
     brain?: IVoiceBrain;
     /** Speak with the server AI voice, falling back to the browser voice. */
     aiVoice?: boolean;
+    /** Interview length, used to set aside enough voice credit. */
+    aiVoiceMinutes?: number;
 }
 
 export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
@@ -332,6 +334,10 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
     const [speechFailed, setSpeechFailed] = useState(false);
     const [userCaption, setUserCaption] = useState('');
     const [captioner] = useState(() => createCaptioner(setCaption));
+    useEffect(() => endAiVoice, []);
+    // connect() is memoised, so it reads the length from a ref
+    const aiVoiceMinutesRef = useRef(30);
+    aiVoiceMinutesRef.current = props?.aiVoiceMinutes || 30;
     useEffect(() => captioner.stop, [captioner]);
 
     // What happens after the last sentence, for both voices
@@ -1277,6 +1283,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         console.log('DEBUG: Connect called with options:', typeof context === 'string' ? 'string context' : context);
         preferMediaRecorderRef.current = false;
         setStatus(LiveStatus.CONNECTING);
+        if (props?.aiVoice) await startAiVoice(aiVoiceMinutesRef.current);
 
         let initialGreetingText = '';
         let systemPromptText = '';
@@ -1357,6 +1364,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
 
     const disconnect = useCallback(() => {
         console.log('DEBUG: Disconnect called');
+        endAiVoice();
         setStatus(LiveStatus.DISCONNECTED);
         statusRef.current = LiveStatus.DISCONNECTED;
         isListeningRef.current = false;
