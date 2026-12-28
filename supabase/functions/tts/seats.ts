@@ -10,7 +10,7 @@ export type Voice = (typeof VOICES)[number];
 // Published limits (checked Dec 2026): Speechify 1 a second and 3 at once;
 // Deepgram 15 at once; Rime publishes none, so both of its values are cautious.
 export const LIMITS: Record<Voice, { rpm: number; concurrent: number; budget: number; monthly: boolean }> = {
-  rime: { rpm: 100, concurrent: 10, budget: 1_500_000, monthly: true },
+  rime: { rpm: 120, concurrent: 10, budget: 1_500_000, monthly: true },
   deepgram: { rpm: 160, concurrent: 12, budget: 6_000_000, monthly: false },
   speechify: { rpm: 48, concurrent: 3, budget: 480_000, monthly: true },
 };
@@ -43,10 +43,11 @@ for i = 1, 3 do
   redis.call('HDEL', KEYS[6 + i], user)
 end
 for i = 1, 3 do
-  local rpm, budget = tonumber(ARGV[3 + i * 2]), tonumber(ARGV[4 + i * 2])
+  local rpm, budget = tonumber(ARGV[2 + i * 3]), tonumber(ARGV[3 + i * 3])
   local lowered = tonumber(redis.call('GET', KEYS[9 + i]) or '0')
   if lowered > 0 and lowered < rpm then rpm = lowered end
-  local cap = math.floor(rpm / perInterview)
+  -- never more interviews than the voice can serve at the same moment
+  local cap = math.min(math.floor(rpm / perInterview), tonumber(ARGV[4 + i * 3]))
   if cap > 0 then
     local taken = redis.call('ZCARD', KEYS[i])
     local need = reserve
@@ -73,7 +74,7 @@ export async function takeSeat(user: string, minutes: number, usable: Voice[]): 
     "EVAL", TAKE_SEAT, "13",
     ...VOICES.map(seatKey), ...VOICES.map(usedKey), ...VOICES.map(needKey), ...VOICES.map(rpmKey), voiceKey(user),
     String(Math.floor(Date.now() / 1000)), user, String(reserve), String(RPM_PER_INTERVIEW),
-    ...VOICES.flatMap((v) => [String(usable.includes(v) ? LIMITS[v].rpm : 0), String(LIMITS[v].budget)]),
+    ...VOICES.flatMap((v) => [String(usable.includes(v) ? LIMITS[v].rpm : 0), String(LIMITS[v].budget), String(LIMITS[v].concurrent)]),
   ]]);
   return typeof picked === "number" && picked > 0 ? VOICES[picked - 1] : null;
 }
@@ -152,7 +153,7 @@ export async function usage() {
     return {
       voice: v,
       seatsInUse: Number(rows[i * 5] ?? 0),
-      seats: Math.floor(rpm / RPM_PER_INTERVIEW),
+      seats: Math.min(Math.floor(rpm / RPM_PER_INTERVIEW), LIMITS[v].concurrent),
       requestsNow: Number(rows[i * 5 + 3] ?? 0) * 6,
       rpm,
       used: Number(rows[i * 5 + 1] ?? 0),

@@ -42,10 +42,12 @@ async function usableVoices(): Promise<Voice[]> {
 // The whole sentence must arrive within the time given
 async function sayWith(voice: Voice, text: string, ms: number, backup = false): Promise<ArrayBuffer | null> {
   // No room within the limit: not an error, the caller uses another voice
-  const release = await bookRequest(voice, backup ? 0 : 1000, backup);
+  // Waits in line first; whatever time is left is for making the audio
+  const began = Date.now();
+  const release = await bookRequest(voice, backup ? 0 : Math.min(2500, ms - 1100), backup);
   if (!release) return null;
   try {
-    const res = await providers[voice].speak(Deno.env.get(providers[voice].key)!, text, AbortSignal.timeout(ms));
+    const res = await providers[voice].speak(Deno.env.get(providers[voice].key)!, text, AbortSignal.timeout(Math.max(800, ms - (Date.now() - began))));
     if (res.ok) return await res.arrayBuffer();
     if (res.status === 429) await lowerLimit(voice);
     console.warn(`tts: ${voice} answered ${res.status}`);
@@ -94,10 +96,10 @@ Deno.serve(async (req) => {
   // The seated voice speaks. Only if it breaks does the student move, once, to
   // another free voice and stay there.
   // Everything fits inside the 4 seconds the page waits. The seated voice has
-  // 3.2 s; a backup starts when it is unusually slow (2.2 s), or at once on an
+  // 3.6 s; a backup starts when it is unusually slow (2.2 s), or at once on an
   // error. The voice only changes when the seated one truly fails.
   const began = Date.now();
-  const main = sayWith(voice, text, 3200);
+  const main = sayWith(voice, text, 3600);
   const early = await Promise.race([main, new Promise<"slow">((r) => setTimeout(() => r("slow"), 2200))]);
   let audio = early === "slow" ? null : early;
   if (!audio) {

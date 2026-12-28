@@ -7,6 +7,7 @@ let player: HTMLAudioElement | null = null;
 let stopCurrent: (() => void) | null = null;
 // False means the browser voice speaks for the rest of this interview
 let seated = false;
+let missed = 0;
 let minutes = 30;
 let heartbeat: ReturnType<typeof setInterval> | undefined;
 
@@ -26,6 +27,7 @@ const call = async (body: Record<string, unknown>) => {
 export const startAiVoice = async (interviewMinutes: number) => {
   endAiVoice();
   minutes = interviewMinutes;
+  missed = 0;
   cache.clear();
   seated = await Promise.race([
     call({ action: "start" }).then(async (r) => Boolean(r?.ok && (await r.json()).voice)).catch(() => false),
@@ -77,10 +79,15 @@ export const playAiVoice = async (chunks: string[], rate: number, onStart: (inde
     const blob = await Promise.race([loading, new Promise<null>((r) => setTimeout(() => r(null), MAX_WAIT_MS))]);
     if (stopped) return -1;
     if (!blob) {
-      stopCurrent = null;
-      endAiVoice();
+      // The browser voice says the rest of this line. The AI voice is given up
+      // only after three misses in a row.
+      if (++missed >= 3) {
+        stopCurrent = null;
+        endAiVoice();
+      }
       return i;
     }
+    missed = 0;
 
     const url = URL.createObjectURL(blob);
     const played = await new Promise<boolean>((resolve) => {
