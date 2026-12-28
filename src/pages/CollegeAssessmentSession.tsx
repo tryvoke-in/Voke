@@ -177,7 +177,7 @@ export default function CollegeAssessmentSession() {
     speechFailed,
     manualSubmitMode,
     setManualSubmitMode
-  } = useGroqVoice({ brain: brainRef.current });
+  } = useGroqVoice({ brain: brainRef.current, aiVoice: true });
 
   const isConnected = status === LiveStatus.CONNECTED;
 

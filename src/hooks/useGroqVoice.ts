@@ -14,6 +14,7 @@ import {
     paceForSpeech,
 } from '@/utils/interviewLedger';
 import { createCaptioner } from '@/utils/captioner';
+import { playAiVoice, stopAiVoice } from '@/services/voice/aiVoice';
 import { endOfTurnDelay, hasContinued, NUDGE_AFTER_MS, pickVoice, sameWords, TURN_END_BY_VOLUME_MS } from '@/utils/turnTaking';
 
 const NUDGE_TEXT = "Take your time. You can start with whatever comes to mind first.";
@@ -66,6 +67,8 @@ interface UseGroqVoiceReturn {
 interface UseGroqVoiceProps {
     apiKey?: string;
     brain?: IVoiceBrain;
+    /** Speak with the server AI voice, falling back to the browser voice. */
+    aiVoice?: boolean;
 }
 
 export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
@@ -227,6 +230,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                 audioContextRef.current = null;
             }
             try {
+                stopAiVoice();
                 window.speechSynthesis.cancel();
             } catch (e) { }
             setIsAiSpeaking(false);
@@ -330,6 +334,29 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
     const [captioner] = useState(() => createCaptioner(setCaption));
     useEffect(() => captioner.stop, [captioner]);
 
+    // What happens after the last sentence, for both voices
+    const finishSpeaking = (lastLine: string) => {
+        captioner.showAll(lastLine);
+        if (resumeTimerRef.current) {
+            clearInterval(resumeTimerRef.current);
+            resumeTimerRef.current = null;
+        }
+        activeUtteranceRef.current = null;
+        (window as any).__vokeUtterance = null;
+        isAiSpeakingRef.current = false;
+        setIsAiSpeaking(false);
+        setVolume(0);
+
+        // Resume candidate microphone listening ONLY if NOT in silent mode!
+        if (!isSilentModeRef.current && statusRef.current === LiveStatus.CONNECTED && startListeningRef.current) {
+            setTimeout(() => {
+                if (!isSilentModeRef.current && statusRef.current === LiveStatus.CONNECTED && !isAiSpeakingRef.current) {
+                    startListeningRef.current?.();
+                }
+            }, 120);
+        }
+    };
+
     const speakResponse = async (text: string) => {
         if (!text) return;
 
@@ -360,6 +387,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         answerBufferRef.current = unsentAnswer;
         if (!speechText || statusRef.current === LiveStatus.DISCONNECTED) {
             try {
+                stopAiVoice();
                 window.speechSynthesis.cancel();
             } catch (e) { }
             return;
@@ -379,6 +407,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
 
             if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
                 window.speechSynthesis.resume();
+                stopAiVoice();
                 window.speechSynthesis.cancel();
                 await new Promise(r => setTimeout(r, 60));
 
@@ -386,7 +415,19 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                 setIsAiSpeaking(true);
                 setVolume(0.8);
 
-                const utterances = chunks.map((chunk) => new SpeechSynthesisUtterance(chunk));
+                let start = 0;
+                if (props?.aiVoice) {
+                    const marker = {} as SpeechSynthesisUtterance;
+                    activeUtteranceRef.current = marker;
+                    const rate = speechRateRef.current || 1;
+                    start = await playAiVoice(chunks, rate, (i) => captioner.start(chunks[i], rate));
+                    // Stopped, or replaced by newer speech
+                    if (start < 0 || activeUtteranceRef.current !== marker) return;
+                    if (start === chunks.length) return finishSpeaking(chunks[chunks.length - 1]);
+                }
+
+                const rest = chunks.slice(start);
+                const utterances = rest.map((chunk) => new SpeechSynthesisUtterance(chunk));
                 const lastUtterance = utterances[utterances.length - 1];
                 activeUtteranceRef.current = lastUtterance;
                 // Keep every queued utterance referenced so none is garbage-collected mid-speech.
@@ -426,14 +467,14 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
 
                 utterances.forEach((utterance, i) => {
                     utterance.onstart = () => {
-                        captioner.start(chunks[i], utterance.rate);
+                        captioner.start(rest[i], utterance.rate);
                     };
                     utterance.onboundary = (e) => {
                         if (e.name === 'word') captioner.word(e.charIndex);
                     };
                 });
                 utterances[0].onstart = () => {
-                    captioner.start(chunks[0], utterances[0].rate);
+                    captioner.start(rest[0], utterances[0].rate);
                     console.log('DEBUG: AI speech playback started successfully.');
                     setIsAiSpeaking(true);
                     setVolume(0.8);
@@ -442,26 +483,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                 lastUtterance.onend = () => {
                     if (activeUtteranceRef.current !== lastUtterance) return;
                     console.log('DEBUG: AI speech finished.');
-                    // Paced words may lag the voice; end on the whole line.
-                    captioner.showAll(chunks[chunks.length - 1]);
-                    if (resumeTimerRef.current) {
-                        clearInterval(resumeTimerRef.current);
-                        resumeTimerRef.current = null;
-                    }
-                    activeUtteranceRef.current = null;
-                    (window as any).__vokeUtterance = null;
-                    isAiSpeakingRef.current = false;
-                    setIsAiSpeaking(false);
-                    setVolume(0);
-
-                    // Resume candidate microphone listening ONLY if NOT in silent mode!
-                    if (!isSilentModeRef.current && statusRef.current === LiveStatus.CONNECTED && startListeningRef.current) {
-                        setTimeout(() => {
-                            if (!isSilentModeRef.current && statusRef.current === LiveStatus.CONNECTED && !isAiSpeakingRef.current) {
-                                startListeningRef.current?.();
-                            }
-                        }, 120);
-                    }
+                    finishSpeaking(chunks[chunks.length - 1]);
                 };
 
                 let failed = false;
@@ -1243,6 +1265,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                 audioContextRef.current = null;
             }
             try {
+                stopAiVoice();
                 window.speechSynthesis.cancel();
             } catch (e) { }
         };
@@ -1339,6 +1362,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         isListeningRef.current = false;
 
         try {
+            stopAiVoice();
             window.speechSynthesis.cancel();
         } catch (e) { }
         
