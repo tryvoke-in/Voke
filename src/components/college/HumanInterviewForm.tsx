@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import BatchPicker from "@/components/college/BatchPicker";
 import EmailChips from "@/components/college/EmailChips";
+import StudentEmails from "@/components/college/StudentEmails";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { buildStartTimes, createInterviewPlan, INTERVIEW_FORMATS, updateInterviewPlan, type InterviewPlan } from "@/services/interviewService";
@@ -58,6 +59,7 @@ export function HumanInterviewForm({ plan, onDone }: { plan?: InterviewPlan; onD
   const [breakMin, setBreak] = useState(10);
   const [removed, setRemoved] = useState<Set<string>>(new Set());
   const [allowedBatches, setBatches] = useState<string[]>(plan?.allowed_batches || []);
+  const [allowedEmails, setAllowedEmails] = useState<string[]>(plan?.allowed_emails || []);
   const [moved, setMoved] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
@@ -98,7 +100,7 @@ export function HumanInterviewForm({ plan, onDone }: { plan?: InterviewPlan; onD
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    const details = { role, interviewerName, interviewerEmails: emails, allowedBatches, durationMin, format, criteria: criteria.split(",") };
+    const details = { role, interviewerName, interviewerEmails: emails, allowedBatches, allowedEmails, durationMin, format, criteria: criteria.split(",") };
     try {
       if (plan) {
         await updateInterviewPlan({
@@ -160,6 +162,7 @@ export function HumanInterviewForm({ plan, onDone }: { plan?: InterviewPlan; onD
       <div className={SECTION}>
         <span className={HEADING}>Who can book</span>
         <BatchPicker value={allowedBatches} onChange={setBatches} />
+        <StudentEmails value={allowedEmails} onChange={setAllowedEmails} />
       </div>
 
       {bookings.length > 0 && (

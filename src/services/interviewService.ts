@@ -25,6 +25,7 @@ export interface InterviewPlan {
   slots: CollegeSlot[];
   interviewer_emails?: string[];
   allowed_batches?: string[];
+  allowed_emails?: string[];
   criteria?: string[];
   format?: string;
 }
@@ -94,11 +95,11 @@ export function buildStartTimes({ days, dayStart, dayEnd, durationMin, breakMin 
 }
 
 export const listInterviewPlans = () => callPortal<{ plans: InterviewPlan[] }>("interview_plans").then((d) => d.plans);
-export const createInterviewPlan = (plan: { role: string; interviewerName: string; interviewerEmails: string[]; format: string; criteria: string[]; durationMin: number; startTimes: string[]; allowedBatches: string[] }) =>
+export const createInterviewPlan = (plan: { role: string; interviewerName: string; interviewerEmails: string[]; format: string; criteria: string[]; durationMin: number; startTimes: string[]; allowedBatches: string[]; allowedEmails: string[] }) =>
   callPortal<{ planId: string }>("create_interview_plan", { plan });
 /** Changes any part of an interview. Its links stay the same. */
 export const updateInterviewPlan = (input: {
-  planId: string; role: string; interviewerName: string; interviewerEmails: string[]; format: string; criteria: string[]; durationMin: number; allowedBatches: string[];
+  planId: string; role: string; interviewerName: string; interviewerEmails: string[]; format: string; criteria: string[]; durationMin: number; allowedBatches: string[]; allowedEmails: string[];
   addTimes: string[]; removeSlotIds: string[]; moves: { slotId: string; startsAt: string }[];
 }) =>
   callPortal("update_interview_plan", input);

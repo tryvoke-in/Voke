@@ -5,7 +5,9 @@ import { splitEmails } from "@/services/interviewService";
 const VALID = /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/;
 
 /** Every added email sits in its own small box, so it is clear which ones were accepted. */
-export default function EmailChips({ id, value, onChange, max = 5 }: { id?: string; value: string[]; onChange: (emails: string[]) => void; max?: number }) {
+export default function EmailChips({ id, value, onChange, max = 5, who = "interviewer", optional = false }: {
+  id?: string; value: string[]; onChange: (emails: string[]) => void; max?: number; who?: string; optional?: boolean;
+}) {
   const [text, setText] = useState("");
   const [error, setError] = useState("");
 
@@ -22,7 +24,7 @@ export default function EmailChips({ id, value, onChange, max = 5 }: { id?: stri
 
   return (
     <div className="space-y-1">
-      <div className="flex min-h-10 flex-wrap items-center gap-1.5 rounded-md border border-input bg-background px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring">
+      <div className="flex max-h-44 min-h-10 flex-wrap items-center gap-1.5 overflow-y-auto rounded-md border border-input bg-background px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring">
         {value.map((email) => (
           <span key={email} className="inline-flex max-w-full items-center gap-1 rounded-md border border-voke-500/50 bg-voke-500/10 py-0.5 pl-2 pr-1 text-xs font-medium">
             <span className="truncate">{email}</span>
@@ -32,13 +34,18 @@ export default function EmailChips({ id, value, onChange, max = 5 }: { id?: stri
             </button>
           </span>
         ))}
-        <input id={id} aria-label="Add interviewer email" inputMode="email" autoComplete="off" required={!value.length} pattern="\s*" title="Fix or remove this email first"
+        <input id={id} aria-label={`Add ${who} email`} inputMode="email" autoComplete="off" required={!optional && !value.length} pattern="\s*" title="Fix or remove this email first"
           className="h-7 min-w-44 flex-1 bg-transparent px-1 text-sm outline-none placeholder:text-muted-foreground"
           placeholder={value.length ? "Add another email" : "Type an email and press Enter"} value={text}
           onChange={(e) => {
             setError("");
             if (/[,;\s]$/.test(e.target.value)) add(e.target.value);
             else setText(e.target.value);
+          }}
+          onPaste={(e) => {
+            // A one-line box joins pasted lines together, so a copied list is read here first.
+            const pasted = e.clipboardData.getData("text");
+            if (splitEmails(pasted).length > 1) { e.preventDefault(); add(`${text} ${pasted}`); }
           }}
           onBlur={() => add(text)}
           onKeyDown={(e) => {

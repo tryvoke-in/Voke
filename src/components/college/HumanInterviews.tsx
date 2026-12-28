@@ -133,7 +133,7 @@ export function HumanInterviewList() {
                 <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
                   <span>{plan.duration_min} mins</span>
                   <span>Interviewer: {plan.interviewer_name}</span>
-                  <span>{plan.allowed_batches?.length ? `Batch ${plan.allowed_batches.join(", ")} only` : "Whole college"}</span>
+                  <span>{plan.allowed_batches?.length ? `Batch ${plan.allowed_batches.join(", ")} only` : "Whole college"}{plan.allowed_emails?.length ? ` + ${plan.allowed_emails.length} by email` : ""}</span>
                   {first && <span>Window: {dayOf(first.starts_at)} → {dayOf(last.starts_at)}</span>}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1">

@@ -89,13 +89,28 @@ export async function listPlans(db: any, collegeId: string, videos: Videos, back
   return { plans: (data || []).map((p: Json) => ({ ...p, slots: slots.filter((s) => s.plan_id === p.id) })) };
 }
 
+const emailList = (value: unknown): string[] => Array.from(new Set<string>(
+  (Array.isArray(value) ? value : []).map((e: unknown) => short(e, 254).toLowerCase()).filter(Boolean),
+));
+const isEmail = (e: string) => /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(e);
+
 function readEmails(value: unknown): string[] {
-  const emails: string[] = Array.from(new Set<string>(
-    (Array.isArray(value) ? value : []).map((e: unknown) => short(e, 254).toLowerCase()).filter(Boolean),
-  ));
-  if (!emails.length || emails.length > 5 || emails.some((e) => !/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(e))) {
+  const emails = emailList(value);
+  if (!emails.length || emails.length > 5 || !emails.every(isEmail)) {
     throw new ApiError(400, "Enter 1 to 5 valid interviewer emails, separated by commas.");
   }
+  return emails;
+}
+
+const MAX_STUDENT_EMAILS = 500;
+/** Students let in by email, whatever their email address is. */
+function readStudentEmails(value: unknown, interviewers: string[]): string[] {
+  const emails = emailList(value);
+  const bad = emails.find((e) => !isEmail(e));
+  if (bad) throw new ApiError(400, `"${bad}" is not a valid student email.`);
+  if (emails.length > MAX_STUDENT_EMAILS) throw new ApiError(400, `You can add up to ${MAX_STUDENT_EMAILS} student emails.`);
+  const both = emails.find((e) => interviewers.includes(e));
+  if (both) throw new ApiError(400, `${both} is an interviewer, so it cannot also be a student here.`);
   return emails;
 }
 
@@ -119,9 +134,10 @@ function readDetails(input: Json) {
     throw new ApiError(400, "Type 3 to 5 different score names, separated by commas.");
   }
   if (!criteria.length) throw new ApiError(400, "Choose an interview type.");
+  const interviewers = readEmails(input?.interviewerEmails);
   return {
-    role, interviewer_name: interviewer, interviewer_emails: readEmails(input?.interviewerEmails), duration_min: duration, format, criteria,
-    allowed_batches: readBatches(input?.allowedBatches),
+    role, interviewer_name: interviewer, interviewer_emails: interviewers, duration_min: duration, format, criteria,
+    allowed_batches: readBatches(input?.allowedBatches), allowed_emails: readStudentEmails(input?.allowedEmails, interviewers),
   };
 }
 
@@ -139,7 +155,8 @@ export async function updatePlan(db: any, mail: Mail, collegeId: string, input: 
   const plan = await findPlan(db, input?.planId);
   if (plan.college_id !== collegeId) throw new ApiError(404, "Interview not found.");
   const details = readDetails({
-    role: plan.role, durationMin: plan.duration_min, format: plan.format, criteria: plan.criteria, ...input,
+    role: plan.role, durationMin: plan.duration_min, format: plan.format, criteria: plan.criteria,
+    allowedBatches: plan.allowed_batches, allowedEmails: plan.allowed_emails, ...input,
   });
   const slots = await slotsOf(db, [plan.id]);
   const byId = new Map(slots.map((s) => [s.id, s]));
@@ -448,15 +465,14 @@ function viewFor(plan: Json, slots: Json[], email: string) {
 
 export async function viewPlan(db: any, planId: unknown, email: string, mayBook: MayBook) {
   const plan = await findPlan(db, planId);
-  const student = await mayBook(plan.college_id);
-  if (!student) {
-    throw new ApiError(403, `${email} is not on the student list of ${plan.college_name}.`);
-  }
   const slots = await slotsOf(db, [plan.id]);
+  // Someone who already booked keeps seeing their booking if the batches or emails change later.
+  if ((plan.allowed_emails || []).includes(email) || slots.some((s) => s.student_email === email)) return viewFor(plan, slots, email);
+  const student = await mayBook(plan.college_id);
+  if (!student) throw new ApiError(403, `${email} is not on the student list of ${plan.college_name}.`);
   const allowed: string[] = plan.allowed_batches || [];
   const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-  // Someone who already booked keeps seeing their booking if the batches change later.
-  if (allowed.length && !allowed.some((b) => same(b, student.batch)) && !slots.some((s) => s.student_email === email)) {
+  if (allowed.length && !allowed.some((b) => same(b, student.batch))) {
     throw new ApiError(403, `This interview is only for batch ${allowed.join(", ")}. ${
       student.batch ? `Your batch is ${student.batch}.` : "Your college has not set your batch yet."} Please contact your college.`);
   }
@@ -505,5 +521,7 @@ export async function cancelBooking(db: any, mail: Mail, videos: Videos, planId:
   const { error } = await db.from(SLOTS).update(freed()).eq("id", slot.id).eq("student_email", email);
   check(error, "cancel booking");
   if (row) await clearBooking(db, mail, videos, row);
-  return viewPlan(db, planId, email, mayBook);
+  // Not checked again: the cancel worked, even if this student may no longer book.
+  const plan = await findPlan(db, planId);
+  return viewFor(plan, await slotsOf(db, [plan.id]), email);
 }
