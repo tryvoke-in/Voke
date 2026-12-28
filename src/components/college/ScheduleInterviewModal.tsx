@@ -6,9 +6,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
-  Calendar, Clock, Lightbulb, Users, Award, Briefcase, CheckCircle2, Plus, Trash2, BookOpen, FileText, FileSpreadsheet, Download, Code2, Search, Pencil, ArrowUp, ArrowDown
+  Calendar, Clock, Gauge, Lightbulb, Users, Award, Briefcase, CheckCircle2, Plus, Trash2, BookOpen, FileText, FileSpreadsheet, Download, Code2, Search, Pencil, ArrowUp, ArrowDown
 } from "lucide-react";
-import { College, CollegeStudent, CollegeCustomQuestion, CollegeScheduledDrive, collegeService } from "@/services/collegeService";
+import { College, CollegeStudent, CollegeCustomQuestion, CollegeScheduledDrive, InterviewLevel, collegeService } from "@/services/collegeService";
+import { extractResumeText } from "@/utils/pdfParser";
 import { toast } from "sonner";
 import * as XLSX from "xlsx";
 
@@ -180,7 +181,15 @@ const OPEN_ROLE_HIRING_PRESET_QUESTIONS: CollegeCustomQuestion[] = [
   }
 ];
 
+const LEVELS: { id: InterviewLevel; name: string; about: string }[] = [
+  { id: "easy", name: "Easy", about: "Basics, one thing at a time" },
+  { id: "medium", name: "Medium", about: "Applying skills and explaining choices" },
+  { id: "hard", name: "Hard", about: "Tough situations, like a senior interviewer would ask" },
+];
+
 const EMPTY_EMAILS: string[] = [];
+const MIN_JD_CHARS = 80;
+const MAX_JD_CHARS = 6000;
 
 const TRACKS = [
   {
@@ -198,6 +207,12 @@ const TRACKS = [
     icon: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
     chosen: "border-sky-600 bg-sky-500/10 dark:border-sky-400", check: "text-sky-600 dark:text-sky-400",
   },
+  {
+    id: "job", title: "Job description", tag: "AI asks from your JD", Icon: FileText,
+    icon: "bg-violet-500/15 text-violet-700 dark:text-violet-300",
+    chosen: "border-violet-500 bg-violet-500/10 dark:border-violet-400", check: "text-violet-600 dark:text-violet-400",
+  },
+  // No longer offered. Shown only while editing an ambassador interview made earlier.
   {
     id: "ambassador", title: "Ambassador", tag: "Anyone with the link", Icon: Users,
     icon: "bg-violet-500/15 text-violet-700 dark:text-violet-300",
@@ -227,9 +242,10 @@ export const ScheduleInterviewModal = ({
 }: ScheduleInterviewModalProps) => {
   const [human, setHuman] = useState(false);
   useEffect(() => { if (!isOpen) setHuman(false); }, [isOpen]);
-  const [driveTrack, setDriveTrack] = useState<"technical" | "business" | "role_hiring" | "ambassador">(() => {
+  const [driveTrack, setDriveTrack] = useState<"technical" | "business" | "role_hiring" | "job" | "ambassador">(() => {
     if (existingDrive) {
       if (existingDrive.interviewType === "business_thinking") return "business";
+      if (existingDrive.interviewType === "job_description") return "job";
       if (existingDrive.interviewType === "campus_ambassador" || existingDrive.targetRole?.toLowerCase().includes("ambassador")) {
         return "ambassador";
       }
@@ -239,14 +255,15 @@ export const ScheduleInterviewModal = ({
     }
     return "technical";
   });
-  /** The AI writes the questions itself, so this track has no question bank. */
-  const isBusinessTrack = driveTrack === "business";
+  /** The AI writes the questions itself, so these tracks have no question bank. */
+  const isJobTrack = driveTrack === "job";
+  const isAiTrack = driveTrack === "business" || isJobTrack;
   const isSequentialProTrack = driveTrack === "ambassador" || driveTrack === "role_hiring";
   const [title, setTitle] = useState(`Campus Placement Mock Drive ${new Date().getFullYear()}`);
   const [targetRole, setTargetRole] = useState("Software Development Engineer (SDE-1)");
-  const [interviewType, setInterviewType] = useState<"technical_ai" | "video_interview" | "dsa_coding" | "system_design" | "behavioral_hr" | "campus_ambassador" | "role_hiring" | "business_thinking">("technical_ai");
+  const [interviewType, setInterviewType] = useState<"technical_ai" | "video_interview" | "dsa_coding" | "system_design" | "behavioral_hr" | "campus_ambassador" | "role_hiring" | "business_thinking" | "job_description">("technical_ai");
 
-  const handleTrackChange = (track: "technical" | "business" | "role_hiring" | "ambassador") => {
+  const handleTrackChange = (track: "technical" | "business" | "role_hiring" | "job" | "ambassador") => {
     setDriveTrack(track);
     if (track === "business") {
       setTitle("BBA Business Thinking Interview");
@@ -255,6 +272,16 @@ export const ScheduleInterviewModal = ({
       setDurationMinutes(20);
       setPassingScore(60);
       setPassingCriteriaDescription("Scored on how the student thinks: structure, assumptions, reasoning, business sense and adaptability.");
+      setInstructions("");
+      setIsBulkMode(false);
+      setIsAddingCustomQuestion(false);
+    } else if (track === "job") {
+      setTitle("Job Interview");
+      setTargetRole("");
+      setInterviewType("job_description");
+      setDurationMinutes(20);
+      setPassingScore(60);
+      setPassingCriteriaDescription("Scored against the job description: role knowledge, problem solving, relevant experience and understanding of the job.");
       setInstructions("");
       setIsBulkMode(false);
       setIsAddingCustomQuestion(false);
@@ -296,6 +323,24 @@ export const ScheduleInterviewModal = ({
       setSelectedQuestionIds(ALL_PRESET_QUESTIONS.map(q => q.id));
       setTheoreticalQuota(8);
       setCodingQuota(1);
+    }
+  };
+  const [difficulty, setDifficulty] = useState<InterviewLevel>("medium");
+  const [jobDescription, setJobDescription] = useState("");
+  const [isReadingJd, setIsReadingJd] = useState(false);
+  const handleJdFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setIsReadingJd(true);
+    try {
+      const text = (await extractResumeText(file, "Reading the job description...")).trim();
+      setJobDescription(text.slice(0, MAX_JD_CHARS));
+      if (text.length > MAX_JD_CHARS) toast.info("That file is long, so only the first part was added. Please check it.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not read that PDF. Please paste the text instead.");
+    } finally {
+      setIsReadingJd(false);
     }
   };
   const [audienceType, setAudienceType] = useState<"all" | "branch" | "selected_emails" | "paste_emails">(
@@ -367,9 +412,10 @@ export const ScheduleInterviewModal = ({
     setIsQuestionsExpanded(true);
 
     if (existingDrive) {
-      const isExistingAmbassador =
+      const isExistingJob = existingDrive.interviewType === "job_description";
+      const isExistingAmbassador = !isExistingJob && (
         existingDrive.interviewType === "campus_ambassador" ||
-        existingDrive.targetRole?.toLowerCase().includes("ambassador");
+        existingDrive.targetRole?.toLowerCase().includes("ambassador"));
       const isExistingRoleHiring = (existingDrive.interviewType as string) === "role_hiring";
       const isExistingBusiness = existingDrive.interviewType === "business_thinking";
       const isExistingSequential = isExistingAmbassador || isExistingRoleHiring;
@@ -377,12 +423,14 @@ export const ScheduleInterviewModal = ({
       setTitle(existingDrive.title);
       if (existingDrive.targetRole) setTargetRole(existingDrive.targetRole);
       if (existingDrive.interviewType) setInterviewType(existingDrive.interviewType);
-      setDriveTrack(isExistingBusiness ? "business" : isExistingAmbassador ? "ambassador" : isExistingRoleHiring ? "role_hiring" : "technical");
+      setJobDescription(existingDrive.jobDescription || "");
+      setDifficulty(existingDrive.difficulty || "medium");
+      setDriveTrack(isExistingBusiness ? "business" : isExistingJob ? "job" : isExistingAmbassador ? "ambassador" : isExistingRoleHiring ? "role_hiring" : "technical");
       if (existingDrive.scheduledDate) setScheduledDate(existingDrive.scheduledDate.split("T")[0]);
       if (existingDrive.deadlineDate) setDeadlineDate(existingDrive.deadlineDate.split("T")[0]);
       if (existingDrive.durationMinutes) setDurationMinutes(existingDrive.durationMinutes);
       if (existingDrive.passingScore) setPassingScore(existingDrive.passingScore);
-      if (existingDrive.instructions || isExistingBusiness) setInstructions(existingDrive.instructions || "");
+      if (existingDrive.instructions || isExistingBusiness || isExistingJob) setInstructions(existingDrive.instructions || "");
       const basePool = isExistingAmbassador
         ? AMBASSADOR_PRESET_QUESTIONS
         : isExistingRoleHiring
@@ -860,12 +908,12 @@ export const ScheduleInterviewModal = ({
       setIsAddingCustomQuestion(false);
     }
 
-    const finalQuestions = isBusinessTrack ? [] : effectiveAvailable.filter(q => effectiveSelectedIds.includes(q.id));
-    if (isBusinessTrack && !(durationMinutes >= 10 && durationMinutes <= 90)) {
+    const finalQuestions = isAiTrack ? [] : effectiveAvailable.filter(q => effectiveSelectedIds.includes(q.id));
+    if (isAiTrack && !(durationMinutes >= 10 && durationMinutes <= 90)) {
       toast.error("Please set an interview length between 10 and 90 minutes.");
       return;
     }
-    if (finalQuestions.length === 0 && !isBusinessTrack) {
+    if (finalQuestions.length === 0 && !isAiTrack) {
       toast.error("Please select at least one question for the assessment.");
       return;
     }
@@ -897,19 +945,21 @@ export const ScheduleInterviewModal = ({
         passingScore: Number(passingScore),
         passingCriteriaDescription: passingCriteriaDescription.trim(),
         customQuestions: finalQuestions,
-        customQuestionsOnly: !isBusinessTrack,
-        theoreticalQuestionCount: isSequentialProTrack || isBusinessTrack ? finalQuestions.length : theoryEach,
-        codingQuestionCount: isSequentialProTrack || isBusinessTrack ? 0 : codingEach,
-        questionCountLimit: isSequentialProTrack || isBusinessTrack ? finalQuestions.length : theoryEach + codingEach,
+        customQuestionsOnly: !isAiTrack,
+        theoreticalQuestionCount: isSequentialProTrack || isAiTrack ? finalQuestions.length : theoryEach,
+        codingQuestionCount: isSequentialProTrack || isAiTrack ? 0 : codingEach,
+        questionCountLimit: isSequentialProTrack || isAiTrack ? finalQuestions.length : theoryEach + codingEach,
         instructions: instructions.trim(),
-        targetCompanies: isBusinessTrack ? [] : companies,
+        difficulty: isAiTrack ? difficulty : undefined,
+        jobDescription: isJobTrack ? jobDescription.trim() : undefined,
+        targetCompanies: isAiTrack ? [] : companies,
         status: "active" as const
       };
 
       let resultDrive;
       if (existingDrive) {
         resultDrive = await collegeService.updateCollegeDriveAsync(existingDrive.id, driveData);
-        toast.success(isBusinessTrack ? "Interview updated and saved." : `Drive updated & saved with ${finalQuestions.length} question${finalQuestions.length === 1 ? "" : "s"}!`);
+        toast.success(isAiTrack ? "Interview updated and saved." : `Drive updated & saved with ${finalQuestions.length} question${finalQuestions.length === 1 ? "" : "s"}!`);
       } else {
         resultDrive = await collegeService.scheduleCollegeDriveAsync({
           ...driveData,
@@ -917,7 +967,7 @@ export const ScheduleInterviewModal = ({
           completedCount: 0,
           avgScore: 0
         });
-        if (isBusinessTrack) {
+        if (isAiTrack) {
           toast.success(`Interview scheduled for ${finalEmails.length} student${finalEmails.length === 1 ? "" : "s"}.`, {
             description: "It appears on their Voke dashboard. You can also share the link with them.",
             action: {
@@ -991,10 +1041,11 @@ export const ScheduleInterviewModal = ({
   const findProblem = (): { message: string; field: string } | null => {
     if (!title.trim()) return { message: "Give the interview a name.", field: "schedule-title" };
     if (!targetRole.trim()) return { message: "Enter the role students are interviewing for.", field: "schedule-role" };
+    if (isJobTrack && jobDescription.trim().length < MIN_JD_CHARS) return { message: jobDescription.trim() ? "Add a little more to the job description, such as the skills and duties." : "Paste the job description.", field: "schedule-jd" };
     if (scheduledDate && deadlineDate && deadlineDate < scheduledDate) return { message: "The last day must be on or after the first day.", field: "schedule-to" };
-    if (isBusinessTrack && !(durationMinutes >= 10 && durationMinutes <= 90)) return { message: "Set an interview length between 10 and 90 minutes.", field: "schedule-minutes" };
+    if (isAiTrack && !(durationMinutes >= 10 && durationMinutes <= 90)) return { message: "Set an interview length between 10 and 90 minutes.", field: "schedule-minutes" };
     if (!(passingScore >= 50 && passingScore <= 100)) return { message: "Set a pass mark between 50 and 100.", field: "schedule-pass" };
-    if (!isBusinessTrack && pickedCount === 0 && !bulkQuestionsInput.trim() && !newQuestionText.trim()) return { message: "Tick at least one question.", field: "schedule-questions" };
+    if (!isAiTrack && pickedCount === 0 && !bulkQuestionsInput.trim() && !newQuestionText.trim()) return { message: "Tick at least one question.", field: "schedule-questions" };
     if (!isSequentialProTrack && targetEmailsCount === 0) return { message: "Choose at least one student.", field: "schedule-students" };
     return null;
   };
@@ -1032,8 +1083,8 @@ export const ScheduleInterviewModal = ({
   const heading = "text-sm font-bold text-foreground";
   const label = "mb-1.5 block text-xs font-medium text-muted-foreground";
   const field = "h-10 rounded-lg border-border bg-background text-sm text-foreground";
-  const chip = (active: boolean) =>
-    `h-9 rounded-lg border px-3 text-[13px] font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+  const chip = (active: boolean, height = "h-9") =>
+    `${height} rounded-lg border px-3 text-[13px] font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
       active ? "border-voke-600 bg-voke-600 text-white" : "border-border bg-background text-foreground hover:border-voke-600/50 hover:bg-voke-500/10"
     }`;
   const tab = (active: boolean) =>
@@ -1057,7 +1108,8 @@ export const ScheduleInterviewModal = ({
   const targetEmails = computedTargetEmails();
   const nameByEmail = new Map(students.map(s => [s.email, s.fullName]));
 
-  const questionSummary = isBusinessTrack ? "Asked by the AI"
+  const questionSummary = isJobTrack ? "From your JD"
+    : isAiTrack ? "Asked by the AI"
     : isSequentialProTrack ? `${pickedCount}, in order`
     : [theoryEach && `${theoryEach} theory`, codingEach && `${codingEach} coding`].filter(Boolean).join(" + ") || "None yet";
   const submitLabel = isSubmitting ? "Saving..."
@@ -1070,6 +1122,7 @@ export const ScheduleInterviewModal = ({
     { Icon: Calendar, name: "Open", value: `${shortDate(scheduledDate)} – ${shortDate(deadlineDate)}` },
     { Icon: Clock, name: "Length", value: `${durationMinutes} min` },
     { Icon: BookOpen, name: "Questions", value: questionSummary },
+    ...(isAiTrack ? [{ Icon: Gauge, name: "Level", value: LEVELS.find(l => l.id === difficulty)!.name }] : []),
     { Icon: Award, name: "Pass mark", value: `${passingScore}%` },
   ];
 
@@ -1109,7 +1162,7 @@ export const ScheduleInterviewModal = ({
             <div className="mx-auto grid max-w-[78.5rem] items-start gap-5 lg:gap-x-[52px] xl:gap-x-[84px] lg:grid-cols-[minmax(0,1fr)_360px]">
               <div className="min-w-0 space-y-4">
                 <div role="group" aria-label="Interview type" className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-                  {TRACKS.map(({ id, title: name, tag, Icon, icon, chosen, check }) => {
+                  {TRACKS.filter(t => t.id !== (existingDrive && driveTrack === "ambassador" ? "job" : "ambassador")).map(({ id, title: name, tag, Icon, icon, chosen, check }) => {
                     const active = driveTrack === id;
                     return (
                       <button
@@ -1131,6 +1184,29 @@ export const ScheduleInterviewModal = ({
                     );
                   })}
                 </div>
+
+                {isJobTrack && (
+                  <section className={panel} aria-label="Job description">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <label htmlFor="schedule-jd" className={heading}>Job description</label>
+                        <p className="mt-0.5 text-xs text-muted-foreground">The AI asks questions from this, and compares each resume with it</p>
+                      </div>
+                      <label className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-3 text-xs font-semibold text-foreground transition-colors focus-within:ring-2 focus-within:ring-ring hover:bg-muted ${isReadingJd ? "pointer-events-none opacity-60" : ""}`}>
+                        <FileText className="h-4 w-4" />{isReadingJd ? "Reading..." : "Upload PDF"}
+                        <input type="file" accept="application/pdf" className="sr-only" disabled={isReadingJd} onChange={handleJdFile} />
+                      </label>
+                    </div>
+                    <Textarea
+                      id="schedule-jd" value={jobDescription} maxLength={MAX_JD_CHARS} onChange={e => setJobDescription(e.target.value)}
+                      placeholder="Paste the job description: what the person will do, and the skills they need"
+                      className="mt-4 min-h-[170px] rounded-lg bg-background text-sm leading-relaxed"
+                    />
+                    {jobDescription.length > MAX_JD_CHARS * 0.8 && (
+                      <p className="mt-1.5 text-right text-xs tabular-nums text-muted-foreground">{jobDescription.length} of {MAX_JD_CHARS} characters</p>
+                    )}
+                  </section>
+                )}
 
                 <section className={`${panel} grid gap-4 sm:grid-cols-2`} aria-label="Details">
                   <div>
@@ -1165,10 +1241,20 @@ export const ScheduleInterviewModal = ({
                       ))}
                     </div>
                   </div>
-                  {isBusinessTrack && (
-                    <div className="sm:col-span-2">
+                  {isAiTrack && (
+                    <div role="group" aria-label="Question level">
+                      <span className={label}>Question level</span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {LEVELS.map(({ id, name, about }) => (
+                          <button key={id} type="button" aria-pressed={difficulty === id} title={about} onClick={() => setDifficulty(id)} className={chip(difficulty === id, "h-10")}>{name}</button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {isAiTrack && (
+                    <div>
                       <label htmlFor="schedule-focus" className={label}>What should the AI focus on? (optional)</label>
-                      <Input id="schedule-focus" placeholder="e.g. retail examples" value={instructions} maxLength={800} onChange={e => setInstructions(e.target.value)} className={field} />
+                      <Input id="schedule-focus" placeholder={isJobTrack ? "e.g. customer handling" : "e.g. retail examples"} value={instructions} maxLength={800} onChange={e => setInstructions(e.target.value)} className={field} />
                     </div>
                   )}
                 </section>
@@ -1250,7 +1336,7 @@ export const ScheduleInterviewModal = ({
                   )}
                 </section>
 
-                {!isBusinessTrack && (
+                {!isAiTrack && (
                   <section className={panel} id="schedule-questions" tabIndex={-1} aria-label="Questions">
                     <input type="file" ref={fileInputRef} onChange={handleExcelUpload} accept=".xlsx, .xls, .csv" className="hidden" />
                     <div className="flex flex-wrap items-center justify-between gap-3">

@@ -596,15 +596,15 @@ const Auth = () => {
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#0c0f14] text-white selection:bg-emerald-500/30 font-sans antialiased relative overflow-x-hidden">
+    <div className="min-h-screen w-full bg-[#F4EFE6] dark:bg-[#0c0f14] text-[#28211A] dark:text-white selection:bg-emerald-500/30 font-sans antialiased relative overflow-x-hidden">
       {/* Global Unified Precision Grid & Ambient Glow across entire screen */}
       <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden">
         {/* Subtle Deep Slate Base */}
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_75%_60%_at_25%_40%,rgba(15,23,42,0.3)_0%,rgba(12,15,20,0)_72%),radial-gradient(ellipse_75%_60%_at_75%_40%,rgba(15,23,42,0.3)_0%,rgba(12,15,20,0)_72%)]" />
+        <div className="absolute inset-0 hidden dark:block bg-[radial-gradient(ellipse_75%_60%_at_25%_40%,rgba(15,23,42,0.3)_0%,rgba(12,15,20,0)_72%),radial-gradient(ellipse_75%_60%_at_75%_40%,rgba(15,23,42,0.3)_0%,rgba(12,15,20,0)_72%)]" />
         {/* Soft Subdued Emerald Glow */}
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_50%_40%_at_25%_45%,rgba(16,185,129,0.04)_0%,rgba(15,107,56,0.015)_40%,transparent_75%),radial-gradient(ellipse_50%_40%_at_75%_45%,rgba(16,185,129,0.04)_0%,rgba(15,107,56,0.015)_40%,transparent_75%)]" />
         {/* Subtle Precision Orthogonal Grid */}
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(255,255,255,0.02)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.02)_1px,transparent_1px)] bg-[size:50px_50px]" />
+        <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(40,33,26,0.035)_1px,transparent_1px),linear-gradient(to_bottom,rgba(40,33,26,0.035)_1px,transparent_1px)] dark:bg-[linear-gradient(to_right,rgba(255,255,255,0.02)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.02)_1px,transparent_1px)] bg-[size:50px_50px]" />
       </div>
 
       {/* Left Side - Feature Showcase (fixed so it never moves) */}
@@ -612,67 +612,67 @@ const Auth = () => {
         {/* Top corner branding */}
         <div 
           onClick={() => navigate("/")}
-          className="absolute top-8 left-8 xl:top-10 xl:left-14 cursor-pointer inline-flex items-center gap-1.5 group z-20"
+          className="absolute left-6 top-5 cursor-pointer inline-flex items-center gap-1.5 group z-20"
         >
           <img
             src="/images/voke_logo.png"
             alt="Voke Logo"
             className="w-12 h-12 xl:w-14 xl:h-14 object-contain transition-transform duration-300 group-hover:scale-105"
           />
-          <span className="font-extrabold text-2xl xl:text-3xl tracking-tight text-white group-hover:text-emerald-300 transition-colors">
+          <span className="font-extrabold text-2xl xl:text-3xl tracking-tight text-[#28211A] dark:text-white group-hover:text-[#0F6B38] dark:group-hover:text-emerald-300 transition-colors">
             Voke
           </span>
         </div>
 
-        <div className="relative z-10 max-w-[480px] w-full mt-5 xl:mt-8">
+        <div className="relative z-10 xl:left-6 max-w-[480px] roomy:max-w-[510px] w-full mt-5 xl:mt-8">
           <motion.div
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.6, ease: "easeOut" }}
           >
-            <h1 className="text-4xl sm:text-[44px] lg:text-[46px] font-bold tracking-tight mb-3.5 text-white leading-[1.14]">
+            <h1 className="text-[46px] roomy:text-[50px] font-bold tracking-tight mb-3.5 text-[#28211A] dark:text-white leading-[1.14]">
               Master Your <br />
-              <span className="text-emerald-400 font-bold">
+              <span className="text-[#0F6B38] dark:text-emerald-400 font-bold">
                 Interview Skills
               </span>
             </h1>
-            <p className="text-base text-zinc-400 leading-relaxed max-w-md mb-8">
+            <p className="text-base roomy:text-[17px] text-[#6B6055] dark:text-zinc-400 leading-relaxed max-w-md roomy:max-w-[470px] mb-8">
               Join thousands of candidates who are acing their interviews with our AI-powered practice platform.
             </p>
 
             {/* Interview Flow Steps */}
             <div className="space-y-0 relative">
               {/* Vertical connector line */}
-              <div className="absolute left-[20px] top-[38px] bottom-[38px] w-px bg-gradient-to-b from-white/10 via-white/5 to-white/10 pointer-events-none" />
+              <div className="absolute left-[20px] roomy:left-[22px] top-[38px] bottom-[38px] w-px bg-gradient-to-b from-[#DDD3C2] dark:from-white/10 via-[#E3DACB] dark:via-white/5 to-[#DDD3C2] dark:to-white/10 pointer-events-none" />
 
               {[{
                 icon: Briefcase,
                 title: "Pick a Role",
                 desc: "Choose from 50+ roles across top tech companies",
                 step: 1,
-                badgeBg: "bg-[#1d1230] border border-purple-500/30 text-purple-400 group-hover:bg-[#281845] group-hover:border-purple-400/50",
-                hoverText: "group-hover:text-purple-300",
+                badgeBg: "bg-purple-100 dark:bg-[#1d1230] border border-purple-500/30 text-purple-700 dark:text-purple-400 group-hover:bg-purple-200 dark:group-hover:bg-[#281845] group-hover:border-purple-400/50",
+                hoverText: "group-hover:text-purple-700 dark:group-hover:text-purple-300",
               }, {
                 icon: Video,
                 title: "Practice",
                 desc: "Real-time AI mock interviews with voice & video",
                 step: 2,
-                badgeBg: "bg-[#0b1d2e] border border-sky-500/30 text-sky-400 group-hover:bg-[#102942] group-hover:border-sky-400/50",
-                hoverText: "group-hover:text-sky-300",
+                badgeBg: "bg-sky-100 dark:bg-[#0b1d2e] border border-sky-500/30 text-sky-700 dark:text-sky-400 group-hover:bg-sky-200 dark:group-hover:bg-[#102942] group-hover:border-sky-400/50",
+                hoverText: "group-hover:text-sky-700 dark:group-hover:text-sky-300",
               }, {
                 icon: TrendingUp,
                 title: "Get Scored",
                 desc: "Detailed feedback on content, delivery & confidence",
                 step: 3,
-                badgeBg: "bg-[#271906] border border-amber-500/30 text-amber-400 group-hover:bg-[#382409] group-hover:border-amber-400/50",
-                hoverText: "group-hover:text-amber-300",
+                badgeBg: "bg-amber-100 dark:bg-[#271906] border border-amber-500/30 text-amber-700 dark:text-amber-400 group-hover:bg-amber-200 dark:group-hover:bg-[#382409] group-hover:border-amber-400/50",
+                hoverText: "group-hover:text-amber-700 dark:group-hover:text-amber-300",
               }, {
                 icon: Rocket,
                 title: "Land the Job",
                 desc: "Walk into your interview fully prepared",
                 step: 4,
-                badgeBg: "bg-[#0a2316] border border-emerald-500/30 text-emerald-400 group-hover:bg-[#0f3320] group-hover:border-emerald-400/50",
-                hoverText: "group-hover:text-emerald-300",
+                badgeBg: "bg-emerald-100 dark:bg-[#0a2316] border border-emerald-500/30 text-[#0F6B38] dark:text-emerald-400 group-hover:bg-emerald-200 dark:group-hover:bg-[#0f3320] group-hover:border-emerald-400/50",
+                hoverText: "group-hover:text-[#0F6B38] dark:group-hover:text-emerald-300",
               }].map((item, i) => (
                 <motion.div
                   key={item.step}
@@ -681,14 +681,14 @@ const Auth = () => {
                   transition={{ duration: 0.4, delay: 0.15 * i, ease: "easeOut" }}
                   className="flex items-center gap-4 py-3.5 group cursor-default"
                 >
-                  <div className={`relative z-10 w-10 h-10 rounded-full border flex items-center justify-center shrink-0 transition-all duration-300 ${item.badgeBg}`}>
+                  <div className={`relative z-10 w-10 h-10 roomy:w-11 roomy:h-11 rounded-full border flex items-center justify-center shrink-0 transition-all duration-300 ${item.badgeBg}`}>
                     <item.icon className="w-4.5 h-4.5" />
                   </div>
                   <div className="flex-1">
-                    <h4 className={`text-[15.5px] font-semibold text-white transition-colors ${item.hoverText}`}>{item.title}</h4>
-                    <p className="text-[12.5px] text-zinc-400 mt-0.5 leading-relaxed">{item.desc}</p>
+                    <h4 className={`text-[15.5px] roomy:text-[16.5px] font-semibold text-[#28211A] dark:text-white transition-colors ${item.hoverText}`}>{item.title}</h4>
+                    <p className="text-[12.5px] roomy:text-[13.5px] text-[#6B6055] dark:text-zinc-400 mt-0.5 leading-relaxed">{item.desc}</p>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-zinc-600 group-hover:text-zinc-300 transition-colors shrink-0" />
+                  <ChevronRight className="w-4 h-4 text-[#A3978A] dark:text-zinc-600 group-hover:text-[#4A4037] dark:group-hover:text-zinc-300 transition-colors shrink-0" />
                 </motion.div>
               ))}
             </div>
@@ -698,8 +698,8 @@ const Auth = () => {
 
       {/* Right Side - Auth Form Column */}
       <div className="w-full lg:w-1/2 lg:ml-[50%] flex flex-col items-center justify-center p-4 sm:p-6 lg:p-8 relative min-h-screen z-10">
-        {/* Single rounded dark panel */}
-        <div className="w-full max-w-[470px] bg-black rounded-[32px] border border-white/[0.08] shadow-[0_12px_48px_rgba(0,0,0,0.85)] p-8 sm:p-10 space-y-6 relative overflow-hidden">
+        {/* Single rounded panel */}
+        <div className="w-full max-w-[470px] bg-[#FBF8F2] dark:bg-black rounded-[32px] border border-[#E3DACB] dark:border-white/[0.08] shadow-[0_12px_40px_rgba(40,33,26,0.10)] dark:shadow-[0_12px_48px_rgba(0,0,0,0.85)] p-8 sm:p-10 space-y-6 relative overflow-hidden">
           <div className="absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-emerald-500/25 to-transparent pointer-events-none" />
 
           {/* Mobile-only brand identifier */}
@@ -715,11 +715,11 @@ const Auth = () => {
                 (e.target as HTMLImageElement).src = "/images/voke_logo.png";
               }}
             />
-            <span className="font-extrabold text-xl tracking-tight text-white">Voke</span>
+            <span className="font-extrabold text-xl tracking-tight text-[#28211A] dark:text-white">Voke</span>
           </div>
 
           <div className="text-center space-y-2">
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#28211A] dark:text-white">
               {authMode === "signin" 
                 ? "Welcome Back" 
                 : authMode === "signup" 
@@ -728,7 +728,7 @@ const Auth = () => {
                 ? "Reset Password" 
                 : "Set New Password"}
             </h2>
-            <p className="text-xs sm:text-sm text-zinc-400">
+            <p className="text-xs sm:text-sm text-[#6B6055] dark:text-zinc-400">
               {authMode === "signin"
                 ? "Enter your details to access your account"
                 : authMode === "signup"
@@ -741,13 +741,13 @@ const Auth = () => {
 
           {/* Custom Tabs */}
           {(authMode === "signin" || authMode === "signup") && (
-            <div className="bg-white/[0.04] border border-white/[0.08] p-1.5 rounded-full flex relative">
+            <div className="bg-white dark:bg-white/[0.04] border border-[#E3DACB] dark:border-white/[0.08] p-1.5 rounded-full flex relative">
               <motion.div
-                className="absolute top-1.5 bottom-1.5 bg-[#0F6B38] rounded-full shadow-md shadow-emerald-950/40 border border-emerald-500/30"
+                className="absolute left-1.5 top-1.5 bottom-1.5 bg-[#0F6B38] rounded-full shadow-md shadow-emerald-950/15 dark:shadow-emerald-950/40 border border-emerald-500/30"
                 initial={false}
                 animate={{
                   x: authMode === "signin" ? "0%" : "100%",
-                  width: "50%"
+                  width: "calc(50% - 6px)"
                 }}
                 transition={{ type: "spring", stiffness: 350, damping: 32 }}
               />
@@ -755,7 +755,7 @@ const Auth = () => {
                 type="button"
                 onClick={() => setAuthMode("signin")}
                 className={`flex-1 py-2.5 text-xs sm:text-sm font-semibold rounded-full relative z-10 transition-colors duration-200 cursor-pointer ${
-                  authMode === "signin" ? "text-white" : "text-zinc-400 hover:text-white"
+                  authMode === "signin" ? "text-white" : "text-[#6B6055] dark:text-zinc-400 hover:text-[#28211A] dark:hover:text-white"
                 }`}
               >
                 Sign In
@@ -764,7 +764,7 @@ const Auth = () => {
                 type="button"
                 onClick={() => setAuthMode("signup")}
                 className={`flex-1 py-2.5 text-xs sm:text-sm font-semibold rounded-full relative z-10 transition-colors duration-200 cursor-pointer ${
-                  authMode === "signup" ? "text-white" : "text-zinc-400 hover:text-white"
+                  authMode === "signup" ? "text-white" : "text-[#6B6055] dark:text-zinc-400 hover:text-[#28211A] dark:hover:text-white"
                 }`}
               >
                 Sign Up
@@ -781,14 +781,14 @@ const Auth = () => {
               transition={{ duration: 0.18 }}
             >
               {authMode === "forgot" && resetLinkSent ? (
-                <div className="space-y-4 text-center py-2 bg-white/[0.03] border border-white/10 p-6 rounded-2xl shadow-xl relative">
-                  <div className="mx-auto w-12 h-12 bg-emerald-500/10 border border-emerald-500/20 rounded-full flex items-center justify-center text-emerald-400">
+                <div className="space-y-4 text-center py-2 bg-white dark:bg-white/[0.03] border border-[#DDD3C2] dark:border-white/10 p-6 rounded-2xl shadow-xl relative">
+                  <div className="mx-auto w-12 h-12 bg-emerald-500/10 border border-emerald-500/20 rounded-full flex items-center justify-center text-[#0F6B38] dark:text-emerald-400">
                     <Mail className="w-6 h-6" />
                   </div>
                   <div className="space-y-1">
-                    <h3 className="text-lg font-bold text-white">Check your email</h3>
-                    <p className="text-zinc-400 text-xs leading-relaxed">
-                      We have sent a password reset link to <span className="text-emerald-400 font-medium">{email}</span>.
+                    <h3 className="text-lg font-bold text-[#28211A] dark:text-white">Check your email</h3>
+                    <p className="text-[#6B6055] dark:text-zinc-400 text-xs leading-relaxed">
+                      We have sent a password reset link to <span className="text-[#0F6B38] dark:text-emerald-400 font-medium">{email}</span>.
                     </p>
                   </div>
                   <div className="space-y-2.5 pt-1">
@@ -812,7 +812,7 @@ const Auth = () => {
                         setEmail("");
                         setAuthMode("signin");
                       }}
-                      className="w-full text-xs text-zinc-400 hover:text-white cursor-pointer"
+                      className="w-full text-xs text-[#6B6055] dark:text-zinc-400 hover:text-[#28211A] dark:hover:text-white cursor-pointer"
                     >
                       Back to Sign In
                     </Button>
@@ -832,26 +832,26 @@ const Auth = () => {
                   className="space-y-5"
                 >
                   {authMode === "signup" && (
-                    <div className="bg-emerald-950/30 border border-emerald-500/25 rounded-xl p-3 flex items-start gap-2.5 mb-2">
-                      <GraduationCap className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                      <div className="text-xs text-zinc-300 leading-snug">
-                        <span className="font-semibold text-emerald-300">College / University Student?</span> Use official campus email to link your institutional drives!
+                    <div className="bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-500/25 rounded-xl p-3 flex items-start gap-2.5 mb-2">
+                      <GraduationCap className="w-4 h-4 text-[#0F6B38] dark:text-emerald-400 shrink-0 mt-0.5" />
+                      <div className="text-xs text-[#4A4037] dark:text-zinc-300 leading-snug">
+                        <span className="font-semibold text-[#0F6B38] dark:text-emerald-300">College / University Student?</span> Use official campus email to link your institutional drives!
                       </div>
                     </div>
                   )}
 
                   {authMode === "signup" && (
                     <div className="space-y-2">
-                      <Label htmlFor="fullName" className="text-xs sm:text-sm font-medium text-zinc-300 block">Full Name</Label>
+                      <Label htmlFor="fullName" className="text-xs sm:text-sm font-medium text-[#4A4037] dark:text-zinc-300 block">Full Name</Label>
                       <div className="relative group">
-                        <User className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4.5 w-4.5 text-zinc-500 group-focus-within:text-emerald-400 transition-colors pointer-events-none" />
+                        <User className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4.5 w-4.5 text-[#756A5E] dark:text-zinc-500 group-focus-within:text-[#0F6B38] dark:group-focus-within:text-emerald-400 transition-colors pointer-events-none" />
                         <Input
                           id="fullName"
                           type="text"
                           placeholder="John Doe"
                           value={fullName}
                           onChange={(e) => setFullName(e.target.value)}
-                          className="pl-11 bg-white/[0.04] border-white/10 text-white placeholder:text-zinc-600 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 rounded-xl h-12 text-sm transition-all"
+                          className="pl-11 bg-white dark:bg-white/[0.04] border-[#DDD3C2] dark:border-white/10 text-[#28211A] dark:text-white placeholder:text-[#A3978A] dark:placeholder:text-zinc-600 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 rounded-xl h-12 text-sm transition-all"
                           required
                         />
                       </div>
@@ -860,16 +860,16 @@ const Auth = () => {
 
                   {authMode !== "reset" && (
                     <div className="space-y-2">
-                      <Label htmlFor="email" className="text-xs sm:text-sm font-medium text-zinc-300 block">Email Address</Label>
+                      <Label htmlFor="email" className="text-xs sm:text-sm font-medium text-[#4A4037] dark:text-zinc-300 block">Email Address</Label>
                       <div className="relative group">
-                        <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4.5 w-4.5 text-zinc-500 group-focus-within:text-emerald-400 transition-colors pointer-events-none" />
+                        <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4.5 w-4.5 text-[#756A5E] dark:text-zinc-500 group-focus-within:text-[#0F6B38] dark:group-focus-within:text-emerald-400 transition-colors pointer-events-none" />
                         <Input
                           id="email"
                           type="email"
                           placeholder="name@example.com"
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
-                          className="pl-11 bg-white/[0.04] border-white/10 text-white placeholder:text-zinc-600 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 rounded-xl h-12 text-sm transition-all"
+                          className="pl-11 bg-white dark:bg-white/[0.04] border-[#DDD3C2] dark:border-white/10 text-[#28211A] dark:text-white placeholder:text-[#A3978A] dark:placeholder:text-zinc-600 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 rounded-xl h-12 text-sm transition-all"
                           required
                         />
                       </div>
@@ -879,35 +879,35 @@ const Auth = () => {
                   {authMode !== "forgot" && (
                     <div className="space-y-2">
                       <div className="flex justify-between items-center">
-                        <Label htmlFor="password" className="text-xs sm:text-sm font-medium text-zinc-300">
+                        <Label htmlFor="password" className="text-xs sm:text-sm font-medium text-[#4A4037] dark:text-zinc-300">
                           {authMode === "reset" ? "New Password" : "Password"}
                         </Label>
                         {authMode === "signin" && (
                           <button
                             type="button"
                             onClick={() => setAuthMode("forgot")}
-                            className="text-xs text-emerald-400 hover:text-emerald-300 font-medium transition-colors focus:outline-none cursor-pointer"
+                            className="text-xs text-[#0F6B38] dark:text-emerald-400 hover:text-[#0F6B38] dark:hover:text-emerald-300 font-medium transition-colors focus:outline-none cursor-pointer"
                           >
                             Forgot password?
                           </button>
                         )}
                       </div>
                       <div className="relative group">
-                        <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4.5 w-4.5 text-zinc-500 group-focus-within:text-emerald-400 transition-colors pointer-events-none" />
+                        <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4.5 w-4.5 text-[#756A5E] dark:text-zinc-500 group-focus-within:text-[#0F6B38] dark:group-focus-within:text-emerald-400 transition-colors pointer-events-none" />
                         <Input
                           id="password"
                           type={showPassword ? "text" : "password"}
                           placeholder="••••••••"
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
-                          className="pl-11 pr-11 bg-white/[0.04] border-white/10 text-white placeholder:text-zinc-600 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 rounded-xl h-12 text-sm transition-all"
+                          className="pl-11 pr-11 bg-white dark:bg-white/[0.04] border-[#DDD3C2] dark:border-white/10 text-[#28211A] dark:text-white placeholder:text-[#A3978A] dark:placeholder:text-zinc-600 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 rounded-xl h-12 text-sm transition-all"
                           required
                           minLength={6}
                         />
                         <button
                           type="button"
                           onClick={() => setShowPassword(!showPassword)}
-                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors focus:outline-none cursor-pointer p-1"
+                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#756A5E] dark:text-zinc-500 hover:text-[#4A4037] dark:hover:text-zinc-300 transition-colors focus:outline-none cursor-pointer p-1"
                         >
                           {showPassword ? (
                             <EyeOff className="h-4.5 w-4.5" />
@@ -921,25 +921,25 @@ const Auth = () => {
 
                   {(authMode === "signup" || authMode === "reset") && (
                     <div className="space-y-2">
-                      <Label htmlFor="confirmPassword" className="text-xs sm:text-sm font-medium text-zinc-300 block">
+                      <Label htmlFor="confirmPassword" className="text-xs sm:text-sm font-medium text-[#4A4037] dark:text-zinc-300 block">
                         {authMode === "reset" ? "Confirm New Password" : "Confirm Password"}
                       </Label>
                       <div className="relative group">
-                        <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4.5 w-4.5 text-zinc-500 group-focus-within:text-emerald-400 transition-colors pointer-events-none" />
+                        <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4.5 w-4.5 text-[#756A5E] dark:text-zinc-500 group-focus-within:text-[#0F6B38] dark:group-focus-within:text-emerald-400 transition-colors pointer-events-none" />
                         <Input
                           id="confirmPassword"
                           type={showConfirmPassword ? "text" : "password"}
                           placeholder="••••••••"
                           value={confirmPassword}
                           onChange={(e) => setConfirmPassword(e.target.value)}
-                          className="pl-11 pr-11 bg-white/[0.04] border-white/10 text-white placeholder:text-zinc-600 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 rounded-xl h-12 text-sm transition-all"
+                          className="pl-11 pr-11 bg-white dark:bg-white/[0.04] border-[#DDD3C2] dark:border-white/10 text-[#28211A] dark:text-white placeholder:text-[#A3978A] dark:placeholder:text-zinc-600 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 rounded-xl h-12 text-sm transition-all"
                           required
                           minLength={6}
                         />
                         <button
                           type="button"
                           onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 transition-colors focus:outline-none cursor-pointer p-1"
+                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#756A5E] dark:text-zinc-500 hover:text-[#4A4037] dark:hover:text-zinc-300 transition-colors focus:outline-none cursor-pointer p-1"
                         >
                           {showConfirmPassword ? (
                             <EyeOff className="h-4.5 w-4.5" />
@@ -953,7 +953,7 @@ const Auth = () => {
 
                   <Button
                     type="submit"
-                    className="w-full bg-[#0F6B38] hover:bg-[#0B572D] text-white h-12 rounded-xl font-semibold border border-emerald-500/30 shadow-md shadow-emerald-950/40 hover:shadow-emerald-900/40 transition-all duration-200 cursor-pointer active:scale-[0.99] text-sm sm:text-base !mt-6"
+                    className="w-full bg-[#0F6B38] hover:bg-[#0B572D] text-white h-12 rounded-xl font-semibold border border-emerald-500/30 shadow-md shadow-emerald-950/15 dark:shadow-emerald-950/40 hover:shadow-emerald-900/25 dark:hover:shadow-emerald-900/40 transition-all duration-200 cursor-pointer active:scale-[0.99] text-sm sm:text-base !mt-6"
                     disabled={loading}
                   >
                     {loading ? (
@@ -977,7 +977,7 @@ const Auth = () => {
                       <button
                         type="button"
                         onClick={() => setAuthMode("signin")}
-                        className="text-xs sm:text-sm text-zinc-400 hover:text-white transition-colors focus:outline-none cursor-pointer"
+                        className="text-xs sm:text-sm text-[#6B6055] dark:text-zinc-400 hover:text-[#28211A] dark:hover:text-white transition-colors focus:outline-none cursor-pointer"
                       >
                         Back to Sign In
                       </button>
@@ -992,10 +992,10 @@ const Auth = () => {
             <>
               <div className="relative py-2.5">
                 <div className="absolute inset-0 flex items-center">
-                  <span className="w-full border-t border-white/[0.08]" />
+                  <span className="w-full border-t border-[#E3DACB] dark:border-white/[0.08]" />
                 </div>
                 <div className="relative flex justify-center text-[11px] uppercase tracking-wider">
-                  <span className="bg-black px-3 text-zinc-500 font-medium">
+                  <span className="bg-[#FBF8F2] dark:bg-black px-3 text-[#756A5E] dark:text-zinc-500 font-medium">
                     Or continue with
                   </span>
                 </div>
@@ -1005,7 +1005,7 @@ const Auth = () => {
                 <Button
                   type="button"
                   variant="outline"
-                  className="h-12 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] hover:border-white/20 hover:text-white text-zinc-300 font-medium text-sm transition-all cursor-pointer"
+                  className="h-12 rounded-xl border border-[#DDD3C2] dark:border-white/10 bg-white dark:bg-white/[0.04] hover:bg-[#F4EFE6] dark:hover:bg-white/[0.08] hover:border-[#CBBFAB] dark:hover:border-white/20 hover:text-[#28211A] dark:hover:text-white text-[#4A4037] dark:text-zinc-300 font-medium text-sm transition-all cursor-pointer"
                   onClick={handleGoogleSignIn}
                 >
                   <svg className="mr-2 h-4 w-4" viewBox="0 0 24 24">
@@ -1032,7 +1032,7 @@ const Auth = () => {
                   type="button"
                   variant="outline"
                   onClick={handleGithubSignIn}
-                  className="h-12 rounded-xl border border-white/10 bg-white/[0.04] hover:bg-white/[0.08] hover:border-white/20 hover:text-white text-zinc-300 font-medium text-sm transition-all cursor-pointer"
+                  className="h-12 rounded-xl border border-[#DDD3C2] dark:border-white/10 bg-white dark:bg-white/[0.04] hover:bg-[#F4EFE6] dark:hover:bg-white/[0.08] hover:border-[#CBBFAB] dark:hover:border-white/20 hover:text-[#28211A] dark:hover:text-white text-[#4A4037] dark:text-zinc-300 font-medium text-sm transition-all cursor-pointer"
                 >
                   <Github className="mr-2 h-4 w-4" />
                   GitHub
@@ -1054,23 +1054,23 @@ const Auth = () => {
           }
         }}
       >
-        <DialogContent className="bg-[#0b0d14] border-white/10 text-white sm:max-w-md rounded-2xl">
+        <DialogContent className="bg-[#FBF8F2] dark:bg-[#0b0d14] border-[#DDD3C2] dark:border-white/10 text-[#28211A] dark:text-white sm:max-w-md rounded-2xl">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold flex items-center gap-2">
-              <Mail className="h-5 w-5 text-emerald-400" />
+              <Mail className="h-5 w-5 text-[#0F6B38] dark:text-emerald-400" />
               Verify your email
             </DialogTitle>
-            <DialogDescription className="text-zinc-400 pt-2 text-sm leading-relaxed">
-              We've sent a verification link to <span className="text-emerald-400 font-medium">{email}</span>.
+            <DialogDescription className="text-[#6B6055] dark:text-zinc-400 pt-2 text-sm leading-relaxed">
+              We've sent a verification link to <span className="text-[#0F6B38] dark:text-emerald-400 font-medium">{email}</span>.
               <br /><br />
               Please check your inbox (and spam folder) and click the link to verify your account before signing in.
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter className="flex flex-col sm:flex-row sm:justify-between items-center gap-3 pt-6 border-t border-white/5">
+          <DialogFooter className="flex flex-col sm:flex-row sm:justify-between items-center gap-3 pt-6 border-t border-[#E3DACB] dark:border-white/5">
             <Button
               type="button"
               variant="ghost"
-              className="w-full sm:w-auto border border-white/10 hover:bg-white/5 hover:text-white text-zinc-300"
+              className="w-full sm:w-auto border border-[#DDD3C2] dark:border-white/10 hover:bg-[#F4EFE6] dark:hover:bg-white/5 hover:text-[#28211A] dark:hover:text-white text-[#4A4037] dark:text-zinc-300"
               onClick={handleResendVerification}
               disabled={resendLoading}
             >

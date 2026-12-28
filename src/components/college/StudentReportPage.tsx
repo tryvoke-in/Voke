@@ -7,6 +7,7 @@ import type { CollegeStudent, StudentDetailedAssessmentReport } from "@/services
 import { InterviewConversationTranscript } from "@/components/college/InterviewConversationTranscript";
 import { ProctoringReview } from "@/components/college/ProctoringReview";
 import { RecordedVideoPlayer } from "@/components/college/RecordedVideoPlayer";
+import { StruggleNotice } from "@/components/college/StruggleNotice";
 import { ThinkingProfile } from "@/components/college/ThinkingProfile";
 import { scoreColor } from "@/components/college/scoreStyle";
 import { NonVerbalScorecard } from "@/components/vision/NonVerbalScorecard";
@@ -36,7 +37,7 @@ interface Props {
 
 const SAME_INTERVIEW_MS = 180_000;
 const TYPE_LABELS: Record<string, string> = {
-  business_thinking: "Business (BBA)", role_hiring: "Role hiring", ambassador: "Ambassador", technical: "Technical",
+  business_thinking: "Business (BBA)", job_description: "Job description", role_hiring: "Role hiring", campus_ambassador: "Ambassador", technical: "Technical",
 };
 const VIEWS: { id: View; label: string }[] = [
   { id: "overview", label: "Overview" }, { id: "recording", label: "Recording" }, { id: "questions", label: "Questions" }, { id: "proctoring", label: "Proctoring" },
@@ -276,6 +277,7 @@ function AttemptReport({ attempt, report, student, displayName, view, onView }: 
       </div>
 
       <div {...panel("overview")}>
+        <StruggleNotice answers={attempt.answers} detailedScores={attempt.detailedScores} />
         <Panel title="Summary" icon={<Sparkles className="h-4 w-4 text-primary dark:text-voke-300" />}>
           <p className="whitespace-pre-line text-[15px] leading-relaxed">{summary || "No written feedback was saved for this interview."}</p>
         </Panel>
@@ -285,7 +287,7 @@ function AttemptReport({ attempt, report, student, displayName, view, onView }: 
             {attempt.improvements.length > 0 && <Panel title="Work on next" icon={<Target className="h-4 w-4 text-amber-600 dark:text-amber-400" />}><Points items={attempt.improvements} /></Panel>}
           </div>
         )}
-        <ThinkingProfile scores={attempt.detailedScores?.thinking} />
+        <ThinkingProfile scores={attempt.detailedScores?.thinking} forJob={attempt.type === "job_description"} />
         {skills.length > 0 && (
           <Panel title="Skills">
             <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
@@ -345,6 +347,7 @@ function Question({ number, answer }: { number: number; answer: NonNullable<Driv
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-start gap-3.5 p-5 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
         <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold tabular-nums">{number}</span>
         <span className="min-w-0 flex-1 pt-0.5 text-sm font-semibold leading-relaxed">{answer.question}</span>
+        {answer.struggled && <span className="shrink-0 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-800 dark:text-amber-300">Struggled</span>}
         <span className={`pt-0.5 text-sm font-bold tabular-nums ${scoreColor(answer.score)}`}>{answer.score}%</span>
         <ChevronDown className={`mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform print:hidden ${open ? "rotate-180" : ""}`} />
       </button>

@@ -50,9 +50,8 @@ export async function refreshAssetsAndReload(error?: unknown): Promise<void> {
 
 let recovering = false;
 
-/** Starts one automatic recovery. Returns false when it was just tried, so the error can be shown. */
-export function recoverFromStaleAssets(error?: unknown): boolean {
-  if (recovering) return true;
+/** Allows one automatic reload a minute, so a page that keeps failing never reloads in a loop. */
+function claimAttempt(): boolean {
   try {
     const last = Number(sessionStorage.getItem(ATTEMPT_KEY)) || 0;
     if (Date.now() - last < RETRY_GAP_MS) return false;
@@ -61,6 +60,24 @@ export function recoverFromStaleAssets(error?: unknown): boolean {
     return false; // Without storage there is no way to stop a reload loop.
   }
   recovering = true;
+  return true;
+}
+
+/** Starts one automatic recovery. Returns false when it was just tried, so the error can be shown. */
+export function recoverFromStaleAssets(error?: unknown): boolean {
+  if (recovering) return true;
+  if (!claimAttempt()) return false;
   void refreshAssetsAndReload(error);
+  return true;
+}
+
+/**
+ * Reloads once when a page's file is still downloading after a long wait. Files that did arrive are
+ * kept, so a slow connection does not start again from nothing. Returns false when it cannot help.
+ */
+export function reloadStuckPage(): boolean {
+  if (recovering) return true;
+  if (!navigator.onLine || !claimAttempt()) return false;
+  window.location.reload();
   return true;
 }

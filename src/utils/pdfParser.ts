@@ -1,9 +1,9 @@
 
 import { toast } from "sonner";
 
-export const extractResumeText = async (file: File): Promise<string> => {
+export const extractResumeText = async (file: File, message = "Reading resume content..."): Promise<string> => {
     try {
-        toast.info("Reading resume content...");
+        toast.info(message);
         const arrayBuffer = await file.arrayBuffer();
 
         // Dynamic import for pdfjs
