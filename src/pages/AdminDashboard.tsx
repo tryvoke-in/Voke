@@ -1289,7 +1289,6 @@ const AdminDashboard = () => {
             {activeTab === "ambassadors" && (
               <div>
                 <DeviceFlagsCard />
-                <VoiceUsageCard />
                 <CampusAmbassadorsTab
                   activities={activities}
                   users={users}
@@ -1613,6 +1612,7 @@ const AdminDashboard = () => {
 
               return (
                 <div className="space-y-8">
+                  <VoiceUsageCard />
                   {/* Analytics Control Bar */}
                   <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 bg-white/5 border border-white/10 p-4 rounded-2xl">
                     <div>
