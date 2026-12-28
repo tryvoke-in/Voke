@@ -8,21 +8,21 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
-const post = (url: string, auth: string, body: unknown, accept = "audio/mpeg") =>
+const post = (url: string, auth: string, body: unknown, signal: AbortSignal, accept = "audio/mpeg") =>
   fetch(url, {
+    signal,
     method: "POST",
     headers: { Authorization: auth, "Content-Type": "application/json", Accept: accept },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(8000),
   });
 
-const providers: Record<Voice, { key: string; speak: (key: string, text: string) => Promise<Response> }> = {
-  rime: { key: "RIME_API_KEY", speak: (k, text) => post("https://coda.api.rime.ai/", `Bearer ${k}`, { speaker: "astra", text, modelId: "mistv3", lang: "en" }) },
-  deepgram: { key: "DEEPGRAM_API_KEY", speak: (k, text) => post("https://api.deepgram.com/v1/speak?model=aura-2-thalia-en", `Token ${k}`, { text }) },
+const providers: Record<Voice, { key: string; speak: (key: string, text: string, signal: AbortSignal) => Promise<Response> }> = {
+  rime: { key: "RIME_API_KEY", speak: (k, text, s) => post("https://coda.api.rime.ai/", `Bearer ${k}`, { speaker: "astra", text, modelId: "mistv3", lang: "en" }, s) },
+  deepgram: { key: "DEEPGRAM_API_KEY", speak: (k, text, s) => post("https://api.deepgram.com/v1/speak?model=aura-2-thalia-en", `Token ${k}`, { text }, s) },
   speechify: {
     key: "SPEECHIFY_API_KEY",
-    speak: async (k, text) => {
-      const res = await post("https://api.speechify.ai/v1/audio/speech", `Bearer ${k}`, { input: text, voice_id: "geffen_32", audio_format: "mp3", model: "simba-3.5" }, "application/json");
+    speak: async (k, text, s) => {
+      const res = await post("https://api.speechify.ai/v1/audio/speech", `Bearer ${k}`, { input: text, voice_id: "geffen_32", audio_format: "mp3", model: "simba-3.5" }, s, "application/json");
       if (!res.ok) return res;
       const { audio_data } = await res.json();
       return new Response(Uint8Array.from(atob(audio_data), (c) => c.charCodeAt(0)));
@@ -39,10 +39,11 @@ async function usableVoices(): Promise<Voice[]> {
   return VOICES.filter((v, i) => Deno.env.get(providers[v].key) && !resting[i]);
 }
 
-async function sayWith(voice: Voice, text: string): Promise<Response | null> {
+// The whole sentence must arrive within the time given
+async function sayWith(voice: Voice, text: string, ms: number): Promise<ArrayBuffer | null> {
   try {
-    const res = await providers[voice].speak(Deno.env.get(providers[voice].key)!, text);
-    if (res.ok) return res;
+    const res = await providers[voice].speak(Deno.env.get(providers[voice].key)!, text, AbortSignal.timeout(ms));
+    if (res.ok) return await res.arrayBuffer();
     console.warn(`tts: ${voice} answered ${res.status}`);
     const seconds = res.status === 402 || res.status === 401 || res.status === 403 ? 21600 : res.status === 429 ? 60 : 0;
     if (seconds) await redisPipeline([["SET", restKey(voice), "1", "EX", String(seconds)]]);
@@ -75,27 +76,36 @@ Deno.serve(async (req) => {
     return reply({ voices: await usage() });
   }
 
-  let voice = await seatedVoice(user);
+  let voice: Voice | null = await seatedVoice(user);
   if (voice) await keepSeat(user, voice);
   if (action === "ping") return reply({ voice });
 
-  if (typeof text !== "string" || !text.trim() || text.length > 600) {
-    return reply({ error: "Text must be 1 to 600 characters" }, 400);
+  if (typeof text !== "string" || !text.trim() || text.length > 1000) {
+    return reply({ error: "Text must be 1 to 1000 characters" }, 400);
   }
   if (!voice) return reply({ error: "No AI voice seat" }, 503);
 
   // The seated voice speaks. Only if it breaks does the student move, once, to
   // another free voice and stay there.
-  let res = await sayWith(voice, text);
-  if (!res) {
-    const others = (await usableVoices()).filter((v) => v !== voice);
-    voice = await takeSeat(user, Number(minutes) || 30, others);
-    res = voice ? await sayWith(voice, text) : null;
+  // Everything fits inside the 4 seconds the page waits. The seated voice has
+  // 3.2 s; a backup starts early (at 1.5 s, or at once on an error) so it is
+  // ready if needed. The voice only changes when the seated one truly fails.
+  const main = sayWith(voice, text, 3200);
+  const early = await Promise.race([main, new Promise<"slow">((r) => setTimeout(() => r("slow"), 1500))]);
+  let audio = early === "slow" ? null : early;
+  if (!audio) {
+    const other = (await usableVoices()).find((v) => v !== voice);
+    const spare = other ? sayWith(other, text, 2000) : Promise.resolve(null);
+    audio = await main;
+    if (!audio) {
+      audio = await spare;
+      voice = audio && other ? await takeSeat(user, Number(minutes) || 30, [other]) : null;
+    }
   }
-  if (!voice || !res) {
+  if (!voice || !audio) {
     await freeSeat(user);
     return reply({ error: "No AI voice available" }, 503);
   }
   await countSpoken(voice, text.length);
-  return new Response(res.body, { headers: { ...corsHeaders, "Content-Type": "audio/mpeg" } });
+  return new Response(audio, { headers: { ...corsHeaders, "Content-Type": "audio/mpeg" } });
 });

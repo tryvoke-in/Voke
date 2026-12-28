@@ -1,5 +1,7 @@
 import { supabase, SUPABASE_URL } from "@/integrations/supabase/client";
 
+// Longest silence before the browser voice takes over
+const MAX_WAIT_MS = 4000;
 const cache = new Map<string, Promise<Blob | null>>();
 let player: HTMLAudioElement | null = null;
 let stopCurrent: (() => void) | null = null;
@@ -27,7 +29,7 @@ export const startAiVoice = async (interviewMinutes: number) => {
   cache.clear();
   seated = await Promise.race([
     call({ action: "start" }).then(async (r) => Boolean(r?.ok && (await r.json()).voice)).catch(() => false),
-    new Promise<boolean>((r) => setTimeout(() => r(false), 4000)),
+    new Promise<boolean>((r) => setTimeout(() => r(false), 3000)),
   ]);
   if (seated) heartbeat = setInterval(() => void call({ action: "ping" }).catch(() => {}), 45_000);
 };
@@ -72,7 +74,7 @@ export const playAiVoice = async (chunks: string[], rate: number, onStart: (inde
   for (let i = 0; i < chunks.length; i++) {
     const loading = fetchAudio(chunks[i]);
     if (chunks[i + 1]) fetchAudio(chunks[i + 1]); // load the next sentence early
-    const blob = await loading;
+    const blob = await Promise.race([loading, new Promise<null>((r) => setTimeout(() => r(null), MAX_WAIT_MS))]);
     if (stopped) return -1;
     if (!blob) {
       stopCurrent = null;
