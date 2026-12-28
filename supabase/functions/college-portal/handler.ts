@@ -13,9 +13,9 @@
  */
 
 import { ApiError } from "./errors.ts";
+import * as analysis from "./analysis.ts";
 import * as interviews from "./interviews.ts";
 import * as room from "./room.ts";
-import type { Ai } from "./ai.ts";
 import type { Mail } from "./notify.ts";
 import type { Videos } from "./videos.ts";
 
@@ -23,9 +23,9 @@ export interface Deps {
   videos: Videos;
   /** A short-lived link to a file in the private resumes bucket. */
   resumeLink: (path: string) => Promise<string | null>;
-  watch: room.Watch;
+  watchPart: analysis.Tools["watchPart"];
+  think: analysis.Tools["think"];
   background: (job: Promise<unknown>) => void;
-  ai: Ai;
   mail: Mail;
   /** Service-role Supabase client. */
   db: any;
@@ -892,9 +892,18 @@ async function studentInterview(deps: Deps, body: Json): Promise<Json> {
   return interviews.viewPlan(deps.db, body.planId, email, mayBook);
 }
 
-const dueReports = (deps: Deps, plans: Json[]) =>
-  room.startDueReports(deps.db, deps.videos, deps.watch, deps.background, plans)
-    .catch((e) => console.warn("[college-portal] due reports:", e.message));
+const tools = (deps: Deps): analysis.Tools => ({ db: deps.db, videos: deps.videos, watchPart: deps.watchPart, think: deps.think });
+const inBackground = (deps: Deps, job: Promise<unknown>) =>
+  deps.background(job.catch((e) => console.warn("[college-portal] reports:", e.message)));
+
+/** Finished interviews on these lists get their reports going, even if the timer is not running. */
+async function dueReports(deps: Deps, plans: Json[]) {
+  if (!plans.length) return;
+  const { data } = await deps.db.from("human_interview_slots").select("*").in("plan_id", plans.map((p) => p.id))
+    .eq("status", "confirmed").gt("starts_at", new Date(Date.now() - 3 * 24 * 60 * 60_000).toISOString())
+    .order("starts_at", { ascending: true }).limit(200);
+  await analysis.work(tools(deps), data || [], plans);
+}
 
 /** Room actions accept the interviewer's private key, the candidate's sign-in, or the college session. */
 async function roomRequest(deps: Deps, body: Json): Promise<Json> {
@@ -904,8 +913,12 @@ async function roomRequest(deps: Deps, body: Json): Promise<Json> {
   if (!(await deps.allow(bucket, 240, 300))) throw new ApiError(429, "Too many requests. Please wait a moment.");
   switch (body.action) {
     case "room_consent": return room.setConsent(deps.db, body, caller);
-    case "room_audio": return room.addAudio(deps.db, deps.ai, body, caller);
-    case "room_report": return room.writeReport(deps.db, deps.ai, body, caller);
+    case "room_part": {
+      const added = await analysis.addPart(tools(deps), body, caller);
+      inBackground(deps, analysis.work(tools(deps), [added.slot]));
+      return { saved: true };
+    }
+    case "room_report": return analysis.writeReport(tools(deps), body, caller);
     case "room_save": {
       const saved = await room.saveReport(deps.db, body, caller);
       if (saved.released) {
@@ -924,8 +937,12 @@ async function roomRequest(deps: Deps, body: Json): Promise<Json> {
     }, body, caller);
     case "room_note": return room.saveNote(deps.db, body, caller);
     case "room_upload": return room.uploadUrl(deps.db, deps.videos, body, caller);
-    case "room_analyse": return room.startAnalysis(deps.db, deps.videos, deps.watch, deps.background, body, caller);
-    default: return room.roomInfo(deps.db, deps.videos, deps.watch, deps.background, body, caller);
+    case "room_analyse": {
+      const { slot } = await analysis.restart(tools(deps), body, caller);
+      inBackground(deps, analysis.work(tools(deps), [slot]));
+      return { started: true };
+    }
+    default: return room.roomInfo(deps.db, deps.videos, body, caller);
   }
 }
 
@@ -954,7 +971,7 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
 
     case "room_info":
     case "room_consent":
-    case "room_audio":
+    case "room_part":
     case "room_report":
     case "room_save":
     case "room_upload":
@@ -967,6 +984,13 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
     case "room_profile":
       return roomRequest(deps, body);
 
+    // The timer in the database. It takes no input and only does work that is already waiting, so it needs no sign-in.
+    case "interview_tick": {
+      if (!(await deps.allow("interview-tick", 4, 60))) return { started: false };
+      inBackground(deps, analysis.workAll(tools(deps)));
+      return { started: true };
+    }
+
     case "my_interviews": {
       const email = await requireStudent(deps);
       if (!(await deps.allow(`mine:${email}`, 60, 300))) throw new ApiError(429, "Too many requests. Please wait a moment.");
@@ -976,7 +1000,7 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
     case "panel_all": {
       const email = await requireStudent(deps);
       if (!(await deps.allow(`panel:${email}`, 60, 300))) throw new ApiError(429, "Too many requests. Please wait a moment.");
-      return interviews.panelAll(db, email, (plans) => deps.background(dueReports(deps, plans)));
+      return interviews.panelAll(db, email, (plans) => inBackground(deps, dueReports(deps, plans)));
     }
 
     case "panel_view":
@@ -987,7 +1011,7 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
       return body.action === "panel_act"
         ? interviews.panelAct(deps.db, deps.mail, deps.videos, body, email, collegeId)
         : interviews.panelView(deps.db, body.planId, email, collegeId, (plan) => {
-          deps.background(dueReports(deps, [plan]));
+          inBackground(deps, dueReports(deps, [plan]));
         });
     }
 
@@ -1048,7 +1072,7 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
     case "interview_plans":
     {
       const result = await interviews.listPlans(db, college.id, deps.videos, deps.background);
-      deps.background(dueReports(deps, result.plans));
+      inBackground(deps, dueReports(deps, result.plans));
       return result;
     }
     case "create_interview_plan":

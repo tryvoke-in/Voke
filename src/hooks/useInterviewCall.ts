@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useFaceWatch, type AwayGap } from "@/hooks/useFaceWatch";
 import { supabase } from "@/integrations/supabase/client";
 
 export interface Person { id: string; name: string; host: boolean; stream: MediaStream | null; sharing?: boolean }
@@ -6,32 +7,19 @@ export interface ChatMessage { id: string; name: string; text: string }
 /** `rev` goes up with every change, so an older copy never replaces a newer one. */
 export interface SharedCode { text: string; language: string; rev: number }
 
-const PART_MS = 30_000;
 const VIDEO_PART_MS = 120_000;
-/** Quieter than this for a whole part means nobody spoke; Whisper invents words for silence. */
-const SPEECH_LEVEL = 0.02;
-
-const toBase64 = (blob: Blob) =>
-  new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
-
 /**
  * A video call between the candidate and up to five interviewers, browser to browser
  * (every pair is connected directly). Supabase Realtime only passes the
  * connection details, on a channel named after the booking's secret room ID.
- * With `sendNotes`, this side's own microphone is also sent out in short parts.
+ * With `saveVideo`, this side's camera is recorded with everyone's voice and handed over in short parts.
  */
 export function useInterviewCall(
   roomId: string | null,
   isHost: boolean,
   myName: string,
   joined: boolean,
-  sendNotes: ((audio: string, mime: string, ageMs: number) => Promise<unknown>) | null,
-  saveVideo: ((part: Blob, mime: string) => Promise<unknown>) | null = null,
+  saveVideo: ((part: Blob, mime: string, started: number, away: AwayGap[]) => Promise<unknown>) | null = null,
 ) {
   const [ended, setEnded] = useState(false);
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
@@ -59,9 +47,6 @@ export function useInterviewCall(
   const emitRef = useRef<((kind: string, data?: unknown) => unknown) | null>(null);
   const [muted, setMuted] = useState(false);
   const [cameraOff, setCameraOff] = useState(false);
-  const send = useRef(sendNotes);
-  send.current = sendNotes;
-
   useEffect(() => {
     if (!joined) return;
     setEnded(false);
@@ -189,56 +174,10 @@ export function useInterviewCall(
     };
   }, [local, roomId, isHost, myName]);
 
-  const notesOn = !!sendNotes;
-  useEffect(() => {
-    if (!local || !notesOn) return;
-    const audio = new MediaStream(local.getAudioTracks());
-    const mime = ["audio/webm", "audio/mp4"].find((m) => MediaRecorder.isTypeSupported(m));
-    if (!mime) return;
-    const context = new AudioContext();
-    const analyser = context.createAnalyser();
-    context.createMediaStreamSource(audio).connect(analyser);
-    const samples = new Float32Array(analyser.fftSize);
-    let loudest = 0;
-    const meter = setInterval(() => {
-      analyser.getFloatTimeDomainData(samples);
-      for (const v of samples) loudest = Math.max(loudest, Math.abs(v));
-    }, 200);
-
-    let recorder: MediaRecorder;
-    let stopped = false;
-    const record = () => {
-      const started = Date.now();
-      const parts: Blob[] = [];
-      loudest = 0;
-      recorder = new MediaRecorder(audio, { mimeType: mime, audioBitsPerSecond: 32_000 });
-      recorder.ondataavailable = (e) => parts.push(e.data);
-      recorder.onstop = () => {
-        const spoke = loudest > SPEECH_LEVEL;
-        if (!stopped) record();
-        if (spoke) {
-          toBase64(new Blob(parts, { type: mime }))
-            .then((data) => send.current?.(data, mime, Date.now() - started))
-            .catch((e) => console.warn("[notes]", e.message));
-        }
-      };
-      recorder.start();
-    };
-    context.resume();
-    record();
-    const rotate = setInterval(() => recorder.state === "recording" && recorder.stop(), PART_MS);
-    return () => {
-      stopped = true;
-      clearInterval(rotate);
-      clearInterval(meter);
-      if (recorder.state === "recording") recorder.stop();
-      context.close();
-    };
-  }, [local, notesOn]);
-
   // The candidate's browser records their camera with both voices mixed in.
   // Only while an interviewer is in the room, so waiting time is neither stored nor analysed.
   const recordOn = !!saveVideo && people.some((p) => p.host);
+  const takeGaps = useFaceWatch(local, recordOn);
   const mix = useRef<{ context: AudioContext; out: MediaStreamAudioDestinationNode } | null>(null);
   useEffect(() => {
     if (!local || !recordOn) return;
@@ -254,18 +193,20 @@ export function useInterviewCall(
     let recorder: MediaRecorder;
     let stopped = false;
     const record = () => {
+      const started = Date.now();
       const parts: Blob[] = [];
       recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 350_000, audioBitsPerSecond: 48_000 });
       recorder.ondataavailable = (e) => parts.push(e.data);
       recorder.onstop = () => {
         if (!stopped) record();
+        const away = takeGaps(started, Date.now());
         const blob = new Blob(parts, { type });
         if (blob.size < 20_000) return;
         setPending((n) => n + 1);
         uploads.current = uploads.current.then(async () => {
           for (let attempt = 0; attempt < 3; attempt++) {
             try {
-              await video.current?.(blob, type);
+              await video.current?.(blob, type, started, away);
               return;
             } catch (e) {
               console.warn("[recording]", (e as Error).message);
@@ -286,7 +227,7 @@ export function useInterviewCall(
       mix.current = null;
       context.close();
     };
-  }, [local, recordOn]);
+  }, [local, recordOn, takeGaps]);
 
   useEffect(() => {
     const target = mix.current;

@@ -20,14 +20,14 @@ const when = (iso: string) =>
 /** Everything tied to one student's booking, wiped when the time becomes free again. */
 const freed = () => ({
   status: "free", student_email: null, student_name: null, student_id: null, code: null, code_language: null, meeting_link: null, consent_at: null,
-  reminder_id: null, booked_at: null, ended_at: null, videos_deleted_at: null, report_version: 0, analysis: null, analysis_error: null, report: null, private_notes: null, decision: null, released_at: null, room_id: crypto.randomUUID(),
+  reminder_id: null, booked_at: null, ended_at: null, videos_deleted_at: null, report_version: 0, analysis: null, analysis_error: null, merge_at: null, merge_tries: 0, report: null, private_notes: null, decision: null, released_at: null, room_id: crypto.randomUUID(),
 });
 
 async function clearBooking(db: any, mail: Mail, videos: Videos, slot: Json) {
   // A storage hiccup must not leave the booking half released; the next cleanup retries.
   await videos.removeFolder(slot.id).catch((e) => console.warn("[college-portal] delete recording:", e.message));
   if (slot.reminder_id) await mail.cancel(slot.reminder_id);
-  for (const table of ["human_interview_lines", "human_interview_notes"]) {
+  for (const table of ["human_interview_lines", "human_interview_notes", "human_interview_parts"]) {
     check((await db.from(table).delete().eq("slot_id", slot.id)).error, "delete notes");
   }
 }
@@ -304,7 +304,7 @@ function describePlan(plan: Json, slots: Json[]) {
     },
     slots: slots.map((s) => ({
       id: s.id, startsAt: s.starts_at, status: s.status, studentName: s.student_name, studentEmail: s.student_email,
-      joined: !!s.consent_at, hasReport: !!s.report, sent: !!s.released_at, decision: s.decision || null,
+      joined: !!s.consent_at, hasReport: !!s.report, reportFailed: !s.report && s.analysis === "failed", sent: !!s.released_at, decision: s.decision || null,
     })),
   };
 }

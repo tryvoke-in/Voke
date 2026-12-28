@@ -31,7 +31,7 @@ function describe(slot: PanelSlot, durationMin: number, now: number) {
   if (slot.status === "requested" && now >= start) return { tabs: ["confirm"] as Tab[], label: "Not confirmed in time", tone: "destructive" as const };
   if (slot.status === "requested") return { tabs: over ? [] : (["confirm"] as Tab[]), label: "Needs confirmation", tone: "secondary" as const };
   if (over) {
-    const label = !slot.joined ? "Missed" : slot.sent ? "Feedback sent" : slot.hasReport ? "Report to review" : "Report pending";
+    const label = !slot.joined ? "Missed" : slot.sent ? "Feedback sent" : slot.hasReport ? "Report to review" : slot.reportFailed ? "No report" : "Report pending";
     return { tabs: ["done"] as Tab[], label, tone: !slot.joined ? ("destructive" as const) : ("secondary" as const) };
   }
   const tabs: Tab[] = today ? ["today", "upcoming"] : ["upcoming"];

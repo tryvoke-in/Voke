@@ -2,11 +2,6 @@ import { acquireSlot, markKeyCooldown, releaseSlot, selectBestKey } from "../_sh
 import { GROQ_MODEL, GROQ_REASONING } from "../_shared/groq-model.ts";
 import { ApiError } from "./errors.ts";
 
-export interface Ai {
-  transcribe(audio: Blob, filename: string): Promise<string>;
-  json(system: string, user: string): Promise<Record<string, unknown>>;
-}
-
 /** Tries up to three Groq keys, skipping ones that are rate limited or rejected. */
 async function groq(path: string, init: (key: string) => RequestInit): Promise<any> {
   const tried = new Set<number>();
@@ -29,20 +24,9 @@ async function groq(path: string, init: (key: string) => RequestInit): Promise<a
   throw new ApiError(503, "The AI service is busy. Please try again in a minute.");
 }
 
-export const groqAi: Ai = {
-  async transcribe(audio, filename) {
-    const data = await groq("audio/transcriptions", (key) => {
-      const form = new FormData();
-      form.append("file", audio, filename);
-      form.append("model", "whisper-large-v3-turbo");
-      form.append("language", "en");
-      form.append("temperature", "0");
-      return { method: "POST", headers: { Authorization: `Bearer ${key}` }, body: form };
-    });
-    return String(data?.text || "").trim();
-  },
-  async json(system, user) {
-    const data = await groq("chat/completions", (key) => ({
+/** Text in, JSON out. */
+export async function groqJson(system: string, user: string): Promise<Record<string, unknown>> {
+  const data = await groq("chat/completions", (key) => ({
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -56,5 +40,4 @@ export const groqAi: Ai = {
     } catch {
       throw new ApiError(502, "The AI answer could not be read. Please try again.");
     }
-  },
-};
+}

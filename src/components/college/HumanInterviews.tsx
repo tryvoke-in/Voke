@@ -17,7 +17,8 @@ function stateOf(slot: CollegeSlot, durationMin: number) {
   if (slot.released_at) return `Feedback sent · ${slot.decision}`;
   if (slot.report) return "Report to review";
   if (!slot.ended_at && Date.now() <= start + durationMin * 60_000) return "Confirmed";
-  return slot.consent_at ? "Report pending" : "Student did not join";
+  if (!slot.consent_at) return "Student did not join";
+  return slot.analysis === "failed" ? "No report. Open the room to see why" : "Report pending";
 }
 
 /** Opens the college's own email app with the message written, as no email service is needed for that. */

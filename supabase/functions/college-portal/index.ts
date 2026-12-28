@@ -1,10 +1,10 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { clientIp, getAdminClient, getAuthUser, jsonResponse, rateLimit } from "../_shared/auth.ts";
 import { ApiError, handleCollegeRequest } from "./handler.ts";
-import { groqAi } from "./ai.ts";
+import { groqJson } from "./ai.ts";
 import { createMail } from "./notify.ts";
 import { createVideos } from "./videos.ts";
-import { watchInterview } from "./gemini.ts";
+import { think, watchPart } from "./gemini.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -32,9 +32,9 @@ Deno.serve(async (req: Request) => {
       isVokeAdmin: (email) => VOKE_ADMINS.has(email),
       allow: rateLimit,
       ip: clientIp(req),
-      ai: groqAi,
       videos: createVideos(getAdminClient()),
-      watch: watchInterview,
+      watchPart,
+      think: (system, user, attempt) => think(system, user, attempt, groqJson),
       resumeLink: async (path) => (await getAdminClient().storage.from("resumes").createSignedUrl(path, 3600)).data?.signedUrl || null,
       background: (job) => (globalThis as any).EdgeRuntime?.waitUntil(job),
       mail: createMail(Deno.env.get("RESEND_API_KEY"), Deno.env.get("MAIL_FROM") || "Voke <noreply@tryvoke.in>"),

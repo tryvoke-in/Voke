@@ -13,6 +13,8 @@ interface Props {
 
 const lines = (text: string) => text.split("\n").map((l) => l.trim()).filter(Boolean);
 
+const at = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+
 /** The interviewer's side: the AI draft, edits, the decision and sending it to the candidate. */
 export default function InterviewReport({ info, calls, notes, onChange }: Props) {
   const [draft, setDraft] = useState<Report | null>(info.report ?? null);
@@ -101,13 +103,14 @@ export default function InterviewReport({ info, calls, notes, onChange }: Props)
             ))}
             <Button size="sm" variant="secondary" className="ml-auto" disabled={busy || analysing}
               onClick={() => run(() => calls.analyse(notes), "The AI is watching the video.")}>
-              {analysing ? "AI is watching..." : "Analyse video"}
+              {analysing ? `AI has watched ${Math.min(info.partsWatched ?? 0, videos.length)} of ${videos.length} parts` : info.analysis === "failed" ? "Try again" : "Analyse video"}
             </Button>
           </div>
-          {analysing && <p className="text-xs text-muted-foreground">This can take a few minutes. The report appears here by itself.</p>}
-          {info.analysis === "failed" && <p className="text-xs text-destructive">Video analysis failed: {info.analysisError} Try again.</p>}
+          {analysing && <p className="text-xs text-muted-foreground">The report appears here by itself. If the AI is busy it keeps trying for up to about 30 minutes, even if you close this page.</p>}
+          {info.analysis === "failed" && <p className="text-xs text-destructive">Video analysis failed: {info.analysisError}</p>}
         </div>
       )}
+      {!videos.length && info.analysis === "failed" && <p className="text-xs text-destructive">{info.analysisError}</p>}
 
       {draft && (
         <>
@@ -129,7 +132,7 @@ export default function InterviewReport({ info, calls, notes, onChange }: Props)
               <h3 className="font-medium">Timeline (click to watch)</h3>
               {draft.timeline.map((t, i) => (
                 <button key={i} type="button" className="block text-left hover:underline" onClick={() => jump(t.part - 1, t.seconds)}>
-                  <b>Part {t.part}, {Math.floor(t.seconds / 60)}:{String(t.seconds % 60).padStart(2, "0")}</b> {t.note}
+                  <b>Part {t.part}, {at(t.seconds)}</b> {t.note}
                 </button>
               ))}
             </div>
@@ -146,6 +149,16 @@ export default function InterviewReport({ info, calls, notes, onChange }: Props)
               ))}
             </details>
           )}
+          {!!draft.evidence?.length && (
+            <div>
+              <h3 className="font-medium">Proof for each improvement (click to watch)</h3>
+              {draft.evidence.map((e, i) => (
+                <button key={i} type="button" className="mt-1 block text-left hover:underline" onClick={() => jump(e.part - 1, e.seconds)}>
+                  {e.text} <span className="text-muted-foreground">Part {e.part}, {at(e.seconds)}: "{e.quote}"</span>
+                </button>
+              ))}
+            </div>
+          )}
           <label className="block space-y-1">Message to the candidate
             <Textarea rows={4} value={draft.studentSummary} onChange={(e) => setDraft({ ...draft, studentSummary: e.target.value })} />
           </label>
@@ -161,7 +174,9 @@ export default function InterviewReport({ info, calls, notes, onChange }: Props)
       {!!info.lines?.length && (
         <details>
           <summary className="cursor-pointer font-medium">Transcript</summary>
-          {info.lines.map((l, i) => <p key={i}><b>{l.speaker}:</b> {l.text}</p>)}
+          {info.lines.map((l, i) => (
+            <p key={i}>{l.part && <span className="text-muted-foreground">Part {l.part}, {at(l.seconds ?? 0)} </span>}<b>{l.speaker}:</b> {l.text}</p>
+          ))}
         </details>
       )}
 

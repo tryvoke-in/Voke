@@ -1,3 +1,4 @@
+import type { AwayGap } from "@/hooks/useFaceWatch";
 import { callPortal } from "@/services/collegeService";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -11,6 +12,7 @@ export interface CollegeSlot {
   consent_at?: string | null;
   ended_at?: string | null;
   report?: Report | null;
+  analysis?: string | null;
   released_at?: string | null;
   decision?: string | null;
 }
@@ -52,6 +54,7 @@ export interface PanelSlot {
   studentEmail: string | null;
   joined: boolean;
   hasReport: boolean;
+  reportFailed?: boolean;
   sent: boolean;
   decision: string | null;
 }
@@ -124,6 +127,8 @@ export interface Report {
   speaking?: string[];
   nonverbal?: string[];
   alerts?: string[];
+  /** What each improvement is based on. */
+  evidence?: { text: string; quote: string; part: number; seconds: number }[];
   timeline?: { part: number; seconds: number; note: string }[];
 }
 
@@ -159,11 +164,12 @@ export interface RoomInfo {
   report?: Report | null;
   analysis?: "running" | "done" | "failed" | null;
   analysisError?: string | null;
+  partsWatched?: number;
   videos?: string[];
   privateNotes?: string;
   decision?: string | null;
   released?: boolean;
-  lines?: { speaker: string; text: string }[];
+  lines?: { speaker: string; text: string; part?: number; seconds?: number }[];
   result?: { summary: string; strengths: string[]; improvements: string[]; decision: string };
 }
 
@@ -178,13 +184,21 @@ export const roomCalls = (slotId: string) => {
   return {
     info: () => callPortal<RoomInfo>("room_info", base),
     analyse: (privateNotes: string) => callPortal("room_analyse", { ...base, privateNotes }),
-    saveVideo: async (part: Blob, mime: string) => {
+    saveVideo: async (part: Blob, mime: string, started: number, away: AwayGap[]) => {
       const target = await callPortal<{ path: string; token: string }>("room_upload", { ...base, mime });
       const { error } = await supabase.storage.from("interview-videos").uploadToSignedUrl(target.path, target.token, part, { contentType: mime });
       if (error) throw error;
+      // The video is safe now. If this message is lost the server still finds the part, only without the face check.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          return void (await callPortal("room_part", { ...base, path: target.path, ageMs: Date.now() - started, away }));
+        } catch (e) {
+          console.warn("[recording]", (e as Error).message);
+          await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
+        }
+      }
     },
     consent: (allow: boolean) => callPortal("room_consent", { ...base, allow }),
-    audio: (audio: string, mime: string, ageMs: number) => callPortal("room_audio", { ...base, audio, mime, ageMs }),
     report: (privateNotes: string) => callPortal<{ report: Report; version: number }>("room_report", { ...base, privateNotes }),
     end: (reopen = false) => callPortal("room_end", { ...base, reopen }),
     profile: () => callPortal<{ profile: CandidateProfile }>("room_profile", base),

@@ -58,7 +58,7 @@ export default function CollegeInterviewRoom() {
   const recording = !!info?.notes && !info.isHost;
   const call = useInterviewCall(
     info?.roomId ?? null, !!info?.isHost, info?.myName || "", joined && !!info?.open,
-    info?.notes ? calls.audio : null, recording ? calls.saveVideo : null,
+    recording ? calls.saveVideo : null,
   );
   useEffect(() => {
     if (call.ended || info?.ended) setJoined(false);
@@ -176,7 +176,7 @@ export default function CollegeInterviewRoom() {
       )}
       {info.ended && info.isHost && !info.report && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-4 text-sm">
-          <p><b>Interview ended.</b> The report starts by itself in about two minutes. You can close this page.</p>
+          <p><b>Interview ended.</b> The report is usually ready in a few minutes. You can close this page.</p>
           {info.analysis !== "running" && <Button size="sm" variant="ghost" onClick={() => endInterview(true)}>Ended by mistake? Reopen</Button>}
         </div>
       )}
