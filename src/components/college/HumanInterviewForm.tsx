@@ -4,9 +4,10 @@ import { Briefcase, Calculator, Code2, Lightbulb, Megaphone, Palette, PencilLine
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import BatchPicker from "@/components/college/BatchPicker";
+import EmailChips from "@/components/college/EmailChips";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { buildStartTimes, createInterviewPlan, INTERVIEW_FORMATS, splitEmails, updateInterviewPlan, type InterviewPlan } from "@/services/interviewService";
+import { buildStartTimes, createInterviewPlan, INTERVIEW_FORMATS, updateInterviewPlan, type InterviewPlan } from "@/services/interviewService";
 
 const MAX_SLOTS = 300;
 const ICONS = { technical: Code2, management: Briefcase, marketing: Megaphone, finance: Calculator, hr: Users, design: Palette, other: PencilLine };
@@ -49,7 +50,7 @@ export function HumanInterviewForm({ plan, onDone }: { plan?: InterviewPlan; onD
   const [criteria, setCriteria] = useState(plan?.format === "other" ? (plan.criteria || []).join(", ") : "");
   const [role, setRole] = useState(plan?.role || "");
   const [interviewerName, setName] = useState(plan?.interviewer_name || "");
-  const [emails, setEmails] = useState((plan?.interviewer_emails || []).join(", "));
+  const [emails, setEmails] = useState<string[]>(plan?.interviewer_emails || []);
   const [days, setDays] = useState<Date[]>([]);
   const [dayStart, setStart] = useState("10:00");
   const [dayEnd, setEnd] = useState("16:00");
@@ -97,7 +98,7 @@ export function HumanInterviewForm({ plan, onDone }: { plan?: InterviewPlan; onD
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    const details = { role, interviewerName, interviewerEmails: splitEmails(emails), allowedBatches, durationMin, format, criteria: criteria.split(",") };
+    const details = { role, interviewerName, interviewerEmails: emails, allowedBatches, durationMin, format, criteria: criteria.split(",") };
     try {
       if (plan) {
         await updateInterviewPlan({
@@ -141,7 +142,7 @@ export function HumanInterviewForm({ plan, onDone }: { plan?: InterviewPlan; onD
         )}
       </div>
 
-      <div className={`${SECTION} grid gap-4 !space-y-0 sm:grid-cols-3`}>
+      <div className={`${SECTION} grid gap-4 !space-y-0 sm:grid-cols-2`}>
         <div className="space-y-1.5">
           <Label htmlFor="hi-role" className={HEADING}>Job role</Label>
           <Input id="hi-role" required placeholder="Software Engineer" value={role} onChange={(e) => setRole(e.target.value)} />
@@ -150,9 +151,9 @@ export function HumanInterviewForm({ plan, onDone }: { plan?: InterviewPlan; onD
           <Label htmlFor="hi-name" className={HEADING}>Interviewer names</Label>
           <Input id="hi-name" required placeholder="Asha, Ravi" value={interviewerName} onChange={(e) => setName(e.target.value)} />
         </div>
-        <div className="space-y-1.5">
+        <div className="space-y-1.5 sm:col-span-2">
           <Label htmlFor="hi-email" className={HEADING}>Official emails (1 to 5)</Label>
-          <Input id="hi-email" required placeholder="asha@company.com, ravi@company.com" value={emails} onChange={(e) => setEmails(e.target.value)} />
+          <EmailChips id="hi-email" value={emails} onChange={setEmails} />
         </div>
       </div>
 

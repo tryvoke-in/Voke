@@ -32,7 +32,7 @@ export default function EmailChips({ id, value, onChange, max = 5 }: { id?: stri
             </button>
           </span>
         ))}
-        <input id={id} aria-label="Add interviewer email" inputMode="email" autoComplete="off" required={!value.length}
+        <input id={id} aria-label="Add interviewer email" inputMode="email" autoComplete="off" required={!value.length} pattern="\s*" title="Fix or remove this email first"
           className="h-7 min-w-44 flex-1 bg-transparent px-1 text-sm outline-none placeholder:text-muted-foreground"
           placeholder={value.length ? "Add another email" : "Type an email and press Enter"} value={text}
           onChange={(e) => {
