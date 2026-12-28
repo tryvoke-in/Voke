@@ -404,6 +404,8 @@ const Auth = () => {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
+          // Without this, Google silently picks the last account used.
+          queryParams: { prompt: "select_account" },
           redirectTo: getOAuthRedirectUrl(),
         },
       });
