@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
+import WrongAccount from "@/components/college/WrongAccount";
 import { Button } from "@/components/ui/button";
 import { VokeLoader } from "@/components/ui/VokeLoader";
 import { supabase } from "@/integrations/supabase/client";
@@ -44,7 +45,7 @@ export default function CollegeInterviewBooking() {
 
   if (!data) {
     return error
-      ? <main className="mx-auto max-w-xl p-6 text-center text-sm text-destructive">{error}</main>
+      ? <WrongAccount message={error} onRetry={load} />
       : <VokeLoader message="Loading interview..." />;
   }
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { toast } from "sonner";
+import WrongAccount from "@/components/college/WrongAccount";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { VokeLoader } from "@/components/ui/VokeLoader";
@@ -30,7 +31,6 @@ function Video({ stream, muted, label, screen }: { stream: MediaStream | null; m
 
 export default function CollegeInterviewRoom() {
   const { slotId = "" } = useParams();
-  const { pathname, search } = useLocation();
   const calls = useMemo(() => roomCalls(slotId), [slotId]);
   const [info, setInfo] = useState<RoomInfo | null>(null);
   const [error, setError] = useState("");
@@ -106,12 +106,7 @@ export default function CollegeInterviewRoom() {
 
   if (!info) {
     if (!error) return <VokeLoader message="Opening interview..." />;
-    return (
-      <main className="mx-auto max-w-md space-y-3 p-6 text-center text-sm">
-        <p className="text-destructive">{error}</p>
-        <Button asChild size="sm"><Link to={`/auth?redirect=${encodeURIComponent(pathname + search)}`}>Sign in</Link></Button>
-      </main>
-    );
+    return <WrongAccount message={error} onRetry={load} />;
   }
 
   // Joining is the candidate's agreement to the notice above the button.

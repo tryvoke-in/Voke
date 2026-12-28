@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { CalendarCheck, CalendarClock, CalendarPlus, CheckCircle2, Clock, Video } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import WrongAccount from "@/components/college/WrongAccount";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { VokeLoader } from "@/components/ui/VokeLoader";
@@ -86,16 +87,14 @@ export default function CollegeInterviewerPanel() {
 
   if (!views) {
     return error
-      ? <main className="mx-auto max-w-xl p-6 text-center text-sm text-destructive">{error}</main>
+      ? <WrongAccount message={error} onRetry={load} />
       : <VokeLoader message="Loading your interviews..." />;
   }
 
   if (!views.length) {
     return (
-      <main className="mx-auto max-w-xl space-y-2 p-6 text-center text-sm">
-        <h1 className="text-xl font-bold">My interviews</h1>
-        <p className="text-muted-foreground">Nobody has added this email to an interview yet. If you expected one, check that you signed in with your official email.</p>
-      </main>
+      <WrongAccount onRetry={load}
+        message="Nobody has added this email to an interview yet. If you expected one, sign in with your official email." />
     );
   }
   const all = !planId;
