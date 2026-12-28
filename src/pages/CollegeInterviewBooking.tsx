@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import WrongAccount from "@/components/college/WrongAccount";
 import { Button } from "@/components/ui/button";
 import { VokeLoader } from "@/components/ui/VokeLoader";
 import { supabase } from "@/integrations/supabase/client";
-import { bookInterview, cancelInterview, formatSlot, viewInterview, type StudentInterview } from "@/services/interviewService";
+import { bookInterview, cancelInterview, formatSlot, viewInterview, viewPanel, type StudentInterview } from "@/services/interviewService";
 
 const LABELS = { free: "Free", on_hold: "On hold", booked: "Booked" } as const;
 
@@ -16,8 +16,15 @@ export default function CollegeInterviewBooking() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const navigate = useNavigate();
   const load = useCallback(() =>
-    viewInterview(planId).then((d) => { setData(d); setError(""); }).catch((e) => setError(e.message)), [planId]);
+    viewInterview(planId).then((d) => { setData(d); setError(""); }).catch(async (e) => {
+      // An interviewer who was sent the student link belongs on the interviewer page.
+      const { data: { session } } = await supabase.auth.getSession();
+      const panel = await viewPanel(planId).catch(() => null);
+      if (panel?.plan.interviewers.includes(session?.user.email?.toLowerCase() || "")) return navigate(`/college/interviewer/${planId}`, { replace: true });
+      setError(e.message);
+    }), [planId, navigate]);
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data: { user } }) =>
@@ -45,7 +52,7 @@ export default function CollegeInterviewBooking() {
 
   if (!data) {
     return error
-      ? <WrongAccount message={error} onRetry={load} />
+      ? <WrongAccount message={`${error} This link is for students. If this is your right email, ask your college to add it to the Students list.`} onRetry={load} />
       : <VokeLoader message="Loading interview..." />;
   }
 
