@@ -14,6 +14,7 @@ import {
     paceForSpeech,
 } from '@/utils/interviewLedger';
 import { createCaptioner } from '@/utils/captioner';
+import { checkAnswer, MAX_SIDE_REPLIES } from '@/services/voice/answerCheck';
 import { playAiVoice, stopAiVoice, startAiVoice, endAiVoice } from '@/services/voice/aiVoice';
 import { endOfTurnDelay, hasContinued, NUDGE_AFTER_MS, pickVoice, sameWords, TURN_END_BY_VOLUME_MS } from '@/utils/turnTaking';
 
@@ -71,6 +72,8 @@ interface UseGroqVoiceProps {
     aiVoice?: boolean;
     /** Interview length, used to set aside enough voice credit. */
     aiVoiceMinutes?: number;
+    /** Handle "repeat that", off-topic and weak replies before moving on. */
+    checkAnswers?: boolean;
 }
 
 export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
@@ -323,6 +326,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
         };
         setLogs(prev => [...prev, aiMsg]);
         conversationHistoryRef.current.push({ role: 'assistant', content: aiText });
+        openQuestionRef.current = { text: aiText, hinted: false, sideReplies: 0 };
 
         // Record the question so it can never be asked twice in this interview.
         markQuestionAsked(aiText);
@@ -334,6 +338,8 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
     const [speechFailed, setSpeechFailed] = useState(false);
     const [userCaption, setUserCaption] = useState('');
     const [captioner] = useState(() => createCaptioner(setCaption));
+    // The question still waiting for a real answer
+    const openQuestionRef = useRef({ text: '', hinted: false, sideReplies: 0 });
     useEffect(() => endAiVoice, []);
     // connect() is memoised, so it reads the length from a ref
     const aiVoiceMinutesRef = useRef(30);
@@ -771,6 +777,31 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
                 { role: 'system', content: systemPromptContent },
                 ...conversationHistoryRef.current
             ];
+
+            // A real interviewer first listens to what was said
+            const open = openQuestionRef.current;
+            if (props?.checkAnswers && open.text) {
+                const check = await checkAnswer(open.text, text);
+                // The candidate carried on talking; the fuller reply is checked instead
+                if (turn - 1 !== turnIdRef.current || statusRef.current !== LiveStatus.CONNECTED) return;
+                const hold = check && check.type !== 'answer' &&
+                    (check.type === 'weak' ? !open.hinted : open.sideReplies < MAX_SIDE_REPLIES);
+                if (check && hold) {
+                    if (check.type === 'weak') {
+                        open.hinted = true;
+                    } else {
+                        // Not an answer, so the question plan does not see it
+                        open.sideReplies++;
+                        conversationHistoryRef.current.pop();
+                    }
+                    turnIdRef.current = turn;
+                    pendingAnswerRef.current = null;
+                    currentAnswerRef.current = '';
+                    setLogs(prev => [...prev, { id: Date.now().toString() + '-ai', role: 'assistant', text: check.say, timestamp: new Date() }]);
+                    speakResponse(check.say);
+                    return;
+                }
+            }
 
             await sendToGroq(messages);
 
@@ -1345,6 +1376,7 @@ export function useGroqVoice(props?: UseGroqVoiceProps): UseGroqVoiceReturn {
             if (initialGreetingText) {
                 console.log('DEBUG: Using custom initial greeting:', initialGreetingText);
                 conversationHistoryRef.current.push({ role: 'assistant', content: initialGreetingText });
+                openQuestionRef.current = { text: initialGreetingText, hinted: false, sideReplies: 0 };
                 setLogs([{
                     id: 'init',
                     role: 'assistant',
