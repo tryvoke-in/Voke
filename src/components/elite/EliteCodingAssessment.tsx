@@ -618,7 +618,14 @@ Section C: ${currentSystemDesignQuestion?.title}`;
       } else {
         const probDesc = currentProblem?.description || currentDebugProblem?.description || "";
         if (isSubmit) {
-            res = await submitCodeWithAI(activeCode, selectedLanguage, undefined, probDesc);
+            // Run the real test cases for JavaScript and TypeScript; the AI checks the rest
+            const tests = (currentSection === 'A_CODING' ? currentProblem : currentDebugProblem)?.testCases;
+            const canRun = ['javascript', 'typescript'].includes(selectedLanguage) && !!tests?.length;
+            const real = canRun
+              ? await executeCode(activeCode, selectedLanguage as any, undefined, undefined, '', tests)
+              : null;
+            const usable = !!real && (!!real.error || real.results.some(r => !r.actual.startsWith('Error:')));
+            res = usable ? real! : await submitCodeWithAI(activeCode, selectedLanguage, undefined, probDesc);
         } else {
             res = await executeCode(activeCode, selectedLanguage as any, undefined, undefined, customInput);
             // Clear test case parsing for custom execution since it's just raw stdout
