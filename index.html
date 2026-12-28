@@ -97,9 +97,11 @@
         try {
           const path = window.location.pathname;
           const stored = localStorage.getItem('theme');
-          if (path === '/' || path === '' || !stored || stored === 'dark') {
+          // The college module and the student sign-in open light. Keep in step with src/utils/theme.ts.
+          const light = stored ? stored === 'light' : /^\/(college|auth)(\/|$)/.test(path);
+          if (path === '/' || path === '' || !light) {
             document.documentElement.classList.add('dark');
-          } else if (stored === 'light') {
+          } else {
             document.documentElement.classList.remove('dark');
           }
         } catch (e) {}

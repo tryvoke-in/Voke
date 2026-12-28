@@ -14,7 +14,7 @@ import Confetti from "react-confetti";
 
 import { getDailyQuestion } from "@/data/questions";
 
-type Language = 'javascript' | 'python' | 'bash';
+type Language = 'javascript' | 'python';
 
 const dailyQuestion = getDailyQuestion();
 
@@ -39,22 +39,16 @@ function solution() {
 
 def solution():
     # Your code here
-    pass`,
-  bash: `# Daily Challenge: ${dailyQuestion.title}
-# Platform: ${dailyQuestion.platform}
-#
-# Write your solution here.
-`
+    pass`
 };
 
 const FILE_NAMES = {
   javascript: 'Solution.js',
-  python: 'solution.py',
-  bash: 'solution.sh'
+  python: 'solution.py'
 };
 
 import { supabase } from "@/integrations/supabase/client";
-import { executeCode } from "@/utils/codeExecutor";
+import { executeCode, submitCodeWithAI } from "@/utils/codeExecutor";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { Slider } from "@/components/ui/slider";
@@ -139,11 +133,7 @@ const DailyChallenge = () => {
             }
         });
         
-        if (result.passed && language === 'javascript') {
-            outputText += "\nAll test cases passed! Ready to submit.";
-        } else if (language !== 'javascript') {
-            outputText += "\n(Note: Non-JS execution is simulated)";
-        }
+        outputText += "\nPress Submit to have your solution checked.";
     }
 
     setOutput(outputText);
@@ -152,8 +142,17 @@ const DailyChallenge = () => {
   };
 
   const handleSubmit = async () => {
-    if (!output.includes("All test cases passed")) {
-      toast.error("Please run your code and pass all tests first!");
+    setIsRunning(true);
+    const verdict = await submitCodeWithAI(
+      code,
+      language,
+      undefined,
+      `The "${dailyQuestion.title}" problem from ${dailyQuestion.platform} (${dailyQuestion.url}).`
+    );
+    setIsRunning(false);
+    setOutput(verdict.logs.join('\n'));
+    if (!verdict.passed) {
+      toast.error("Not solved yet. Check the console for details.");
       return;
     }
     
@@ -315,7 +314,7 @@ const DailyChallenge = () => {
                 size="sm" 
                 className="h-9 px-6 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-600 hover:to-green-700 text-white font-bold text-xs rounded-lg border-0 shadow-[0_0_20px_rgba(16,185,129,0.3)] transition-all hover:scale-105 active:scale-95"
                 onClick={handleSubmit}
-                disabled={isSubmitted}
+                disabled={isSubmitted || isRunning}
               >
                 {isSubmitted ? (
                     <span className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4" /> Submitted</span>
@@ -467,7 +466,6 @@ const DailyChallenge = () => {
                           <SelectContent className="bg-[#161b22] border-[#30363d] text-gray-200">
                             <SelectItem value="javascript">JavaScript</SelectItem>
                             <SelectItem value="python">Python</SelectItem>
-                            <SelectItem value="bash">Bash</SelectItem>
                           </SelectContent>
                         </Select>
                     </div>
@@ -543,17 +541,6 @@ const DailyChallenge = () => {
                                      {line}
                                  </div>
                              ))}
-                             {output.includes('All test cases passed') && (
-                                 <div className="mt-4 p-4 bg-gradient-to-r from-emerald-500/10 to-transparent border border-emerald-500/20 rounded-lg text-emerald-400 flex items-center gap-3 animate-in fade-in slide-in-from-bottom-2">
-                                     <div className="p-2 bg-emerald-500/20 rounded-full">
-                                         <CheckCircle2 className="h-4 w-4" />
-                                     </div>
-                                     <div>
-                                         <p className="font-bold text-sm">All Tests Passed!</p>
-                                         <p className="text-[10px] text-emerald-400/70">You are ready to submit.</p>
-                                     </div>
-                                 </div>
-                             )}
                         </div>
                     ) : (
                         <div className="h-full flex flex-col items-center justify-center text-gray-600 space-y-3">

@@ -145,6 +145,9 @@ export interface CandidateQuestionAnswer {
   score: number; // 0-100
   keyPointsCovered?: string[];
   keyPointsMissed?: string[];
+  /** The level this was asked at, and whether the student got stuck, when the AI writes the questions. */
+  level?: InterviewLevel;
+  struggled?: boolean;
 }
 
 export interface ThinkingScore {
@@ -173,6 +176,8 @@ export interface ScheduledDriveCandidate {
     confidence?: number;
     /** Business Thinking interviews only. */
     thinking?: ThinkingScore[];
+    /** The level the college set, and the one the interview ended at. It drops when a student is really stuck. */
+    levelChange?: { from: InterviewLevel; to: InterviewLevel };
     strengths?: string[];
     improvements?: string[];
   };
@@ -227,13 +232,15 @@ function mergeDriveCandidate(
   };
 }
 
+export type InterviewLevel = "easy" | "medium" | "hard";
+
 export interface CollegeScheduledDrive {
   id: string;
   collegeId: string;
   collegeName: string;
   title: string;
   targetRole: string;
-  interviewType: "technical_ai" | "video_interview" | "dsa_coding" | "system_design" | "behavioral_hr" | "campus_ambassador" | "role_hiring" | "business_thinking";
+  interviewType: "technical_ai" | "video_interview" | "dsa_coding" | "system_design" | "behavioral_hr" | "campus_ambassador" | "role_hiring" | "business_thinking" | "job_description";
   targetAudience: "all" | "branch" | "selected_emails";
   targetBatch?: string;
   targetBranch?: string;
@@ -249,6 +256,10 @@ export interface CollegeScheduledDrive {
   theoreticalQuestionCount?: number; // e.g. 8 random theoretical questions
   codingQuestionCount?: number; // e.g. 1 random coding question
   instructions: string;
+  /** What the job needs, for "job_description" interviews. The AI asks from it. */
+  jobDescription?: string;
+  /** How hard the AI's questions are, for interviews where the AI writes them. */
+  difficulty?: InterviewLevel;
   targetCompanies?: string[];
   status: "scheduled" | "active" | "completed";
   candidatesCount: number;
@@ -400,6 +411,7 @@ function interviewUrlFor(drive: Pick<CollegeScheduledDrive, "id" | "interviewTyp
   const role = (fallback = "") => encodeURIComponent(drive.targetRole || fallback);
   const base = `${origin}/college/assessment/${drive.id}`;
   if (drive.interviewType === "role_hiring") return `${base}?type=role_hiring&role=${role("Open Role")}`;
+  if (drive.interviewType === "job_description") return `${base}?role=${role()}`;
   if (drive.interviewType === "campus_ambassador" || drive.targetRole?.toLowerCase().includes("ambassador")) {
     return `${base}?type=ambassador&role=${role("Campus Ambassador")}`;
   }
