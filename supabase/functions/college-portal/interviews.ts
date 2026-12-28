@@ -33,9 +33,6 @@ async function clearBooking(db: any, mail: Mail, videos: Videos, slot: Json) {
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_SLOTS = 300;
-/** Students may give up a booking until this long before it starts. */
-const CANCEL_NOTICE_MS = 24 * 60 * 60 * 1000;
-const UNDO_MS = 60 * 60 * 1000;
 
 export function check(error: any, what: string) {
   if (error) {
@@ -432,14 +429,8 @@ const expired = (slot: Json) => slot.status === "requested" && Date.parse(slot.s
 const isOver = (slot: Json, plan: Json) =>
   !!slot.ended_at || Date.now() > Date.parse(slot.starts_at) + plan.duration_min * 60_000;
 
-/** More than a day ahead, still unconfirmed, expired, or booked within the last hour (to fix a mistake). */
-function cancellable(slot: Json) {
-  if (expired(slot)) return true;
-  const ahead = Date.parse(slot.starts_at) - Date.now();
-  if (ahead <= 0) return false;
-  return slot.status === "requested" || ahead >= CANCEL_NOTICE_MS ||
-    (!!slot.booked_at && Date.now() - Date.parse(slot.booked_at) < UNDO_MS);
-}
+/** A student may cancel only until the college confirms. After that the college releases the time. */
+const cancellable = (slot: Json) => slot.status === "requested";
 
 /** The student's batch if they belong to the college, or null if they do not. */
 export type MayBook = (collegeId: string) => Promise<{ batch: string } | null>;
@@ -516,10 +507,12 @@ export async function cancelBooking(db: any, mail: Mail, videos: Videos, planId:
   const { data: row, error: loadError } = await db.from(SLOTS).select("*").eq("id", slot.id).maybeSingle();
   check(loadError, "load slot");
   if (!row || !cancellable(row)) {
-    throw new ApiError(409, "This booking can no longer be cancelled here. Please contact your college.");
+    throw new ApiError(409, "Your college has confirmed this time, so it cannot be cancelled here. Please contact your college.");
   }
-  const { error } = await db.from(SLOTS).update(freed()).eq("id", slot.id).eq("student_email", email);
+  // The college may confirm at the same moment, and then the booking stays.
+  const { data: gone, error } = await db.from(SLOTS).update(freed()).eq("id", slot.id).eq("student_email", email).eq("status", "requested").select("id");
   check(error, "cancel booking");
+  if (!gone?.length) throw new ApiError(409, "This booking just changed. Please refresh.");
   if (row) await clearBooking(db, mail, videos, row);
   // Not checked again: the cancel worked, even if this student may no longer book.
   const plan = await findPlan(db, planId);

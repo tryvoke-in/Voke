@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { toast } from "sonner";
+import { LogOut, Mic, MicOff, MonitorUp, MonitorX, PhoneOff, Video as Camera, VideoOff, type LucideIcon } from "lucide-react";
 import WrongAccount from "@/components/college/WrongAccount";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -14,20 +15,40 @@ import InterviewReport from "@/components/college/InterviewReport";
 import { useInterviewCall } from "@/hooks/useInterviewCall";
 import { formatSlot, roomCalls, type RoomInfo } from "@/services/interviewService";
 
-function Video({ stream, muted, label, screen }: { stream: MediaStream | null; muted?: boolean; label: string; screen?: boolean }) {
+function Video({ stream, muted, label, screen, off, className = "" }: {
+  stream: MediaStream | null; muted?: boolean; label: string; screen?: boolean; off?: boolean; className?: string;
+}) {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     if (ref.current) ref.current.srcObject = stream;
   }, [stream]);
   return (
-    <figure className={`relative aspect-video overflow-hidden rounded-xl bg-black ${screen ? "md:col-span-2" : ""}`}>
+    <figure className={`relative overflow-hidden rounded-xl bg-neutral-800 ring-1 ring-white/10 ${className}`}>
       <video ref={ref} autoPlay playsInline muted={muted} className={`h-full w-full ${screen ? "object-contain" : "object-cover"}`} />
-      <figcaption className="absolute bottom-2 left-2 rounded bg-black/60 px-2 py-0.5 text-xs text-white">
-        {stream ? label : `Waiting for ${label}`}
+      {(!stream || off) && (
+        <div className="absolute inset-0 flex items-center justify-center bg-neutral-800">
+          <span className="flex h-14 w-14 items-center justify-center rounded-full bg-voke-500 text-xl font-semibold uppercase text-white">{label[0]}</span>
+        </div>
+      )}
+      <figcaption className="absolute bottom-2 left-2 max-w-[90%] truncate rounded-md bg-black/60 px-2 py-0.5 text-xs text-white">
+        {stream ? label : `Connecting ${label}...`}
       </figcaption>
     </figure>
   );
 }
+
+/** A round button in the call bar, with its name under it on wider screens. */
+function CallButton({ icon: Icon, label, onClick, tone = "" }: { icon: LucideIcon; label: string; onClick: () => void; tone?: string }) {
+  return (
+    <button type="button" aria-label={label} title={label} onClick={onClick} className="group flex w-14 flex-col items-center gap-1 text-[11px] text-neutral-300 focus-visible:outline-none sm:w-[74px]">
+      <span className={`flex h-11 w-11 items-center justify-center rounded-full transition-colors group-focus-visible:ring-2 group-focus-visible:ring-white ${tone || "bg-white/10 text-white hover:bg-white/20"}`}>
+        <Icon className="h-5 w-5" />
+      </span>
+      <span className="hidden whitespace-nowrap sm:block">{label.split(" and ")[0]}</span>
+    </button>
+  );
+}
+const RED = "bg-red-600 text-white hover:bg-red-500";
 
 export default function CollegeInterviewRoom() {
   const { slotId = "" } = useParams();
@@ -138,7 +159,7 @@ export default function CollegeInterviewRoom() {
   const over = info.ended || (past && !info.open);
 
   return (
-    <main className="mx-auto max-w-5xl space-y-4 p-4 sm:p-6">
+    <main className="mx-auto max-w-6xl space-y-4 p-4 sm:p-6">
       <header>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h1 className="text-xl font-bold">{info.role} interview · {info.collegeName}</h1>
@@ -189,23 +210,38 @@ export default function CollegeInterviewRoom() {
 
       {joined && info.open && (
         <section className="space-y-3">
-          <div className="grid gap-3 md:grid-cols-2">
-            {call.people.map((p) => (
-              <Video key={p.id} stream={p.stream} screen={p.sharing} label={`${p.name}${p.host ? " (interviewer)" : ""}${p.sharing ? " · sharing screen" : ""}`} />
-            ))}
-            <Video stream={call.local} muted label="You" />
-          </div>
-          {!call.people.length && <p className="text-sm text-muted-foreground">Waiting for others to join...</p>}
-          {call.error && <p className="text-sm text-destructive">{call.error}</p>}
-          {call.sharing && <p className="text-sm font-medium text-primary">Others now see your screen instead of your camera.</p>}
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={() => call.toggle("audio")}>{call.muted ? "Unmute" : "Mute"}</Button>
-            <Button size="sm" variant="outline" onClick={() => call.toggle("video")}>{call.cameraOff ? "Camera on" : "Camera off"}</Button>
-            {!!navigator.mediaDevices?.getDisplayMedia && (
-              <Button size="sm" variant={call.sharing ? "default" : "outline"} onClick={call.toggleShare}>{call.sharing ? "Stop sharing" : "Share screen"}</Button>
-            )}
-            <Button size="sm" variant="destructive" onClick={() => setJoined(false)}>Leave</Button>
-            {info.isHost && <Button size="sm" onClick={() => endInterview()}>End interview and make report</Button>}
+          <div className="overflow-hidden rounded-2xl bg-neutral-950 shadow-xl">
+            <div className="relative p-2 sm:p-3">
+              <div className={`grid min-h-[56vh] gap-2 sm:gap-3 ${call.people.some((p) => p.sharing) ? "" : "auto-rows-fr"} ${call.people.length > 1 ? "sm:grid-cols-2" : ""}`}>
+                {call.people.map((p) => (
+                  <Video key={p.id} stream={p.stream} screen={p.sharing} className={p.sharing ? "order-first h-[56vh] sm:col-span-2" : call.people.some((o) => o.sharing) ? "h-36" : "min-h-48"}
+                    label={`${p.name}${p.host ? " (interviewer)" : ""}${p.sharing ? " · sharing screen" : ""}`} />
+                ))}
+                {!call.people.length && (
+                  <div className="flex flex-col items-center justify-center gap-3 rounded-xl bg-neutral-900 p-6 text-center text-neutral-300">
+                    <span className="h-3 w-3 animate-pulse rounded-full bg-voke-400" />
+                    <p className="text-lg font-medium text-white">Waiting for others to join...</p>
+                    <p className="text-sm">You are in the room. Keep this page open.</p>
+                  </div>
+                )}
+              </div>
+              <Video stream={call.local} muted off={call.cameraOff && !call.sharing} label={call.muted ? "You · muted" : "You"}
+                className="!absolute bottom-5 right-5 z-10 aspect-video w-28 shadow-2xl sm:w-52" />
+              <span className="absolute left-5 top-5 z-10 flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1 text-xs font-medium text-white">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />Recorded
+              </span>
+            </div>
+            {call.sharing && <p className="bg-voke-500/20 px-4 py-2 text-center text-sm text-white">Others now see your screen instead of your camera.</p>}
+            {call.error && <p role="alert" className="bg-red-500/20 px-4 py-2 text-center text-sm text-red-200">{call.error}</p>}
+            <div className="flex flex-wrap items-start justify-center gap-1 border-t border-white/10 px-2 py-3 sm:gap-2">
+              <CallButton icon={call.muted ? MicOff : Mic} label={call.muted ? "Unmute" : "Mute"} tone={call.muted ? RED : ""} onClick={() => call.toggle("audio")} />
+              <CallButton icon={call.cameraOff ? VideoOff : Camera} label={call.cameraOff ? "Camera on" : "Camera off"} tone={call.cameraOff ? RED : ""} onClick={() => call.toggle("video")} />
+              {!!navigator.mediaDevices?.getDisplayMedia && (
+                <CallButton icon={call.sharing ? MonitorX : MonitorUp} label={call.sharing ? "Stop sharing" : "Share screen"} tone={call.sharing ? "bg-voke-500 text-white" : ""} onClick={call.toggleShare} />
+              )}
+              <CallButton icon={LogOut} label="Leave" tone={info.isHost ? "" : RED} onClick={() => setJoined(false)} />
+              {info.isHost && <CallButton icon={PhoneOff} label="End interview and make report" tone={RED} onClick={() => endInterview()} />}
+            </div>
           </div>
           <InterviewTools messages={call.messages} onChat={chat} code={code} onCode={writeCode} />
         </section>
