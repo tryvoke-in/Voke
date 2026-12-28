@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ChevronDown, Copy, Download, Edit3, Mail, Trash2 } from "lucide-react";
+import { ChevronDown, Copy, Download, Edit3, Mail, Trash2, Video } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -67,15 +67,22 @@ const ICON = "h-9 w-9 text-muted-foreground hover:text-foreground";
 const LINK = "inline-flex items-center gap-1.5 rounded text-sm font-medium text-voke-600 hover:underline dark:text-voke-300";
 const dayOf = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 
-/** Booked times of every real-person interview, under the college's scheduled drives. */
-export function HumanInterviewList() {
+const isWaiting = (s: CollegeSlot) => s.status === "requested" && Date.parse(s.starts_at) > Date.now();
+
+/** Booked times of every real-person interview. Keeps loading while hidden, so its tab can show what needs confirming. */
+export function HumanInterviewList({ hidden, onCounts }: { hidden: boolean; onCounts: (counts: { total: number; waiting: number }) => void }) {
   const [plans, setPlans] = useState<InterviewPlan[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [links, setLinks] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState("");
   const [open, setOpen] = useState("");
 
-  const load = useCallback(() => listInterviewPlans().then(setPlans).catch((e) => toast.error(e.message)), []);
+  const load = useCallback(() => listInterviewPlans().then((list) => {
+    setPlans(list);
+    setLoaded(true);
+    onCounts({ total: list.length, waiting: list.flatMap((p) => p.slots).filter(isWaiting).length });
+  }).catch((e) => toast.error(e.message)), [onCounts]);
   useEffect(() => {
     load();
     const timer = setInterval(load, 30000);
@@ -106,26 +113,34 @@ export function HumanInterviewList() {
       decision === "confirm" ? "Saved." : "Time is free again.",
     );
 
-  if (!plans.length) return null;
+  if (hidden) return null;
   const edited = plans.find((p) => p.id === editing);
 
   return (
-    <section className="mt-6 overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(40,33,26,0.03)]">
-      <div className="p-4 md:p-5">
+    <section className="mt-5">
+      <div>
         <h2 className="text-base font-semibold">Interviews with a Real Interviewer</h2>
         <p className="mt-1 text-sm text-muted-foreground">Live video interviews. Students book a time and your interviewers join the call.</p>
       </div>
-      <ul className="divide-y divide-border border-t border-border">
+      {!plans.length && (
+        <div className="mt-4 rounded-2xl border border-dashed border-border bg-card px-6 py-16 text-center">
+          <h3 className="text-base font-semibold">{loaded ? "No Real Interviews Yet" : "Loading…"}</h3>
+          {loaded && <p className="mx-auto mt-2 max-w-sm text-sm text-muted-foreground">Click Schedule Interview and choose a real interviewer to set up the first one.</p>}
+        </div>
+      )}
+      <ul className="mt-4 space-y-3">
       {plans.map((plan) => {
         const booked = plan.slots.filter((s) => s.status !== "free");
-        const waiting = booked.filter((s) => s.status === "requested" && Date.parse(s.starts_at) > Date.now()).length;
+        const waiting = booked.filter(isWaiting).length;
         const over = !plan.slots.some((s) => Date.parse(s.starts_at) + plan.duration_min * 60_000 > Date.now());
         const status = waiting ? `${waiting} to confirm` : over ? "Completed" : "Active";
         const first = plan.slots[0], last = plan.slots[plan.slots.length - 1];
         return (
-          <li key={plan.id}>
-            <div className="grid gap-5 p-4 transition-colors hover:bg-muted/40 md:p-5 xl:grid-cols-[minmax(0,1fr)_280px_auto] xl:items-center xl:gap-8">
-              <div className="min-w-0">
+          <li key={plan.id} className="overflow-hidden rounded-2xl border border-border bg-card shadow-[0_1px_2px_rgba(40,33,26,0.03)] transition-all duration-200 hover:border-primary/30 hover:shadow-md">
+            <div className="grid gap-5 p-4 md:p-5 xl:grid-cols-[minmax(0,1fr)_280px_156px] xl:items-center xl:gap-8">
+              <div className="flex min-w-0 gap-4">
+                <span className={`hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl sm:flex ${TONES.info}`}><Video className="h-5 w-5" /></span>
+                <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <h3 className="break-words text-base font-semibold">{plan.role}</h3>
                   <Badge variant="outline" className={`border-transparent font-medium ${waiting ? TONES.warn : over ? TONES.neutral : TONES.good}`}>{status}</Badge>
@@ -139,6 +154,7 @@ export function HumanInterviewList() {
                 <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1">
                   <button type="button" className={LINK} onClick={() => copy(interviewLink(plan.id), "Student link copied.")}><Copy className="h-3.5 w-3.5" />Student link</button>
                   <button type="button" className={LINK} onClick={() => copy(panelLink(plan.id), "Interviewer link copied. They sign in with their official email.")}><Copy className="h-3.5 w-3.5" />Interviewer link</button>
+                </div>
                 </div>
               </div>
 
@@ -155,7 +171,7 @@ export function HumanInterviewList() {
                 ) : <p className="mt-2 text-sm text-muted-foreground">No bookings yet</p>}
               </div>
 
-              <div className="-ml-2 flex items-center gap-1 xl:ml-0">
+              <div className="-ml-2 flex items-center gap-1 xl:ml-0 xl:justify-end">
                 {booked.length > 0 && (
                   <Button size="icon" variant="ghost" className={ICON} title="Export results" aria-label="Export results" disabled={busy}
                     onClick={() => run(() => exportResults(plan), "Results downloaded.")}><Download /></Button>
