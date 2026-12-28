@@ -94,7 +94,7 @@ async function loadAllAmbassadors(supabaseAdmin: any): Promise<{
   return { list, usesDedicatedTable: false };
 }
 
-Deno.// Signups from a repeated device that no admin has approved
+// Signups from a repeated device that no admin has approved
 async function repeatDeviceUsers(admin: any): Promise<Set<string>> {
   const { data } = await admin
     .from("ambassador_device_checks")
@@ -105,7 +105,7 @@ async function repeatDeviceUsers(admin: any): Promise<Set<string>> {
   return new Set((data || []).map((r: any) => r.user_id));
 }
 
-serve(async (req: Request) => {
+Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
