@@ -102,17 +102,117 @@ function readEmails(value: unknown): string[] {
 const readBatches = (value: unknown): string[] =>
   Array.from(new Set<string>((Array.isArray(value) ? value : []).map((b: unknown) => short(b, 40)).filter(Boolean))).slice(0, 50);
 
-/** Changes who interviews and which batches may book. Times and bookings stay as they are. */
-export async function updatePlan(db: any, collegeId: string, input: Json) {
+/** The job, length and scores of an interview, checked the same way when it is made and when it is edited. */
+function readDetails(input: Json) {
+  const role = short(input?.role);
+  const interviewer = short(input?.interviewerName);
+  const duration = Number(input?.durationMin);
+  if (!role || !interviewer) throw new ApiError(400, "Enter the job role and the interviewer's name.");
+  if (!Number.isInteger(duration) || duration < 10 || duration > 180) {
+    throw new ApiError(400, "Interview length must be 10 to 180 minutes.");
+  }
+  const format = String(input?.format || "technical");
+  const criteria: string[] = format === "other"
+    ? Array.from(new Set<string>((Array.isArray(input?.criteria) ? input.criteria : []).map((c: unknown) => short(c, 40)).filter(Boolean)))
+    : Object.hasOwn(FORMATS, format) ? FORMATS[format] : [];
+  if (format === "other" && (criteria.length < 3 || criteria.length > 5)) {
+    throw new ApiError(400, "Type 3 to 5 different score names, separated by commas.");
+  }
+  if (!criteria.length) throw new ApiError(400, "Choose an interview type.");
+  return {
+    role, interviewer_name: interviewer, interviewer_emails: readEmails(input?.interviewerEmails), duration_min: duration, format, criteria,
+    allowed_batches: readBatches(input?.allowedBatches),
+  };
+}
+
+function readTimes(value: unknown): number[] {
+  const parsed = (Array.isArray(value) ? value : []).map((t) => Date.parse(String(t)));
+  if (parsed.some((t) => !Number.isFinite(t) || t <= Date.now())) throw new ApiError(400, "Every time slot must be in the future.");
+  return Array.from(new Set(parsed)).sort((a, b) => a - b);
+}
+
+/**
+ * Changes anything about an interview: its details, its free times (addTimes, removeSlotIds) and when a booked
+ * one happens (moves). The id stays, so links already sent keep working. Fields left out stay as they are.
+ */
+export async function updatePlan(db: any, mail: Mail, collegeId: string, input: Json) {
   const plan = await findPlan(db, input?.planId);
   if (plan.college_id !== collegeId) throw new ApiError(404, "Interview not found.");
-  const interviewer = short(input.interviewerName);
-  if (!interviewer) throw new ApiError(400, "Enter the interviewer's name.");
-  const { error } = await db.from(PLANS).update({
-    interviewer_name: interviewer, interviewer_emails: readEmails(input.interviewerEmails), allowed_batches: readBatches(input.allowedBatches),
-  }).eq("id", plan.id);
-  check(error, "update plan");
+  const details = readDetails({
+    role: plan.role, durationMin: plan.duration_min, format: plan.format, criteria: plan.criteria, ...input,
+  });
+  const slots = await slotsOf(db, [plan.id]);
+  const byId = new Map(slots.map((s) => [s.id, s]));
+  const adds = readTimes(input.addTimes);
+  const removeIds: string[] = Array.from(new Set<string>((Array.isArray(input.removeSlotIds) ? input.removeSlotIds : []).map(requireId)));
+  if (removeIds.some((id) => byId.get(id) && byId.get(id)!.status !== "free")) {
+    throw new ApiError(409, "Someone just booked a time you removed. Release that booking first.");
+  }
+  const moves = (Array.isArray(input.moves) ? input.moves : []).map((m: Json) => {
+    const slot = byId.get(requireId(m?.slotId));
+    if (!slot || slot.status === "free") throw new ApiError(409, "A booking you moved was released. Please refresh.");
+    if (Date.parse(slot.starts_at) <= Date.now() || slot.consent_at) throw new ApiError(409, "An interview that has started cannot be moved.");
+    return { slot, at: readTimes([m.startsAt])[0] };
+  }).filter((m: { slot: Json; at: number }) => m.at !== Date.parse(m.slot.starts_at));
+
+  const longest = Math.max(plan.duration_min, details.duration_min) * 60_000;
+  if (details.duration_min !== plan.duration_min && slots.some((s) => s.status === "confirmed" && !s.ended_at &&
+    Date.parse(s.starts_at) <= Date.now() && Date.now() < Date.parse(s.starts_at) + longest)) {
+    throw new ApiError(409, "An interview is going on now. Change the length after it ends.");
+  }
+  const kept = slots.filter((s) => !removeIds.includes(s.id));
+  if (moves.some((m: { slot: Json; at: number }) => kept.some((s) => s.id !== m.slot.id && Date.parse(s.starts_at) === m.at))) {
+    throw new ApiError(409, "You moved a booking onto a time that is already used. Remove that time first.");
+  }
+  if (kept.length + adds.length > MAX_SLOTS || kept.length + adds.length < 1) {
+    throw new ApiError(400, `An interview needs 1 to ${MAX_SLOTS} time slots.`);
+  }
+  if (adds.length || moves.length || details.duration_min > plan.duration_min) {
+    const movedTo = new Map(moves.map((m: { slot: Json; at: number }) => [m.slot.id, m.at]));
+    const ahead = [...kept.map((s) => (movedTo.get(s.id) as number) ?? Date.parse(s.starts_at)), ...adds]
+      .filter((t) => t + details.duration_min * 60_000 > Date.now()).sort((a, b) => a - b);
+    if (ahead.some((t, i) => i > 0 && t - ahead[i - 1] < details.duration_min * 60_000)) {
+      throw new ApiError(409, `Some times are less than ${details.duration_min} minutes apart. Remove or move them first.`);
+    }
+  }
+
+  if (removeIds.length) {
+    const wanted = removeIds.filter((id) => byId.has(id));
+    const { data, error } = await db.from(SLOTS).delete().in("id", wanted).eq("plan_id", plan.id).eq("status", "free").select("id");
+    check(error, "remove slots");
+    if ((data?.length || 0) < wanted.length) throw new ApiError(409, "Someone just booked a time you removed. Please check the times and save again.");
+  }
+  for (const { slot, at } of moves) {
+    const startsAt = new Date(at).toISOString();
+    const { data, error } = await db.from(SLOTS).update({ starts_at: startsAt, reminder_id: null })
+      .eq("id", slot.id).eq("student_email", slot.student_email).select("id");
+    if (error?.code === "23505") throw new ApiError(409, "You moved a booking onto a time that is already used. Remove that time first.");
+    check(error, "move booking");
+    if (!data?.length) throw new ApiError(409, "A booking you moved has changed. Please refresh.");
+    if (slot.reminder_id) await mail.cancel(slot.reminder_id);
+    const text = [`The ${details.role} interview moved from ${when(slot.starts_at)} to ${when(startsAt)}.`];
+    await mail.send(slot.student_email, `New time: ${details.role} interview`, text, `${SITE}/college/interview/${plan.id}`);
+    for (const interviewer of details.interviewer_emails) {
+      await mail.send(interviewer, `New time: ${details.role} interview with ${slot.student_name}`, text, `${SITE}/college/interviewer/${plan.id}`);
+    }
+    if (slot.status === "confirmed") await remind(db, mail, details.role, { ...slot, starts_at: startsAt });
+  }
+  if (adds.length) {
+    const { error } = await db.from(SLOTS).insert(adds.map((t) => ({ plan_id: plan.id, starts_at: new Date(t).toISOString() })));
+    if (error?.code === "23505") throw new ApiError(409, "One of the new times already exists. Please refresh.");
+    check(error, "add slots");
+  }
+  check((await db.from(PLANS).update(details).eq("id", plan.id)).error, "update plan");
   return { saved: true };
+}
+
+/** One email an hour before a confirmed interview. */
+async function remind(db: any, mail: Mail, role: string, slot: Json) {
+  const at = Date.parse(slot.starts_at) - 60 * 60_000;
+  if (at <= Date.now() || at >= Date.now() + 29 * 24 * 60 * 60_000) return;
+  const reminder = await mail.send(slot.student_email, `In 1 hour: ${role} interview`,
+    [`Your interview starts at ${when(slot.starts_at)}.`], roomLink(slot.id), new Date(at).toISOString());
+  if (reminder) check((await db.from(SLOTS).update({ reminder_id: reminder }).eq("id", slot.id)).error, "save reminder");
 }
 
 /** Every interviewer's own scores, for the results file. */
@@ -131,37 +231,13 @@ export async function planScores(db: any, collegeId: string, planId: unknown) {
 }
 
 export async function createPlan(db: any, college: Json, input: Json) {
-  const role = short(input?.role);
-  const interviewer = short(input?.interviewerName);
-  const duration = Number(input?.durationMin);
-  if (!role || !interviewer) throw new ApiError(400, "Enter the job role and the interviewer's name.");
-  if (!Number.isInteger(duration) || duration < 10 || duration > 180) {
-    throw new ApiError(400, "Interview length must be 10 to 180 minutes.");
-  }
-  const times: unknown[] = Array.isArray(input?.startTimes) ? input.startTimes : [];
-  const parsed = times.map((t) => Date.parse(String(t)));
-  if (parsed.some((t) => !Number.isFinite(t) || t <= Date.now())) {
-    throw new ApiError(400, "Every time slot must be in the future.");
-  }
-  const starts = Array.from(new Set(parsed)).sort((a, b) => a - b);
+  const details = readDetails(input);
+  const starts = readTimes(input?.startTimes);
   if (!starts.length || starts.length > MAX_SLOTS) {
     throw new ApiError(400, `Choose dates and hours that give 1 to ${MAX_SLOTS} time slots.`);
   }
-
-  const format = String(input?.format || "technical");
-  const criteria: string[] = format === "other"
-    ? Array.from(new Set<string>((Array.isArray(input?.criteria) ? input.criteria : []).map((c: unknown) => short(c, 40)).filter(Boolean)))
-    : Object.hasOwn(FORMATS, format) ? FORMATS[format] : [];
-  if (format === "other" && (criteria.length < 3 || criteria.length > 5)) {
-    throw new ApiError(400, "Type 3 to 5 different score names, separated by commas.");
-  }
-  if (!criteria.length) throw new ApiError(400, "Choose an interview type.");
-  const emails = readEmails(input?.interviewerEmails);
-  const { data: plan, error } = await db.from(PLANS).insert({
-    college_id: college.id, college_name: short(college.name, 200), role,
-    interviewer_name: interviewer, interviewer_emails: emails, duration_min: duration, format, criteria,
-    allowed_batches: readBatches(input?.allowedBatches),
-  }).select("*").single();
+  const { data: plan, error } = await db.from(PLANS)
+    .insert({ college_id: college.id, college_name: short(college.name, 200), ...details }).select("*").single();
   check(error, "create plan");
 
   const { error: slotError } = await db.from(SLOTS)
@@ -219,12 +295,7 @@ export async function decideSlot(db: any, mail: Mail, videos: Videos, collegeId:
     }
     await mail.send(student, `Confirmed: ${plan.role} interview`,
       [`Your interview with ${plan.interviewer_name} is confirmed for ${when(slot.starts_at)}.`, "The room opens 10 minutes early."], roomLink(slot.id));
-    const remind = Date.parse(slot.starts_at) - 60 * 60_000;
-    if (remind > Date.now() && remind < Date.now() + 29 * 24 * 60 * 60_000) {
-      const reminder = await mail.send(student, `In 1 hour: ${plan.role} interview`,
-        [`Your interview starts at ${when(slot.starts_at)}.`], roomLink(slot.id), new Date(remind).toISOString());
-      if (reminder) check((await db.from(SLOTS).update({ reminder_id: reminder }).eq("id", slot.id)).error, "save reminder");
-    }
+    await remind(db, mail, plan.role, slot);
   }
   return { saved: true };
 }
@@ -379,7 +450,7 @@ export async function viewPlan(db: any, planId: unknown, email: string, mayBook:
   const plan = await findPlan(db, planId);
   const student = await mayBook(plan.college_id);
   if (!student) {
-    throw new ApiError(403, `Please sign in with your ${plan.college_name} email. You are signed in as ${email}.`);
+    throw new ApiError(403, `${email} is not on the student list of ${plan.college_name}.`);
   }
   const slots = await slotsOf(db, [plan.id]);
   const allowed: string[] = plan.allowed_batches || [];

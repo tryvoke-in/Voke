@@ -1148,7 +1148,7 @@ export const ScheduleInterviewModal = ({
 
         {human && !existingDrive ? (
           <div className="min-h-0 flex-1 overflow-y-auto">
-            <div className="mx-auto max-w-4xl"><HumanInterviewForm onCreated={onClose} /></div>
+            <div className="mx-auto max-w-4xl"><HumanInterviewForm onDone={onClose} /></div>
           </div>
         ) : (
         <form

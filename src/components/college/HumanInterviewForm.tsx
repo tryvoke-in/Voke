@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { Briefcase, Calculator, Code2, Lightbulb, Megaphone, Palette, PencilLine, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -6,7 +6,7 @@ import { Calendar } from "@/components/ui/calendar";
 import BatchPicker from "@/components/college/BatchPicker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { buildStartTimes, createInterviewPlan, INTERVIEW_FORMATS, splitEmails } from "@/services/interviewService";
+import { buildStartTimes, createInterviewPlan, INTERVIEW_FORMATS, splitEmails, updateInterviewPlan, type InterviewPlan } from "@/services/interviewService";
 
 const MAX_SLOTS = 300;
 const ICONS = { technical: Code2, management: Briefcase, marketing: Megaphone, finance: Calculator, hr: Users, design: Palette, other: PencilLine };
@@ -36,29 +36,55 @@ function Choices({ label, options, value, onChange }: { label: string; options: 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 const dayName = (iso: string) => new Date(iso).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
 
-/** The "real interviewer" side of the Schedule Interview popup. */
-export function HumanInterviewForm({ onCreated }: { onCreated: () => void }) {
-  const [format, setFormat] = useState("technical");
-  const [criteria, setCriteria] = useState("");
-  const [role, setRole] = useState("");
-  const [interviewerName, setName] = useState("");
-  const [emails, setEmails] = useState("");
+const LENGTHS = [20, 30, 45, 60];
+/** A time in the form the date-and-time box uses, in the browser's time zone. */
+const forInput = (iso: string) => {
+  const d = new Date(iso);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+};
+
+/** Makes an interview with a real interviewer, or changes every part of an existing one when given its plan. */
+export function HumanInterviewForm({ plan, onDone }: { plan?: InterviewPlan; onDone: () => void }) {
+  const [format, setFormat] = useState(plan?.format || "technical");
+  const [criteria, setCriteria] = useState(plan?.format === "other" ? (plan.criteria || []).join(", ") : "");
+  const [role, setRole] = useState(plan?.role || "");
+  const [interviewerName, setName] = useState(plan?.interviewer_name || "");
+  const [emails, setEmails] = useState((plan?.interviewer_emails || []).join(", "));
   const [days, setDays] = useState<Date[]>([]);
   const [dayStart, setStart] = useState("10:00");
   const [dayEnd, setEnd] = useState("16:00");
-  const [durationMin, setDuration] = useState(30);
+  const [durationMin, setDuration] = useState(plan?.duration_min || 30);
   const [breakMin, setBreak] = useState(10);
   const [removed, setRemoved] = useState<Set<string>>(new Set());
-  const [allowedBatches, setBatches] = useState<string[]>([]);
+  const [allowedBatches, setBatches] = useState<string[]>(plan?.allowed_batches || []);
+  const [moved, setMoved] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
-  const all = useMemo(() => buildStartTimes({ days, dayStart, dayEnd, durationMin, breakMin }), [days, dayStart, dayEnd, durationMin, breakMin]);
+  const ahead = (plan?.slots || []).filter((slot) => Date.parse(slot.starts_at) > Date.now());
+  const bookings = ahead.filter((slot) => slot.status !== "free");
+  const timeOf = (slot: { id: string; starts_at: string }) => {
+    const chosen = moved[slot.id] ? Date.parse(moved[slot.id]) : NaN;
+    return Number.isFinite(chosen) ? chosen : Date.parse(slot.starts_at);
+  };
+  const freeIds = new Map(ahead.filter((slot) => slot.status === "free").map((slot) => [new Date(slot.starts_at).toISOString(), slot.id]));
+  const free = Array.from(freeIds.keys());
+  const near = (a: number, b: number) => Math.abs(a - b) < durationMin * 60000;
+  const taken = [...bookings.map(timeOf), ...free.filter((t) => !removed.has(t)).map((t) => Date.parse(t))];
+  // New times only fill the gaps between the times this interview already has.
+  const extra = buildStartTimes({ days, dayStart, dayEnd, durationMin, breakMin }).filter((t) => !freeIds.has(t) && !taken.some((k) => near(k, Date.parse(t))));
+  const all = [...free, ...extra].sort();
   const times = all.filter((t) => !removed.has(t));
-  const byDay = useMemo(() => {
-    const map = new Map<string, string[]>();
-    for (const t of all) map.set(dayName(t), [...(map.get(dayName(t)) || []), t]);
-    return Array.from(map);
-  }, [all]);
+  // The fewest free times to drop so the rest fit the length.
+  const keep = bookings.map(timeOf);
+  const clashing = free.filter((t) => {
+    if (removed.has(t)) return false;
+    if (keep.some((k) => near(k, Date.parse(t)))) return true;
+    keep.push(Date.parse(t));
+    return false;
+  });
+  const total = times.length + bookings.length;
+
+  const byDay = Array.from(all.reduce((map, t) => map.set(dayName(t), [...(map.get(dayName(t)) || []), t]), new Map<string, string[]>()));
   const today = new Date(new Date().setHours(0, 0, 0, 0));
 
   const toggle = (t: string) =>
@@ -68,13 +94,24 @@ export function HumanInterviewForm({ onCreated }: { onCreated: () => void }) {
       return next;
     });
 
-  const create = async (e: React.FormEvent) => {
+  const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
+    const details = { role, interviewerName, interviewerEmails: splitEmails(emails), allowedBatches, durationMin, format, criteria: criteria.split(",") };
     try {
-      await createInterviewPlan({ role, interviewerName, interviewerEmails: splitEmails(emails), allowedBatches, durationMin, startTimes: times, format, criteria: criteria.split(",") });
-      toast.success("Interview created. Copy its link from Scheduled Interviews and send it to students.");
-      onCreated();
+      if (plan) {
+        await updateInterviewPlan({
+          ...details, planId: plan.id,
+          addTimes: times.filter((t) => !freeIds.has(t)),
+          removeSlotIds: free.filter((t) => removed.has(t)).map((t) => freeIds.get(t)!),
+          moves: bookings.filter((b) => moved[b.id] && moved[b.id] !== forInput(b.starts_at)).map((b) => ({ slotId: b.id, startsAt: new Date(timeOf(b)).toISOString() })),
+        });
+        toast.success("Changes saved. Your links are the same.");
+      } else {
+        await createInterviewPlan({ ...details, startTimes: times });
+        toast.success("Interview created. Copy its link from Scheduled Interviews and send it to students.");
+      }
+      onDone();
     } catch (err) {
       toast.error((err as Error).message);
     }
@@ -82,7 +119,7 @@ export function HumanInterviewForm({ onCreated }: { onCreated: () => void }) {
   };
 
   return (
-    <form onSubmit={create} className="min-w-0 space-y-6 p-6">
+    <form onSubmit={save} className="min-w-0 space-y-6 p-6">
       <div className={SECTION}>
         <span className={HEADING}>Interview type</span>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -98,6 +135,9 @@ export function HumanInterviewForm({ onCreated }: { onCreated: () => void }) {
         </div>
         {format === "other" && (
           <Input required aria-label="Score names" placeholder="3 to 5 score names, with commas" value={criteria} onChange={(e) => setCriteria(e.target.value)} />
+        )}
+        {plan?.slots.some((slot) => slot.report) && format !== plan.format && (
+          <p className="text-xs text-muted-foreground">Reports already made keep their old scores.</p>
         )}
       </div>
 
@@ -121,8 +161,22 @@ export function HumanInterviewForm({ onCreated }: { onCreated: () => void }) {
         <BatchPicker value={allowedBatches} onChange={setBatches} />
       </div>
 
+      {bookings.length > 0 && (
+        <div className={SECTION}>
+          <span className={HEADING}>Booked interviews</span>
+          <p className="text-xs text-muted-foreground">Change the date or time to move a booking, then tell the student. To cancel one, use Release in the bookings list.</p>
+          {bookings.map((b) => (
+            <div key={b.id} className="flex flex-wrap items-center justify-between gap-2">
+              <span className="min-w-0 break-words text-sm font-medium">{b.student_name || b.student_email}</span>
+              <Input type="datetime-local" required className="w-full sm:w-60" aria-label={`Time for ${b.student_name || b.student_email}`}
+                min={forInput(new Date().toISOString())} value={moved[b.id] ?? forInput(b.starts_at)} onChange={(e) => setMoved({ ...moved, [b.id]: e.target.value })} />
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className={SECTION}>
-        <span className={HEADING}>Schedule</span>
+        <span className={HEADING}>{plan ? "Length and more times" : "Schedule"}</span>
         <div className="grid gap-4 md:grid-cols-[auto_1fr]">
           <div className="justify-self-center rounded-xl border border-border bg-card">
             <Calendar mode="multiple" selected={days} onSelect={(d) => setDays(d || [])} disabled={{ before: today }} />
@@ -138,16 +192,22 @@ export function HumanInterviewForm({ onCreated }: { onCreated: () => void }) {
                 <Input id="hi-end" type="time" required value={dayEnd} onChange={(e) => setEnd(e.target.value)} />
               </div>
             </div>
-            <Choices label="Interview length" options={[20, 30, 45, 60]} value={durationMin} onChange={setDuration} />
+            <Choices label="Interview length" options={LENGTHS.includes(durationMin) ? LENGTHS : [...LENGTHS, durationMin].sort((a, b) => a - b)} value={durationMin} onChange={setDuration} />
             <Choices label="Break between" options={[0, 5, 10, 15]} value={breakMin} onChange={setBreak} />
           </div>
         </div>
       </div>
 
       <div className={SECTION}>
-        <span className={HEADING}>Time slots</span>
+        <span className={HEADING}>{plan ? "Free times" : "Time slots"}</span>
         {!byDay.length && <p className="text-sm text-muted-foreground">Pick one or more dates on the calendar.</p>}
         {byDay.length > 0 && <p className="text-xs text-muted-foreground">Click a time to remove it, for example a lunch break.</p>}
+        {clashing.length > 0 && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-500/15 p-3 text-sm text-amber-800 dark:text-amber-300">
+            {clashing.length} free {clashing.length === 1 ? "time does" : "times do"} not fit {durationMin}-minute interviews.
+            <Button type="button" size="sm" variant="outline" onClick={() => setRemoved(new Set([...removed, ...clashing]))}>Remove times that do not fit</Button>
+          </div>
+        )}
         <div className="max-h-56 space-y-3 overflow-y-auto">
           {byDay.map(([day, slots]) => (
             <div key={day} className="flex flex-wrap items-center gap-2">
@@ -165,10 +225,12 @@ export function HumanInterviewForm({ onCreated }: { onCreated: () => void }) {
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
         <p className="text-sm text-muted-foreground">
-          {times.length > MAX_SLOTS ? `Too many slots (limit ${MAX_SLOTS}).` : `${times.length} slots · ${days.length} ${days.length === 1 ? "day" : "days"} · students book one each`}
+          {total > MAX_SLOTS ? `Too many slots (limit ${MAX_SLOTS}).`
+            : plan ? `${times.length} free · ${bookings.length} booked · links stay the same`
+              : `${times.length} slots · ${days.length} ${days.length === 1 ? "day" : "days"} · students book one each`}
         </p>
-        <Button type="submit" disabled={busy || !times.length || times.length > MAX_SLOTS}>
-          {busy ? "Creating..." : "Create booking link"}
+        <Button type="submit" disabled={busy || (!plan && !times.length) || total > MAX_SLOTS || clashing.length > 0}>
+          {plan ? (busy ? "Saving..." : "Save changes") : busy ? "Creating..." : "Create booking link"}
         </Button>
       </div>
     </form>

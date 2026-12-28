@@ -3,11 +3,12 @@ import { toast } from "sonner";
 import { ChevronDown, Copy, Download, Edit3, Mail, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import BatchPicker from "@/components/college/BatchPicker";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { HumanInterviewForm } from "@/components/college/HumanInterviewForm";
 import { Input } from "@/components/ui/input";
 import {
   decideInterviewSlot, deleteInterviewPlan, formatSlot,
-  interviewLink, interviewScores, panelLink, splitEmails, updateInterviewPlan, listInterviewPlans, type CollegeSlot, type InterviewPlan,
+  interviewLink, interviewScores, panelLink, listInterviewPlans, type CollegeSlot, type InterviewPlan,
 } from "@/services/interviewService";
 
 const roomPage = (slotId: string) => `${window.location.origin}/college/interview-room/${slotId}`;
@@ -52,26 +53,6 @@ async function exportResults(plan: InterviewPlan) {
   XLSX.writeFile(book, `${plan.role.replace(/[^\w -]+/g, "").trim() || "Interview"} results.xlsx`);
 }
 
-function EditPlan({ plan, busy, onSave }: { plan: InterviewPlan; busy: boolean; onSave: (input: Parameters<typeof updateInterviewPlan>[0]) => void }) {
-  const [name, setName] = useState(plan.interviewer_name);
-  const [emails, setEmails] = useState((plan.interviewer_emails || []).join(", "));
-  const [batches, setBatches] = useState(plan.allowed_batches || []);
-  return (
-    <form className="space-y-3 rounded-lg border bg-muted/40 p-3 text-sm" onSubmit={(e) => {
-      e.preventDefault();
-      onSave({ planId: plan.id, interviewerName: name, interviewerEmails: splitEmails(emails), allowedBatches: batches });
-    }}>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="space-y-1 font-medium">Interviewer names<Input required value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <label className="space-y-1 font-medium">Official emails (1 to 5)<Input required value={emails} onChange={(e) => setEmails(e.target.value)} /></label>
-      </div>
-      <p className="text-xs text-muted-foreground">Someone you remove can no longer open these interviews. Their notes and scores stay.</p>
-      <BatchPicker value={batches} onChange={setBatches} />
-      <Button size="sm" type="submit" disabled={busy}>Save changes</Button>
-    </form>
-  );
-}
-
 const TONES = {
   good: "bg-voke-100 text-voke-600 dark:bg-voke-400/15 dark:text-voke-300",
   info: "bg-sky-500/15 text-sky-800 dark:text-sky-300",
@@ -106,7 +87,6 @@ export function HumanInterviewList() {
     try {
       await action();
       toast.success(done);
-      setEditing("");
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -127,6 +107,7 @@ export function HumanInterviewList() {
     );
 
   if (!plans.length) return null;
+  const edited = plans.find((p) => p.id === editing);
 
   return (
     <section className="mt-6 overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(40,33,26,0.03)]">
@@ -185,8 +166,7 @@ export function HumanInterviewList() {
                       `Hello,\n\nYou are on the interview panel for ${plan.role}. Sign in with this email address to see the times and join:\n${panelLink(plan.id)}`)}><Mail /></a>
                   </Button>
                 )}
-                <Button size="icon" variant="ghost" className={ICON} title="Edit" aria-label="Edit" aria-expanded={editing === plan.id}
-                  onClick={() => setEditing(editing === plan.id ? "" : plan.id)}><Edit3 /></Button>
+                <Button size="icon" variant="ghost" className={ICON} title="Edit" aria-label="Edit" onClick={() => setEditing(plan.id)}><Edit3 /></Button>
                 <Button size="icon" variant="ghost" title="Delete" aria-label="Delete" disabled={busy}
                   className="h-9 w-9 text-muted-foreground hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400"
                   onClick={() => window.confirm("Delete this interview and all its bookings?") &&
@@ -194,11 +174,6 @@ export function HumanInterviewList() {
               </div>
             </div>
 
-            {editing === plan.id && (
-              <div className="border-t border-border p-4 md:p-5">
-                <EditPlan plan={plan} busy={busy} onSave={(input) => run(() => updateInterviewPlan(input), "Changes saved.")} />
-              </div>
-            )}
             {open === plan.id && booked.length > 0 && <div className="divide-y divide-border border-t border-border bg-muted/30 px-4 md:px-5">
             {booked.map((slot) => (
               <div key={slot.id} className="flex flex-wrap items-center gap-2 py-3 text-sm">
@@ -241,6 +216,15 @@ export function HumanInterviewList() {
         );
       })}
       </ul>
+      <Dialog open={!!edited} onOpenChange={(isOpen) => !isOpen && setEditing("")}>
+        <DialogContent className="max-h-[92vh] max-w-4xl gap-0 overflow-y-auto p-0">
+          <div className="border-b border-border p-6 pr-12">
+            <DialogTitle>Edit interview</DialogTitle>
+            <DialogDescription className="mt-1">Change anything here. The links you already sent keep working.</DialogDescription>
+          </div>
+          {edited && <HumanInterviewForm key={edited.id} plan={edited} onDone={() => { setEditing(""); load(); }} />}
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

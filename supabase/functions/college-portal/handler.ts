@@ -1078,7 +1078,7 @@ export async function handleCollegeRequest(body: Json, deps: Deps): Promise<Json
     case "create_interview_plan":
       return interviews.createPlan(db, college, body.plan);
     case "update_interview_plan":
-      return interviews.updatePlan(db, college.id, body);
+      return interviews.updatePlan(db, deps.mail, college.id, body);
     case "interview_scores":
       return interviews.planScores(db, college.id, body.planId);
     case "delete_interview_plan":
