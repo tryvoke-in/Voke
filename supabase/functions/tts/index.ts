@@ -1,7 +1,7 @@
 // AI voice for college interviews. Each interview keeps one voice from start to end.
 import { requireUser, rateLimit, tooManyRequests, jsonResponse } from "../_shared/auth.ts";
 import { redisPipeline } from "../_shared/upstash-redis.ts";
-import { VOICES, Voice, takeSeat, seatedVoice, keepSeat, freeSeat, countSpoken, countError, usage } from "./seats.ts";
+import { VOICES, Voice, takeSeat, seatedVoice, keepSeat, freeSeat, countSpoken, countError, usage, bookRequest, lowerLimit } from "./seats.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -40,15 +40,21 @@ async function usableVoices(): Promise<Voice[]> {
 }
 
 // The whole sentence must arrive within the time given
-async function sayWith(voice: Voice, text: string, ms: number): Promise<ArrayBuffer | null> {
+async function sayWith(voice: Voice, text: string, ms: number, backup = false): Promise<ArrayBuffer | null> {
+  // No room within the limit: not an error, the caller uses another voice
+  const release = await bookRequest(voice, backup ? 0 : 1000, backup);
+  if (!release) return null;
   try {
     const res = await providers[voice].speak(Deno.env.get(providers[voice].key)!, text, AbortSignal.timeout(ms));
     if (res.ok) return await res.arrayBuffer();
+    if (res.status === 429) await lowerLimit(voice);
     console.warn(`tts: ${voice} answered ${res.status}`);
-    const seconds = res.status === 402 || res.status === 401 || res.status === 403 ? 21600 : res.status === 429 ? 60 : 0;
+    const seconds = res.status === 402 || res.status === 401 || res.status === 403 ? 21600 : res.status === 429 ? 15 : 0;
     if (seconds) await redisPipeline([["SET", restKey(voice), "1", "EX", String(seconds)]]);
   } catch (e) {
     console.warn(`tts: ${voice} failed: ${(e as Error).message}`);
+  } finally {
+    await release();
   }
   await countError(voice);
   return null;
@@ -88,24 +94,23 @@ Deno.serve(async (req) => {
   // The seated voice speaks. Only if it breaks does the student move, once, to
   // another free voice and stay there.
   // Everything fits inside the 4 seconds the page waits. The seated voice has
-  // 3.2 s; a backup starts early (at 1.5 s, or at once on an error) so it is
-  // ready if needed. The voice only changes when the seated one truly fails.
+  // 3.2 s; a backup starts when it is unusually slow (2.2 s), or at once on an
+  // error. The voice only changes when the seated one truly fails.
+  const began = Date.now();
   const main = sayWith(voice, text, 3200);
-  const early = await Promise.race([main, new Promise<"slow">((r) => setTimeout(() => r("slow"), 1500))]);
+  const early = await Promise.race([main, new Promise<"slow">((r) => setTimeout(() => r("slow"), 2200))]);
   let audio = early === "slow" ? null : early;
   if (!audio) {
     const other = (await usableVoices()).find((v) => v !== voice);
-    const spare = other ? sayWith(other, text, 2000) : Promise.resolve(null);
+    const spare = other ? sayWith(other, text, 3700 - (Date.now() - began), true) : Promise.resolve(null);
     audio = await main;
     if (!audio) {
       audio = await spare;
       voice = audio && other ? await takeSeat(user, Number(minutes) || 30, [other]) : null;
     }
   }
-  if (!voice || !audio) {
-    await freeSeat(user);
-    return reply({ error: "No AI voice available" }, 503);
-  }
+  // The seat is kept: one missed sentence must not cost the student the voice
+  if (!voice || !audio) return reply({ error: "No AI voice available" }, 503);
   await countSpoken(voice, text.length);
   return new Response(audio, { headers: { ...corsHeaders, "Content-Type": "audio/mpeg" } });
 });
