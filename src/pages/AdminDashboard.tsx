@@ -33,6 +33,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "sonner";
 import { TractionChartWidget } from "@/components/admin/TractionChartWidget";
 import { InfluencerCampaignsTab } from "@/components/admin/InfluencerCampaignsTab";
+import { DeviceFlagsCard } from "@/components/admin/DeviceFlagsCard";
 import { CampusAmbassadorsTab } from "@/components/admin/CampusAmbassadorsTab";
 import { fetchPlatformInterviewStats, getISTDateKey, PlatformModuleBreakdown } from "@/services/adminInterviewStatsService";
 
@@ -1286,6 +1287,7 @@ const AdminDashboard = () => {
 
             {activeTab === "ambassadors" && (
               <div>
+                <DeviceFlagsCard />
                 <CampusAmbassadorsTab
                   activities={activities}
                   users={users}

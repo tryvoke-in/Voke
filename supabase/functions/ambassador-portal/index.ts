@@ -94,6 +94,17 @@ async function loadAllAmbassadors(supabaseAdmin: any): Promise<{
   return { list, usesDedicatedTable: false };
 }
 
+// Signups from a repeated device that no admin has approved
+async function repeatDeviceUsers(admin: any): Promise<Set<string>> {
+  const { data } = await admin
+    .from("ambassador_device_checks")
+    .select("user_id")
+    .eq("flagged", true)
+    .eq("approved", false)
+    .limit(5000);
+  return new Set((data || []).map((r: any) => r.user_id));
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
@@ -365,7 +376,10 @@ Deno.serve(async (req: Request) => {
         }
       }
 
-      const finalReferrals = Array.from(refMap.values()).map((r) => {
+      const notCounted = await repeatDeviceUsers(supabaseAdmin);
+      const finalReferrals = Array.from(refMap.values())
+        .filter((r) => r.status === "paid" || !notCounted.has(r.referred_user_id))
+        .map((r) => {
         const copy = { ...r };
         delete copy.referred_email; // keep privacy in ambassador portal; expose masked email
         return copy;
@@ -937,7 +951,7 @@ Deno.serve(async (req: Request) => {
       if (usesDedicatedTable) {
         const { data } = await supabaseAdmin
           .from("ambassador_referrals")
-          .select("referral_code, status");
+          .select("referral_code, status, referred_user_id");
         allRefs = data || [];
       } else {
         const { data } = await supabaseAdmin
@@ -950,6 +964,9 @@ Deno.serve(async (req: Request) => {
           })
           .filter(Boolean);
       }
+
+      const skipped = await repeatDeviceUsers(supabaseAdmin);
+      allRefs = allRefs.filter((r) => r.status === "paid" || !skipped.has(r.referred_user_id));
 
       const activeList = list.filter((a) => a.status === "active");
       const rows = activeList.map((a) => {
