@@ -1,9 +1,11 @@
+import { ADMIN_EMAILS } from "@/config/admin";
+
+// Every admin gets Dev Tools, plus the testers listed here
 export const AUTHORIZED_EMAILS = [
+  ...ADMIN_EMAILS,
   'anurag50434411@gmail.com',
-  'nikhilbhor201@gmail.com',
   'priyanshu.sharmaiia@gmail.com',
   '24_nikhil.bhor@ges-coengg.org',
-  'ompawar396@gmail.com',
   'lakshayatwork06@gmail.com'
 ];
 
