@@ -25,7 +25,8 @@ import AICoachChat from "@/components/AICoachChat";
 import ResumeAnalyzer from "@/components/ResumeAnalyzer";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { loadUserProfileContext, extractGithubUsername, fetchUserGithubRepos } from "@/utils/profileContext";
-import { collegeService } from "@/services/collegeService";
+import { asSessionRow, collegeService, type MyCollegeResult } from "@/services/collegeService";
+import MyCollegeResults from "@/components/college/MyCollegeResults";
 
 interface ExperienceItem {
   id: string;
@@ -894,6 +895,7 @@ const Profile = () => {
     peerSessions: 0,
   });
   const [recentActivity, setRecentActivity] = useState<any[]>([]);
+  const [collegeResults, setCollegeResults] = useState<MyCollegeResult[]>([]);
   const [skillGaps, setSkillGaps] = useState<any[]>([]);
 
 
@@ -1063,14 +1065,15 @@ const Profile = () => {
 
   const loadStats = async (userId: string) => {
     try {
-      const [college, textRes, videoRes, peerRes] = await Promise.all([
-        collegeService.getMyResultRowsAsync(),
+      const [collegeReports, textRes, videoRes, peerRes] = await Promise.all([
+        collegeService.getMyResultsAsync().catch((err) => { console.warn("Could not load your college reports:", err); return []; }),
         supabase.from("interview_sessions").select("overall_score, status, completed_at").eq("user_id", userId),
         supabase.from("video_interview_sessions").select("overall_score, status, analyzed_at").eq("user_id", userId),
         supabase.from("peer_interview_sessions").select("*").or(`host_user_id.eq.${userId},guest_user_id.eq.${userId}`)
       ]);
 
-      const text = [...(textRes.data || []), ...college];
+      setCollegeResults(collegeReports);
+      const text = [...(textRes.data || []), ...collegeReports.map(asSessionRow)];
       const video = videoRes.data || [];
       const peer = (peerRes.data || []).filter((p: any) => p.status === 'completed');
 
@@ -1673,6 +1676,8 @@ const Profile = () => {
                   {/* ANALYTICS TAB */}
                   <TabsContent value="analytics" className="space-y-6 outline-none">
                     <InterviewAnalytics userId={profile?.id || ""} />
+
+                    <MyCollegeResults results={collegeResults} />
 
                     {/* Recent Activity Card */}
                     <Card className="bg-card/50 backdrop-blur-xl border border-border/50 rounded-2xl shadow-sm">

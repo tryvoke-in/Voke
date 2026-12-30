@@ -1,5 +1,4 @@
 import MyInterviewsCard from "@/components/college/MyInterviewsCard";
-import MyCollegeResults from "@/components/college/MyCollegeResults";
 import { useEffect, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
@@ -27,7 +26,7 @@ import { DailyQuestionWidget } from "@/components/dashboard/DailyQuestionWidget"
 import { WeeklyGoals } from "@/components/dashboard/WeeklyGoals";
 import { InterviewCalendarWidget } from "@/components/dashboard/InterviewCalendarWidget";
 import { CompactAICoach } from "@/components/dashboard/CompactAICoach";
-import { collegeService, asSessionRow, type MyCollegeResult } from "@/services/collegeService";
+import { collegeService, asSessionRow } from "@/services/collegeService";
 
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -64,7 +63,6 @@ const Dashboard = () => {
   const [profile, setProfile] = useState<any>(null);
   const [sessions, setSessions] = useState<any[]>([]);
   const [allSessions, setAllSessions] = useState<any[]>([]);
-  const [collegeResults, setCollegeResults] = useState<MyCollegeResult[]>([]);
   const [communityPulsePosts, setCommunityPulsePosts] = useState<any[]>([]);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -366,7 +364,6 @@ const Dashboard = () => {
 
       // College AI interviews are saved with the college, so they are fetched and counted separately.
       collegeReports.then((results) => {
-        setCollegeResults(results);
         if (!results.length) return;
         const college = results.map(asSessionRow);
         const everything = newestFirst([...allActivity, ...college]);
@@ -733,7 +730,6 @@ const Dashboard = () => {
               <div className="lg:col-span-8 space-y-8">
                 <CodingProfilesDialog profile={profile} onUpdate={() => loadData(true)} />
                 <MyInterviewsCard />
-                <MyCollegeResults results={collegeResults} />
 
                 {/* Hero Section */}
                 <motion.div
