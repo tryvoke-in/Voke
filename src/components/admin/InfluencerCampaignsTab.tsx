@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { AdminStat } from "@/components/admin/AdminStat";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -628,36 +629,29 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
   const getMediumBadgeClass = (medium: string) => {
     const m = medium.toLowerCase();
     if (m.includes("instagram") || m.includes("reel") || m.includes("story")) {
-      return "bg-pink-500/10 text-pink-400 border-pink-500/20";
+      return "bg-muted text-muted-foreground border-border";
     }
     if (m.includes("youtube") || m.includes("video")) {
-      return "bg-red-500/10 text-red-400 border-red-500/20";
+      return "bg-red-500/10 text-red-700 dark:text-red-400 border-red-500/20";
     }
     if (m.includes("linkedin")) {
-      return "bg-blue-500/10 text-blue-400 border-blue-500/20";
+      return "bg-muted text-muted-foreground border-border";
     }
     if (m.includes("twitter") || m.includes("x")) {
-      return "bg-zinc-500/10 text-zinc-300 border-zinc-500/20";
+      return "bg-muted text-foreground/80 border-border";
     }
     if (m.includes("telegram")) {
-      return "bg-cyan-500/10 text-cyan-400 border-cyan-500/20";
+      return "bg-muted text-muted-foreground border-border";
     }
-    return "bg-sky-500/10 text-sky-400 border-sky-500/20";
+    return "bg-primary/10 text-primary border-primary/30";
   };
 
   return (
     <div className="space-y-8 animate-in fade-in duration-300">
       {/* ================= TOP NAVIGATION & HEADER ================= */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 bg-white/5 border border-white/10 p-5 rounded-2xl backdrop-blur-xl">
+      <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
-          <div className="flex items-center gap-2">
-            <Megaphone className="w-5 h-5 text-sky-400" />
-            <h2 className="text-xl font-bold text-white tracking-tight">Influencer & Campaign Tracking</h2>
-            <Badge className="bg-sky-500/20 text-sky-300 border border-sky-500/30 font-medium text-xs">
-              Live Attribution
-            </Badge>
-          </div>
-          <p className="text-xs text-gray-400 mt-1">
+          <p className="text-sm text-muted-foreground max-w-md">
             Add influencers, generate custom links, and select any creator to view dedicated real-time insights, sign-ups, and user conversions.
           </p>
         </div>
@@ -669,17 +663,17 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
               value={selectedSource || "all"}
               onValueChange={(val) => setSelectedSource(val === "all" ? null : val)}
             >
-              <SelectTrigger className="bg-black/40 border-white/10 text-white text-xs rounded-xl h-9">
+              <SelectTrigger className="bg-muted/50 border-border text-foreground text-xs rounded-lg h-9">
                 <SelectValue placeholder="All Creators (Overview)" />
               </SelectTrigger>
-              <SelectContent className="bg-zinc-950 border-white/10 text-white">
+              <SelectContent className="bg-card border-border text-foreground">
                 <SelectItem value="all">
-                  <span className="font-semibold text-sky-400">📊 All Influencers (Overview)</span>
+                  <span className="font-semibold text-primary">All Influencers (Overview)</span>
                 </SelectItem>
                 {influencerMap.map((inf) => (
                   <SelectItem key={inf.source} value={inf.source}>
                     <span className="font-medium">{inf.displayName}</span>
-                    <span className="text-[11px] text-gray-500 ml-1.5 font-mono">(@{inf.source})</span>
+                    <span className="text-[11px] text-muted-foreground ml-1.5 font-mono">(@{inf.source})</span>
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -687,7 +681,7 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
           </div>
 
           {/* Time range selector */}
-          <div className="flex items-center bg-black/40 border border-white/10 rounded-xl p-1">
+          <div className="flex items-center bg-muted/50 border border-border rounded-lg p-1">
             {[
               { id: "24h", label: "24h" },
               { id: "7d", label: "7 Days" },
@@ -699,8 +693,8 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
                 onClick={() => setTimeRange(t.id as any)}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
                   timeRange === t.id
-                    ? "bg-sky-600 text-white shadow-md shadow-sky-600/30"
-                    : "text-gray-400 hover:text-white"
+                    ? "bg-primary text-primary-foreground shadow-md "
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
                 {t.label}
@@ -714,7 +708,7 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
               size="sm"
               onClick={onRefresh}
               disabled={isLoading}
-              className="border-white/10 bg-white/5 hover:bg-white/10 text-gray-200 text-xs h-9"
+              className="border-border bg-muted/50 hover:bg-muted text-foreground text-xs h-9"
             >
               <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isLoading ? "animate-spin" : ""}`} />
               Refresh
@@ -725,7 +719,7 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
             variant="outline"
             size="sm"
             onClick={handleExportCSV}
-            className="border-white/10 bg-white/5 hover:bg-white/10 text-gray-200 text-xs h-9"
+            className="border-border bg-muted/50 hover:bg-muted text-foreground text-xs h-9"
           >
             <Download className="w-3.5 h-3.5 mr-1.5" />
             Export CSV
@@ -735,7 +729,7 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
           <Button
             size="sm"
             onClick={() => setIsAddModalOpen(true)}
-            className="bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold shadow-lg shadow-sky-600/20 h-9"
+            className="bg-primary hover:bg-primary text-primary-foreground text-xs font-semibold   h-9"
           >
             <Plus className="w-4 h-4 mr-1.5" />
             Add Influencer
@@ -747,52 +741,52 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
       {currentInfluencer ? (
         <div className="space-y-6 animate-in fade-in duration-200">
           {/* Header Banner for Selected Creator */}
-          <div className="bg-gradient-to-r from-sky-950/40 via-purple-950/20 to-black/40 border border-sky-500/20 p-6 rounded-2xl relative overflow-hidden backdrop-blur-xl">
+          <div className="bg-card    border border-primary/30 p-6 rounded-xl relative overflow-hidden ">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="flex items-center gap-4">
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => setSelectedSource(null)}
-                  className="border-white/10 bg-white/5 hover:bg-white/10 text-gray-300 text-xs h-9 rounded-xl shrink-0"
+                  className="border-border bg-muted/50 hover:bg-muted text-foreground/80 text-xs h-9 rounded-lg shrink-0"
                 >
                   <ArrowLeft className="w-3.5 h-3.5 mr-1.5" />
                   All Creators
                 </Button>
 
-                <div className="w-12 h-12 rounded-2xl bg-sky-500/20 border border-sky-500/40 flex items-center justify-center text-sky-400 font-bold text-xl shadow-lg shadow-sky-500/20 shrink-0">
+                <div className="w-12 h-12 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center text-primary font-bold text-xl   shrink-0">
                   {currentInfluencer.displayName.charAt(0).toUpperCase()}
                 </div>
 
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-xl font-extrabold text-white tracking-tight">
+                    <h3 className="text-xl font-semibold text-foreground tracking-tight">
                       {currentInfluencer.displayName}
                     </h3>
-                    <Badge variant="outline" className="font-mono text-xs border-sky-500/30 text-sky-300">
+                    <Badge variant="outline" className="font-mono text-xs border-primary/30 text-primary">
                       @{currentInfluencer.source}
                     </Badge>
                     {currentInfluencer.totalVisits > 0 ? (
-                      <Badge className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px]">
+                      <Badge className="bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px]">
                         <CheckCircle2 className="w-3 h-3 mr-1" />
                         Active Traffic
                       </Badge>
                     ) : (
-                      <Badge variant="outline" className="bg-amber-500/10 text-amber-300 border border-amber-500/30 text-[10px]">
+                      <Badge variant="outline" className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/30 text-[10px]">
                         <Clock className="w-3 h-3 mr-1" />
                         Awaiting Clicks
                       </Badge>
                     )}
                     {currentInfluencer.isSaved && (
-                      <Badge variant="outline" className="text-[10px] border-white/10 text-gray-400">
+                      <Badge variant="outline" className="text-[10px] border-border text-muted-foreground">
                         Saved Partner
                       </Badge>
                     )}
                   </div>
 
-                  <p className="text-xs text-gray-400 mt-1">
-                    Campaign: <span className="text-gray-200 font-semibold">{currentInfluencer.campaigns.join(", ") || "General"}</span> • Channel:{" "}
-                    <span className="text-gray-200 capitalize">{currentInfluencer.mediums.join(", ").replace(/_/g, " ")}</span>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Campaign: <span className="text-foreground font-semibold">{currentInfluencer.campaigns.join(", ") || "General"}</span> • Channel:{" "}
+                    <span className="text-foreground capitalize">{currentInfluencer.mediums.join(", ").replace(/_/g, " ")}</span>
                     {currentInfluencer.firstSeen && ` • First active: ${new Date(currentInfluencer.firstSeen).toLocaleDateString("en-GB")}`}
                   </p>
                 </div>
@@ -805,7 +799,7 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
                     variant="ghost"
                     size="sm"
                     onClick={(e) => handleDeleteInfluencer(currentInfluencer.source, e)}
-                    className="text-gray-400 hover:text-red-400 hover:bg-red-500/10 text-xs h-9"
+                    className="text-muted-foreground hover:text-red-700 dark:hover:text-red-400 hover:bg-red-500/10 text-xs h-9"
                   >
                     <Trash2 className="w-3.5 h-3.5 mr-1" />
                     Remove
@@ -816,24 +810,24 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
 
             {/* Notes banner if present */}
             {currentInfluencer.notes && (
-              <div className="mt-4 pt-3 border-t border-white/10 text-xs text-gray-300 flex items-start gap-2">
-                <span className="font-semibold text-gray-400 shrink-0">Agreement / Notes:</span>
+              <div className="mt-4 pt-3 border-t border-border text-xs text-foreground/80 flex items-start gap-2">
+                <span className="font-semibold text-muted-foreground shrink-0">Agreement / Notes:</span>
                 <span>{currentInfluencer.notes}</span>
               </div>
             )}
           </div>
 
           {/* Dedicated UTM Tracking Links for This Influencer */}
-          <Card className="bg-white/5 border-white/10 shadow-xl">
-            <CardHeader className="pb-3 border-b border-white/5">
+          <Card className="bg-muted/50 border-border ">
+            <CardHeader className="pb-3 border-b border-border">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <LinkIcon className="w-4 h-4 text-sky-400" />
-                  <CardTitle className="text-sm font-bold text-white">
+                  <LinkIcon className="w-4 h-4 text-primary" />
+                  <CardTitle className="text-sm font-bold text-foreground">
                     Official Tracking Links for {currentInfluencer.displayName}
                   </CardTitle>
                 </div>
-                <span className="text-[11px] text-gray-400">Give either link to the creator</span>
+                <span className="text-[11px] text-muted-foreground">Give either link to the creator</span>
               </div>
             </CardHeader>
 
@@ -851,28 +845,28 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
                 return (
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                     {/* Link 1: Full UTM Link */}
-                    <div className="bg-black/50 border border-white/10 rounded-xl p-3.5 space-y-2">
+                    <div className="bg-muted/50 border border-border rounded-lg p-3.5 space-y-2">
                       <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-semibold text-sky-400 uppercase tracking-wider flex items-center gap-1.5">
+                        <span className="text-[11px] font-semibold text-primary uppercase tracking-wider flex items-center gap-1.5">
                           <Layers className="w-3.5 h-3.5" />
                           Full Standard UTM Link
                         </span>
-                        <Badge variant="outline" className="text-[10px] border-sky-500/30 text-sky-300">
+                        <Badge variant="outline" className="text-[10px] border-primary/30 text-primary">
                           Recommended
                         </Badge>
                       </div>
-                      <p className="text-xs font-mono text-gray-200 select-all break-all bg-white/5 p-2 rounded-lg">
+                      <p className="text-xs font-mono text-foreground select-all break-all bg-muted/50 p-2 rounded-lg">
                         {fullLink}
                       </p>
                       <div className="flex items-center gap-2 pt-1">
                         <Button
                           size="sm"
                           onClick={() => handleCopy(fullLink, "Standard UTM link")}
-                          className="bg-sky-600 hover:bg-sky-500 text-white text-xs h-8 px-3 rounded-lg"
+                          className="bg-primary hover:bg-primary text-primary-foreground text-xs h-8 px-3 rounded-lg"
                         >
                           {copiedCode === fullLink ? (
                             <>
-                              <Check className="w-3.5 h-3.5 mr-1 text-emerald-400" />
+                              <Check className="w-3.5 h-3.5 mr-1 text-emerald-700 dark:text-emerald-400" />
                               Copied!
                             </>
                           ) : (
@@ -886,7 +880,7 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
                           variant="outline"
                           size="sm"
                           onClick={() => window.open(fullLink, "_blank")}
-                          className="border-white/10 bg-white/5 text-gray-300 text-xs h-8 px-2.5 rounded-lg"
+                          className="border-border bg-muted/50 text-foreground/80 text-xs h-8 px-2.5 rounded-lg"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
                         </Button>
@@ -894,28 +888,28 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
                     </div>
 
                     {/* Link 2: Short Bio Link */}
-                    <div className="bg-black/50 border border-white/10 rounded-xl p-3.5 space-y-2">
+                    <div className="bg-muted/50 border border-border rounded-lg p-3.5 space-y-2">
                       <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-semibold text-purple-400 uppercase tracking-wider flex items-center gap-1.5">
+                        <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
                           <Sparkles className="w-3.5 h-3.5" />
                           Clean Short Link (For Bio / Stories)
                         </span>
-                        <Badge variant="outline" className="text-[10px] border-purple-500/30 text-purple-300">
+                        <Badge variant="outline" className="text-[10px] border-border text-muted-foreground">
                           Short URL
                         </Badge>
                       </div>
-                      <p className="text-xs font-mono text-gray-200 select-all break-all bg-white/5 p-2 rounded-lg">
+                      <p className="text-xs font-mono text-foreground select-all break-all bg-muted/50 p-2 rounded-lg">
                         {shortLink}
                       </p>
                       <div className="flex items-center gap-2 pt-1">
                         <Button
                           size="sm"
                           onClick={() => handleCopy(shortLink, "Short Bio link")}
-                          className="bg-purple-600 hover:bg-purple-500 text-white text-xs h-8 px-3 rounded-lg"
+                          className="bg-primary hover:bg-primary text-primary-foreground text-xs h-8 px-3 rounded-lg"
                         >
                           {copiedCode === shortLink ? (
                             <>
-                              <Check className="w-3.5 h-3.5 mr-1 text-emerald-400" />
+                              <Check className="w-3.5 h-3.5 mr-1 text-emerald-700 dark:text-emerald-400" />
                               Copied!
                             </>
                           ) : (
@@ -929,7 +923,7 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
                           variant="outline"
                           size="sm"
                           onClick={() => window.open(shortLink, "_blank")}
-                          className="border-white/10 bg-white/5 text-gray-300 text-xs h-8 px-2.5 rounded-lg"
+                          className="border-border bg-muted/50 text-foreground/80 text-xs h-8 px-2.5 rounded-lg"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
                         </Button>
@@ -943,71 +937,71 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
 
           {/* 4 Dedicated Scorecards for This Creator */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <Card className="bg-white/5 border-white/10 shadow-lg">
+            <Card className="bg-muted/50 border-border ">
               <CardContent className="p-5">
                 <div className="flex justify-between items-start">
                   <div>
-                    <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider">Unique Clicks</span>
-                    <h4 className="text-3xl font-extrabold text-white mt-1">
+                    <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Unique Clicks</span>
+                    <h4 className="text-3xl font-semibold text-foreground mt-1">
                       {currentInfluencer.totalVisits.toLocaleString()}
                     </h4>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-sky-500/10 text-sky-400">
+                  <div className="p-2.5 rounded-lg bg-primary/10 text-primary">
                     <MousePointerClick className="w-5 h-5" />
                   </div>
                 </div>
-                <p className="text-xs text-gray-500 mt-2">{currentInfluencer.totalPageViews} total page impressions</p>
+                <p className="text-xs text-muted-foreground mt-2">{currentInfluencer.totalPageViews} total page impressions</p>
               </CardContent>
             </Card>
 
-            <Card className="bg-white/5 border-white/10 shadow-lg">
+            <Card className="bg-muted/50 border-border ">
               <CardContent className="p-5">
                 <div className="flex justify-between items-start">
                   <div>
-                    <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider">Registered Sign-Ups</span>
-                    <h4 className="text-3xl font-extrabold text-emerald-400 mt-1">
+                    <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Registered Sign-Ups</span>
+                    <h4 className="text-3xl font-semibold text-emerald-700 dark:text-emerald-400 mt-1">
                       {currentInfluencer.totalSignups.toLocaleString()}
                     </h4>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-400">
+                  <div className="p-2.5 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
                     <Users className="w-5 h-5" />
                   </div>
                 </div>
-                <p className="text-xs text-gray-500 mt-2">Verified student accounts</p>
+                <p className="text-xs text-muted-foreground mt-2">Verified student accounts</p>
               </CardContent>
             </Card>
 
-            <Card className="bg-white/5 border-white/10 shadow-lg">
+            <Card className="bg-muted/50 border-border ">
               <CardContent className="p-5">
                 <div className="flex justify-between items-start">
                   <div>
-                    <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider">Conversion Rate</span>
-                    <h4 className="text-3xl font-extrabold text-purple-400 mt-1">
+                    <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Conversion Rate</span>
+                    <h4 className="text-3xl font-semibold text-muted-foreground mt-1">
                       {currentInfluencer.conversionRate}%
                     </h4>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-purple-500/10 text-purple-400">
+                  <div className="p-2.5 rounded-lg bg-muted text-muted-foreground">
                     <TrendingUp className="w-5 h-5" />
                   </div>
                 </div>
-                <p className="text-xs text-gray-500 mt-2">Clicks converted to sign-ups</p>
+                <p className="text-xs text-muted-foreground mt-2">Clicks converted to sign-ups</p>
               </CardContent>
             </Card>
 
-            <Card className="bg-white/5 border-white/10 shadow-lg">
+            <Card className="bg-muted/50 border-border ">
               <CardContent className="p-5">
                 <div className="flex justify-between items-start">
                   <div>
-                    <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wider">Practiced AI</span>
-                    <h4 className="text-3xl font-extrabold text-amber-400 mt-1">
+                    <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Practiced AI</span>
+                    <h4 className="text-3xl font-semibold text-amber-700 dark:text-amber-400 mt-1">
                       {currentInfluencer.interviewsCompleted}
                     </h4>
                   </div>
-                  <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-400">
+                  <div className="p-2.5 rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-400">
                     <Award className="w-5 h-5" />
                   </div>
                 </div>
-                <p className="text-xs text-gray-500 mt-2">Completed mock interviews</p>
+                <p className="text-xs text-muted-foreground mt-2">Completed mock interviews</p>
               </CardContent>
             </Card>
           </div>
@@ -1015,70 +1009,70 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
           {/* Chart & Live Activity for This Creator */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Daily Trend for this specific influencer */}
-            <Card className="lg:col-span-2 bg-white/5 border-white/10 shadow-xl">
+            <Card className="lg:col-span-2 bg-muted/50 border-border ">
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-bold text-white flex items-center gap-2">
-                  <TrendingUp className="w-4 h-4 text-sky-400" />
+                <CardTitle className="text-sm font-bold text-foreground flex items-center gap-2">
+                  <TrendingUp className="w-4 h-4 text-primary" />
                   Daily Traffic & Sign-ups for {currentInfluencer.displayName}
                 </CardTitle>
-                <p className="text-xs text-gray-400">Last 14 days performance</p>
+                <p className="text-xs text-muted-foreground">Last 14 days performance</p>
               </CardHeader>
               <CardContent className="h-60 pt-4">
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart data={currentInfluencerDailyTrend}>
                     <defs>
                       <linearGradient id="singleVisits" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#38bdf8" stopOpacity={0.35} />
-                        <stop offset="95%" stopColor="#38bdf8" stopOpacity={0.0} />
+                        <stop offset="5%" stopColor="#0F6B38" stopOpacity={0.18} />
+                        <stop offset="95%" stopColor="#0F6B38" stopOpacity={0.0} />
                       </linearGradient>
                       <linearGradient id="singleSignups" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#34d399" stopOpacity={0.35} />
-                        <stop offset="95%" stopColor="#34d399" stopOpacity={0.0} />
+                        <stop offset="5%" stopColor="#2563eb" stopOpacity={0.18} />
+                        <stop offset="95%" stopColor="#2563eb" stopOpacity={0.0} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                     <XAxis dataKey="date" stroke="#6b7280" fontSize={11} tickLine={false} />
                     <YAxis stroke="#6b7280" fontSize={11} tickLine={false} />
                     <Tooltip
                       contentStyle={{
-                        backgroundColor: "#09090b",
-                        borderColor: "rgba(255,255,255,0.15)",
+                        backgroundColor: "hsl(var(--card))",
+                        borderColor: "hsl(var(--border))",
                         borderRadius: "12px",
-                        color: "#fff",
+                        color: "hsl(var(--foreground))",
                       }}
                     />
-                    <Area type="monotone" dataKey="Visits" stroke="#38bdf8" strokeWidth={2} fill="url(#singleVisits)" />
-                    <Area type="monotone" dataKey="Signups" stroke="#34d399" strokeWidth={2} fill="url(#singleSignups)" />
+                    <Area type="monotone" dataKey="Visits" stroke="#0F6B38" strokeWidth={2} fill="url(#singleVisits)" />
+                    <Area type="monotone" dataKey="Signups" stroke="#2563eb" strokeWidth={2} fill="url(#singleSignups)" />
                   </AreaChart>
                 </ResponsiveContainer>
               </CardContent>
             </Card>
 
             {/* Live Activity Stream from this influencer */}
-            <Card className="bg-white/5 border-white/10 shadow-xl">
+            <Card className="bg-muted/50 border-border ">
               <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-bold text-white flex items-center gap-2">
-                  <Activity className="w-4 h-4 text-emerald-400" />
+                <CardTitle className="text-sm font-bold text-foreground flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                   Recent Actions from this Link
                 </CardTitle>
-                <p className="text-xs text-gray-400">Live audience engagement log</p>
+                <p className="text-xs text-muted-foreground">Live audience engagement log</p>
               </CardHeader>
               <CardContent className="pt-2">
                 <div className="space-y-3 max-h-56 overflow-y-auto pr-1">
                   {currentInfluencer.rawActivities.length === 0 ? (
-                    <p className="text-xs text-gray-500 py-8 text-center">No live activity recorded yet.</p>
+                    <p className="text-xs text-muted-foreground py-8 text-center">No live activity recorded yet.</p>
                   ) : (
                     currentInfluencer.rawActivities.slice(0, 8).map((act, idx) => (
-                      <div key={idx} className="flex items-start justify-between gap-2 border-b border-white/5 pb-2 text-xs">
+                      <div key={idx} className="flex items-start justify-between gap-2 border-b border-border pb-2 text-xs">
                         <div className="min-w-0">
-                          <p className="font-semibold text-gray-200 capitalize truncate">
+                          <p className="font-semibold text-foreground capitalize truncate">
                             {act.event_type.replace(/_/g, " ")}
                           </p>
-                          <span className="text-[10px] text-gray-400 truncate block">
+                          <span className="text-[10px] text-muted-foreground truncate block">
                             {act.user_email || act.action_details?.ip_city || act.page_path || "Visitor"}
                           </span>
                         </div>
-                        <span className="text-[10px] text-gray-500 shrink-0">
+                        <span className="text-[10px] text-muted-foreground shrink-0">
                           {act.created_at ? new Date(act.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ""}
                         </span>
                       </div>
@@ -1090,26 +1084,26 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
           </div>
 
           {/* Registered Students Table for This Specific Creator */}
-          <Card className="bg-white/5 border-white/10 shadow-xl">
-            <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-white/5 pb-4">
+          <Card className="bg-muted/50 border-border ">
+            <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border pb-4">
               <div>
-                <CardTitle className="text-base font-bold text-white flex items-center gap-2">
-                  <Users className="w-4 h-4 text-emerald-400" />
+                <CardTitle className="text-base font-bold text-foreground flex items-center gap-2">
+                  <Users className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                   Students Registered from {currentInfluencer.displayName} ({filteredInfluencerUsers.length})
                 </CardTitle>
-                <p className="text-xs text-gray-400 mt-0.5">
+                <p className="text-xs text-muted-foreground mt-0.5">
                   Every user who signed up after visiting {currentInfluencer.displayName}'s link
                 </p>
               </div>
 
               <div className="flex items-center gap-3 w-full sm:w-auto">
                 <div className="relative w-full sm:w-64">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-500" />
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted-foreground" />
                   <Input
                     placeholder="Search by student name or email..."
                     value={userSearchQuery}
                     onChange={(e) => setUserSearchQuery(e.target.value)}
-                    className="pl-8 bg-black/40 border-white/10 text-white placeholder:text-gray-500 text-xs rounded-xl h-9"
+                    className="pl-8 bg-muted/50 border-border text-foreground placeholder:text-muted-foreground text-xs rounded-lg h-9"
                   />
                 </div>
 
@@ -1135,7 +1129,7 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
                       a.click();
                       toast.success("Exported creator audience CSV");
                     }}
-                    className="border-white/10 bg-white/5 hover:bg-white/10 text-gray-300 text-xs h-9 px-3 shrink-0"
+                    className="border-border bg-muted/50 hover:bg-muted text-foreground/80 text-xs h-9 px-3 shrink-0"
                   >
                     <Download className="w-3.5 h-3.5 mr-1" />
                     Export
@@ -1148,18 +1142,18 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
               <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>
-                    <TableRow className="border-white/10 hover:bg-white/5">
-                      <TableHead className="text-gray-400 text-xs">Student Name</TableHead>
-                      <TableHead className="text-gray-400 text-xs">Email</TableHead>
-                      <TableHead className="text-gray-400 text-xs">Location</TableHead>
-                      <TableHead className="text-gray-400 text-xs text-center">Interviews Practiced</TableHead>
-                      <TableHead className="text-gray-400 text-xs text-right">Registered On</TableHead>
+                    <TableRow className="border-border hover:bg-muted">
+                      <TableHead className="text-muted-foreground text-xs">Student Name</TableHead>
+                      <TableHead className="text-muted-foreground text-xs">Email</TableHead>
+                      <TableHead className="text-muted-foreground text-xs">Location</TableHead>
+                      <TableHead className="text-muted-foreground text-xs text-center">Interviews Practiced</TableHead>
+                      <TableHead className="text-muted-foreground text-xs text-right">Registered On</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {filteredInfluencerUsers.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={5} className="text-center py-10 text-gray-500 text-xs">
+                        <TableCell colSpan={5} className="text-center py-10 text-muted-foreground text-xs">
                           {userSearchQuery
                             ? "No matching students found."
                             : "No students have registered through this creator's link yet. Once they sign up, their name, email, and interview progress will appear here automatically."}
@@ -1167,25 +1161,25 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
                       </TableRow>
                     ) : (
                       filteredInfluencerUsers.map((user, uIdx) => (
-                        <TableRow key={uIdx} className="border-white/5 hover:bg-white/5">
-                          <TableCell className="font-semibold text-white text-xs">{user.name}</TableCell>
-                          <TableCell className="text-gray-300 text-xs font-mono">{user.email}</TableCell>
-                          <TableCell className="text-gray-400 text-xs flex items-center gap-1.5 py-3">
-                            <Globe className="w-3.5 h-3.5 text-gray-500" />
+                        <TableRow key={uIdx} className="border-border hover:bg-muted">
+                          <TableCell className="font-semibold text-foreground text-xs">{user.name}</TableCell>
+                          <TableCell className="text-foreground/80 text-xs font-mono">{user.email}</TableCell>
+                          <TableCell className="text-muted-foreground text-xs flex items-center gap-1.5 py-3">
+                            <Globe className="w-3.5 h-3.5 text-muted-foreground" />
                             {user.location || "Online"}
                           </TableCell>
                           <TableCell className="text-center">
                             {user.interviewsCompleted > 0 ? (
-                              <Badge className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px]">
+                              <Badge className="bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px]">
                                 {user.interviewsCompleted} Completed
                               </Badge>
                             ) : (
-                              <Badge variant="outline" className="text-gray-500 border-white/10 text-[10px]">
+                              <Badge variant="outline" className="text-muted-foreground border-border text-[10px]">
                                 Registered
                               </Badge>
                             )}
                           </TableCell>
-                          <TableCell className="text-right text-gray-400 text-xs">
+                          <TableCell className="text-right text-muted-foreground text-xs">
                             {user.signedUpAt ? new Date(user.signedUpAt).toLocaleDateString("en-GB") : "Recently"}
                           </TableCell>
                         </TableRow>
@@ -1201,72 +1195,24 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
         /* ================= VIEW 2: OVERVIEW VIEW (WHEN NO SINGLE INFLUENCER IS SELECTED) ================= */
         <div className="space-y-8 animate-in fade-in duration-200">
           {/* KPI Metrics Summary Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {[
-              {
-                title: "Influencer Visits",
-                value: campaignSummary.totalVisits.toLocaleString(),
-                desc: "Unique visitor clicks from links",
-                icon: MousePointerClick,
-                color: "text-sky-400",
-                bg: "bg-sky-500/10",
-              },
-              {
-                title: "Total Sign-Ups",
-                value: campaignSummary.totalSignups.toLocaleString(),
-                desc: "Students registered through creators",
-                icon: Users,
-                color: "text-emerald-400",
-                bg: "bg-emerald-500/10",
-              },
-              {
-                title: "Avg. Conversion Rate",
-                value: `${campaignSummary.avgConversionRate}%`,
-                desc: "Visits converted to registered accounts",
-                icon: TrendingUp,
-                color: "text-purple-400",
-                bg: "bg-purple-500/10",
-              },
-              {
-                title: "Tracked Influencers",
-                value: campaignSummary.activeInfluencers,
-                desc: `${savedInfluencers.length} saved creators in directory`,
-                icon: Award,
-                color: "text-amber-400",
-                bg: "bg-amber-500/10",
-              },
-            ].map((stat, i) => (
-              <Card
-                key={i}
-                className="bg-white/5 border-white/10 shadow-xl group hover:bg-white/10 transition-all duration-300"
-              >
-                <CardContent className="p-6">
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider">{stat.title}</p>
-                      <h3 className="text-3xl font-extrabold mt-2 tracking-tight text-white">{stat.value}</h3>
-                    </div>
-                    <div className={`p-3 rounded-2xl ${stat.color} ${stat.bg} group-hover:scale-110 transition-transform duration-300`}>
-                      <stat.icon className="w-5 h-5" />
-                    </div>
-                  </div>
-                  <p className="text-xs text-gray-500 mt-3">{stat.desc}</p>
-                </CardContent>
-              </Card>
-            ))}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <AdminStat label="Influencer visits" value={campaignSummary.totalVisits.toLocaleString()} note="Unique clicks on their links" icon={MousePointerClick} tone="blue" />
+            <AdminStat label="Sign-ups" value={campaignSummary.totalSignups.toLocaleString()} note="Students who joined through them" icon={Users} tone="green" />
+            <AdminStat label="Conversion" value={`${campaignSummary.avgConversionRate}%`} note="Visits that became accounts" icon={TrendingUp} tone="purple" />
+            <AdminStat label="Influencers" value={campaignSummary.activeInfluencers} note={`${savedInfluencers.length} saved`} icon={Award} tone="amber" />
           </div>
 
           {/* Visual Analytics Row: Daily Trends & Platform Share */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Daily Visits & Sign-ups Trend */}
-            <Card className="lg:col-span-2 bg-white/5 border-white/10 shadow-xl">
+            <Card className="lg:col-span-2 bg-muted/50 border-border ">
               <CardHeader className="flex flex-row items-center justify-between pb-2">
                 <div>
-                  <CardTitle className="text-base font-bold text-white flex items-center gap-2">
-                    <TrendingUp className="w-4 h-4 text-sky-400" />
+                  <CardTitle className="text-base font-bold text-foreground flex items-center gap-2">
+                    <TrendingUp className="w-4 h-4 text-primary" />
                     Overall Campaign Traffic & Signups Trend
                   </CardTitle>
-                  <p className="text-xs text-gray-400 mt-0.5">Daily performance across all creators (Last 14 days)</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Daily performance across all creators (Last 14 days)</p>
                 </div>
               </CardHeader>
               <CardContent className="h-64 pt-4">
@@ -1274,44 +1220,44 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
                   <AreaChart data={dailyTrendData}>
                     <defs>
                       <linearGradient id="colorVisitsUtm" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#38bdf8" stopOpacity={0.35} />
-                        <stop offset="95%" stopColor="#38bdf8" stopOpacity={0.0} />
+                        <stop offset="5%" stopColor="#0F6B38" stopOpacity={0.18} />
+                        <stop offset="95%" stopColor="#0F6B38" stopOpacity={0.0} />
                       </linearGradient>
                       <linearGradient id="colorSignupsUtm" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#34d399" stopOpacity={0.35} />
-                        <stop offset="95%" stopColor="#34d399" stopOpacity={0.0} />
+                        <stop offset="5%" stopColor="#2563eb" stopOpacity={0.18} />
+                        <stop offset="95%" stopColor="#2563eb" stopOpacity={0.0} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                     <XAxis dataKey="date" stroke="#6b7280" fontSize={11} tickLine={false} />
                     <YAxis stroke="#6b7280" fontSize={11} tickLine={false} />
                     <Tooltip
                       contentStyle={{
-                        backgroundColor: "#09090b",
-                        borderColor: "rgba(255,255,255,0.15)",
+                        backgroundColor: "hsl(var(--card))",
+                        borderColor: "hsl(var(--border))",
                         borderRadius: "12px",
-                        color: "#fff",
+                        color: "hsl(var(--foreground))",
                       }}
                     />
-                    <Area type="monotone" dataKey="Visits" stroke="#38bdf8" strokeWidth={2} fill="url(#colorVisitsUtm)" />
-                    <Area type="monotone" dataKey="Signups" stroke="#34d399" strokeWidth={2} fill="url(#colorSignupsUtm)" />
+                    <Area type="monotone" dataKey="Visits" stroke="#0F6B38" strokeWidth={2} fill="url(#colorVisitsUtm)" />
+                    <Area type="monotone" dataKey="Signups" stroke="#2563eb" strokeWidth={2} fill="url(#colorSignupsUtm)" />
                   </AreaChart>
                 </ResponsiveContainer>
               </CardContent>
             </Card>
 
             {/* Top Channels Distribution */}
-            <Card className="bg-white/5 border-white/10 shadow-xl">
+            <Card className="bg-muted/50 border-border ">
               <CardHeader className="pb-2">
-                <CardTitle className="text-base font-bold text-white flex items-center gap-2">
-                  <Share2 className="w-4 h-4 text-purple-400" />
+                <CardTitle className="text-base font-bold text-foreground flex items-center gap-2">
+                  <Share2 className="w-4 h-4 text-muted-foreground" />
                   Traffic by Channel / Platform
                 </CardTitle>
-                <p className="text-xs text-gray-400 mt-0.5">Top performing marketing channels</p>
+                <p className="text-xs text-muted-foreground mt-0.5">Top performing marketing channels</p>
               </CardHeader>
               <CardContent className="pt-4 space-y-4">
                 {mediumShareData.length === 0 ? (
-                  <div className="h-48 flex items-center justify-center text-xs text-gray-500">
+                  <div className="h-48 flex items-center justify-center text-xs text-muted-foreground">
                     No campaign traffic recorded yet
                   </div>
                 ) : (
@@ -1321,14 +1267,14 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
                     return (
                       <div key={idx} className="space-y-1.5">
                         <div className="flex justify-between items-center text-xs">
-                          <span className="font-semibold text-gray-200 capitalize">{item.medium.replace(/_/g, " ")}</span>
-                          <span className="text-gray-400">
+                          <span className="font-semibold text-foreground capitalize">{item.medium.replace(/_/g, " ")}</span>
+                          <span className="text-muted-foreground">
                             {item.count} visits ({pct}%)
                           </span>
                         </div>
-                        <div className="w-full bg-white/5 h-2 rounded-full overflow-hidden">
+                        <div className="w-full bg-muted/50 h-2 rounded-full overflow-hidden">
                           <div
-                            className="bg-gradient-to-r from-sky-500 to-purple-500 h-full rounded-full transition-all duration-500"
+                            className="bg-card   h-full rounded-full transition-all duration-500"
                             style={{ width: `${Math.min(pct, 100)}%` }}
                           />
                         </div>
@@ -1341,32 +1287,32 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
           </div>
 
           {/* Influencer Directory Table */}
-          <Card className="bg-white/5 border-white/10 shadow-xl">
-            <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-white/5 pb-5">
+          <Card className="bg-muted/50 border-border ">
+            <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border pb-5">
               <div>
-                <CardTitle className="text-lg font-bold text-white flex items-center gap-2">
-                  <Award className="w-5 h-5 text-amber-400" />
+                <CardTitle className="text-lg font-bold text-foreground flex items-center gap-2">
+                  <Award className="w-5 h-5 text-amber-700 dark:text-amber-400" />
                   Influencer Performance Directory
                 </CardTitle>
-                <p className="text-xs text-gray-400 mt-1">
+                <p className="text-xs text-muted-foreground mt-1">
                   Click on any influencer row or click "View Insights" to open their dedicated analytics and student list.
                 </p>
               </div>
 
               <div className="flex items-center gap-3 w-full sm:w-auto">
                 <div className="relative w-full sm:w-64">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                   <Input
                     placeholder="Search creator, code, or channel..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="pl-9 bg-black/40 border-white/10 text-white placeholder:text-gray-500 text-xs rounded-xl h-9"
+                    className="pl-9 bg-muted/50 border-border text-foreground placeholder:text-muted-foreground text-xs rounded-lg h-9"
                   />
                 </div>
                 <Button
                   size="sm"
                   onClick={() => setIsAddModalOpen(true)}
-                  className="bg-sky-600 hover:bg-sky-500 text-white text-xs h-9 px-3 rounded-xl shrink-0"
+                  className="bg-primary hover:bg-primary text-primary-foreground text-xs h-9 px-3 rounded-lg shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5 mr-1" />
                   Add
@@ -1378,26 +1324,26 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
               <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>
-                    <TableRow className="border-white/10 hover:bg-white/5">
-                      <TableHead className="text-gray-400 text-xs font-semibold">Creator Name & Handle</TableHead>
-                      <TableHead className="text-gray-400 text-xs font-semibold">Channel</TableHead>
-                      <TableHead className="text-gray-400 text-xs font-semibold text-center">Status</TableHead>
-                      <TableHead className="text-gray-400 text-xs font-semibold text-right">Clicks (Visits)</TableHead>
-                      <TableHead className="text-gray-400 text-xs font-semibold text-right">Sign-Ups</TableHead>
-                      <TableHead className="text-gray-400 text-xs font-semibold text-right">Conv. Rate</TableHead>
-                      <TableHead className="text-gray-400 text-xs font-semibold text-right">Practiced AI</TableHead>
-                      <TableHead className="text-gray-400 text-xs font-semibold text-center">Tracking Link</TableHead>
-                      <TableHead className="text-gray-400 text-xs font-semibold text-center">Dedicated Insights</TableHead>
+                    <TableRow className="border-border hover:bg-muted">
+                      <TableHead className="text-muted-foreground text-xs font-semibold">Creator Name & Handle</TableHead>
+                      <TableHead className="text-muted-foreground text-xs font-semibold">Channel</TableHead>
+                      <TableHead className="text-muted-foreground text-xs font-semibold text-center">Status</TableHead>
+                      <TableHead className="text-muted-foreground text-xs font-semibold text-right">Clicks (Visits)</TableHead>
+                      <TableHead className="text-muted-foreground text-xs font-semibold text-right">Sign-Ups</TableHead>
+                      <TableHead className="text-muted-foreground text-xs font-semibold text-right">Conv. Rate</TableHead>
+                      <TableHead className="text-muted-foreground text-xs font-semibold text-right">Practiced AI</TableHead>
+                      <TableHead className="text-muted-foreground text-xs font-semibold text-center">Tracking Link</TableHead>
+                      <TableHead className="text-muted-foreground text-xs font-semibold text-center">Dedicated Insights</TableHead>
                     </TableRow>
                   </TableHeader>
 
                   <TableBody>
                     {searchedInfluencers.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={9} className="text-center py-12 text-gray-500 text-sm">
+                        <TableCell colSpan={9} className="text-center py-12 text-muted-foreground text-sm">
                           <div className="max-w-md mx-auto space-y-3">
-                            <Users className="w-8 h-8 text-gray-600 mx-auto" />
-                            <p className="text-gray-400 text-xs">
+                            <Users className="w-8 h-8 text-muted-foreground mx-auto" />
+                            <p className="text-muted-foreground text-xs">
                               {searchQuery
                                 ? "No influencers match your search query."
                                 : "No influencers added yet. Click '+ Add Influencer' above to create tracking links for your promotional partners."}
@@ -1406,7 +1352,7 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
                               <Button
                                 size="sm"
                                 onClick={() => setIsAddModalOpen(true)}
-                                className="bg-sky-600 hover:bg-sky-500 text-white text-xs"
+                                className="bg-primary hover:bg-primary text-primary-foreground text-xs"
                               >
                                 <Plus className="w-3.5 h-3.5 mr-1" />
                                 Add Your First Influencer
@@ -1426,27 +1372,27 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
                         return (
                           <TableRow
                             key={inf.source}
-                            className="border-white/5 hover:bg-white/5 cursor-pointer transition-colors"
+                            className="border-border hover:bg-muted cursor-pointer transition-colors"
                             onClick={() => setSelectedSource(inf.source)}
                           >
                             {/* Name & Handle */}
-                            <TableCell className="font-medium text-white">
+                            <TableCell className="font-medium text-foreground">
                               <div className="flex items-center gap-2.5">
-                                <div className="w-8 h-8 rounded-lg bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400 font-bold text-xs shrink-0">
+                                <div className="w-8 h-8 rounded-lg bg-primary/10 border border-primary/30 flex items-center justify-center text-primary font-bold text-xs shrink-0">
                                   #{idx + 1}
                                 </div>
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-1.5">
-                                    <span className="font-semibold text-sm text-gray-100 hover:text-sky-400 transition-colors truncate">
+                                    <span className="font-semibold text-sm text-foreground hover:text-primary transition-colors truncate">
                                       {inf.displayName}
                                     </span>
                                     {inf.isSaved && (
-                                      <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-sky-500/30 text-sky-300">
+                                      <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-primary/30 text-primary">
                                         Saved
                                       </Badge>
                                     )}
                                   </div>
-                                  <p className="text-[11px] text-gray-500 font-mono truncate">
+                                  <p className="text-[11px] text-muted-foreground font-mono truncate">
                                     @{inf.source} {inf.campaigns[0] && `• ${inf.campaigns[0]}`}
                                   </p>
                                 </div>
@@ -1473,12 +1419,12 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
                             {/* Status */}
                             <TableCell className="text-center">
                               {inf.totalVisits > 0 ? (
-                                <Badge className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px]">
+                                <Badge className="bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px]">
                                   <CheckCircle2 className="w-3 h-3 mr-1" />
                                   Active
                                 </Badge>
                               ) : (
-                                <Badge variant="outline" className="bg-amber-500/10 text-amber-300 border border-amber-500/30 text-[10px]">
+                                <Badge variant="outline" className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/30 text-[10px]">
                                   <Clock className="w-3 h-3 mr-1" />
                                   Awaiting Clicks
                                 </Badge>
@@ -1486,12 +1432,12 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
                             </TableCell>
 
                             {/* Visits */}
-                            <TableCell className="text-right font-semibold text-gray-200">
+                            <TableCell className="text-right font-semibold text-foreground">
                               {inf.totalVisits.toLocaleString()}
                             </TableCell>
 
                             {/* Signups */}
-                            <TableCell className="text-right font-bold text-emerald-400">
+                            <TableCell className="text-right font-bold text-emerald-700 dark:text-emerald-400">
                               {inf.totalSignups.toLocaleString()}
                             </TableCell>
 
@@ -1500,10 +1446,10 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
                               <span
                                 className={`font-semibold text-xs px-2 py-0.5 rounded-full ${
                                   inf.conversionRate >= 10
-                                    ? "bg-emerald-500/20 text-emerald-300"
+                                    ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-400"
                                     : inf.conversionRate >= 5
-                                    ? "bg-blue-500/20 text-blue-300"
-                                    : "bg-gray-500/20 text-gray-400"
+                                    ? "bg-muted text-muted-foreground"
+                                    : "bg-muted text-muted-foreground"
                                 }`}
                               >
                                 {inf.conversionRate}%
@@ -1511,7 +1457,7 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
                             </TableCell>
 
                             {/* Practiced AI */}
-                            <TableCell className="text-right font-medium text-purple-300">
+                            <TableCell className="text-right font-medium text-muted-foreground">
                               {inf.interviewsCompleted}
                             </TableCell>
 
@@ -1521,11 +1467,11 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
                                 variant="outline"
                                 size="sm"
                                 onClick={() => handleCopy(fullLink, `Link for ${inf.displayName}`)}
-                                className="h-7 px-2.5 text-[11px] border-white/10 bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white"
+                                className="h-7 px-2.5 text-[11px] border-border bg-muted/50 hover:bg-muted text-foreground/80 hover:text-foreground"
                               >
                                 {copiedCode === fullLink ? (
                                   <>
-                                    <Check className="w-3 h-3 mr-1 text-emerald-400" />
+                                    <Check className="w-3 h-3 mr-1 text-emerald-700 dark:text-emerald-400" />
                                     Copied
                                   </>
                                 ) : (
@@ -1543,7 +1489,7 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => setSelectedSource(inf.source)}
-                                className="h-8 px-2.5 text-xs text-sky-400 hover:text-sky-300 hover:bg-sky-500/10 font-medium"
+                                className="h-8 px-2.5 text-xs text-primary hover:text-primary hover:bg-primary/10 font-medium"
                               >
                                 View Insights ({inf.users.length})
                                 <ArrowUpRight className="w-3.5 h-3.5 ml-1" />
@@ -1563,16 +1509,16 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
 
       {/* ================= MODAL: ADD INFLUENCER (WITH LIVE UTM GENERATION) ================= */}
       <Dialog open={isAddModalOpen} onOpenChange={setIsAddModalOpen}>
-        <DialogContent className="max-w-lg bg-zinc-950 border border-white/10 text-white backdrop-blur-2xl p-6 rounded-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-lg bg-card border border-border text-foreground backdrop-blur-2xl p-6 rounded-xl max-h-[90vh] overflow-y-auto">
           <form onSubmit={handleSaveInfluencer} className="space-y-5">
             <DialogHeader>
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-500/30 flex items-center justify-center text-sky-400">
+                <div className="w-9 h-9 rounded-lg bg-primary/10 border border-primary/30 flex items-center justify-center text-primary">
                   <UserPlus className="w-5 h-5" />
                 </div>
                 <div>
-                  <DialogTitle className="text-lg font-bold text-white">Add Influencer & Generate UTM Link</DialogTitle>
-                  <DialogDescription className="text-xs text-gray-400 mt-0.5">
+                  <DialogTitle className="text-lg font-bold text-foreground">Add Influencer & Generate UTM Link</DialogTitle>
+                  <DialogDescription className="text-xs text-muted-foreground mt-0.5">
                     Configure your promotional partner. A live UTM link generates automatically as you type.
                   </DialogDescription>
                 </div>
@@ -1582,8 +1528,8 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
             <div className="space-y-4">
               {/* Creator Name */}
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-gray-300">
-                  Influencer Name <span className="text-sky-400">*</span>
+                <Label className="text-xs font-semibold text-foreground/80">
+                  Influencer Name <span className="text-primary">*</span>
                 </Label>
                 <Input
                   placeholder="e.g. Rahul Sharma, Tech With Tim"
@@ -1595,37 +1541,37 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
                     }
                   }}
                   required
-                  className="bg-black/40 border-white/10 text-white text-xs rounded-xl h-10"
+                  className="bg-muted/50 border-border text-foreground text-xs rounded-lg h-10"
                 />
               </div>
 
               {/* Tracking Code / Handle */}
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-gray-300">
-                  Tracking Code / Handle <span className="text-sky-400">*</span>
+                <Label className="text-xs font-semibold text-foreground/80">
+                  Tracking Code / Handle <span className="text-primary">*</span>
                 </Label>
                 <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-xs font-mono">@</span>
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-xs font-mono">@</span>
                   <Input
                     placeholder="e.g. tech_rahul"
                     value={newInfSource}
                     onChange={(e) => setNewInfSource(sanitizeHandle(e.target.value))}
                     required
-                    className="pl-7 bg-black/40 border-white/10 text-white font-mono text-xs rounded-xl h-10"
+                    className="pl-7 bg-muted/50 border-border text-foreground font-mono text-xs rounded-lg h-10"
                   />
                 </div>
-                <p className="text-[10px] text-gray-500">Appears in URL as ?utm_source={newInfSource || "handle"}</p>
+                <p className="text-[10px] text-muted-foreground">Appears in URL as ?utm_source={newInfSource || "handle"}</p>
               </div>
 
               {/* Channel & Target Landing Page */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-gray-300">Channel / Platform</Label>
+                  <Label className="text-xs font-semibold text-foreground/80">Channel / Platform</Label>
                   <Select value={newInfPlatform} onValueChange={setNewInfPlatform}>
-                    <SelectTrigger className="bg-black/40 border-white/10 text-white text-xs rounded-xl h-10">
+                    <SelectTrigger className="bg-muted/50 border-border text-foreground text-xs rounded-lg h-10">
                       <SelectValue />
                     </SelectTrigger>
-                    <SelectContent className="bg-zinc-900 border-white/10 text-white">
+                    <SelectContent className="bg-card border-border text-foreground">
                       <SelectItem value="instagram_reel">Instagram Reel</SelectItem>
                       <SelectItem value="instagram_bio">Instagram Bio Link</SelectItem>
                       <SelectItem value="instagram_story">Instagram Story</SelectItem>
@@ -1640,12 +1586,12 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-gray-300">Destination Page</Label>
+                  <Label className="text-xs font-semibold text-foreground/80">Destination Page</Label>
                   <Select value={newInfTarget} onValueChange={setNewInfTarget}>
-                    <SelectTrigger className="bg-black/40 border-white/10 text-white text-xs rounded-xl h-10">
+                    <SelectTrigger className="bg-muted/50 border-border text-foreground text-xs rounded-lg h-10">
                       <SelectValue />
                     </SelectTrigger>
-                    <SelectContent className="bg-zinc-900 border-white/10 text-white">
+                    <SelectContent className="bg-card border-border text-foreground">
                       <SelectItem value="/">Homepage (/)</SelectItem>
                       <SelectItem value="/pricing">Pricing Plans (/pricing)</SelectItem>
                       <SelectItem value="/interview/new">AI Mock Interview (/interview)</SelectItem>
@@ -1659,54 +1605,54 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
 
               {newInfTarget === "custom" && (
                 <div className="space-y-1.5">
-                  <Label className="text-xs text-gray-300">Custom Path</Label>
+                  <Label className="text-xs text-foreground/80">Custom Path</Label>
                   <Input
                     placeholder="/dsa-sheet or /career-plan"
                     value={newInfCustomTarget}
                     onChange={(e) => setNewInfCustomTarget(e.target.value)}
-                    className="bg-black/40 border-white/10 text-white text-xs rounded-xl h-10"
+                    className="bg-muted/50 border-border text-foreground text-xs rounded-lg h-10"
                   />
                 </div>
               )}
 
               {/* Campaign Name */}
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-gray-300">Campaign Tag</Label>
+                <Label className="text-xs font-semibold text-foreground/80">Campaign Tag</Label>
                 <Input
                   placeholder="e.g. nov_launch, placement_drive"
                   value={newInfCampaign}
                   onChange={(e) => setNewInfCampaign(e.target.value)}
-                  className="bg-black/40 border-white/10 text-white text-xs rounded-xl h-10"
+                  className="bg-muted/50 border-border text-foreground text-xs rounded-lg h-10"
                 />
               </div>
 
               {/* Notes */}
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-gray-300">Notes / Agreement (Optional)</Label>
+                <Label className="text-xs font-semibold text-foreground/80">Notes / Agreement (Optional)</Label>
                 <Textarea
                   placeholder="e.g. 1 Reel scheduled for 20th Nov, agreed fee ₹5,000"
                   value={newInfNotes}
                   onChange={(e) => setNewInfNotes(e.target.value)}
-                  className="bg-black/40 border-white/10 text-white text-xs rounded-xl resize-none h-16"
+                  className="bg-muted/50 border-border text-foreground text-xs rounded-lg resize-none h-16"
                 />
               </div>
 
               {/* LIVE UTM LINK PREVIEW BOX (INSIDE MODAL) */}
-              <div className="bg-black/60 border border-sky-500/30 rounded-xl p-3.5 space-y-2 mt-2">
+              <div className="bg-muted/50 border border-primary/30 rounded-lg p-3.5 space-y-2 mt-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-sky-400 uppercase tracking-wider flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-sky-400" />
+                  <span className="text-[11px] font-semibold text-primary uppercase tracking-wider flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-primary" />
                     Live Generated UTM Link
                   </span>
-                  <Badge variant="outline" className="text-[10px] border-sky-500/30 text-sky-300">
+                  <Badge variant="outline" className="text-[10px] border-primary/30 text-primary">
                     Auto-updates
                   </Badge>
                 </div>
-                <p className="text-xs font-mono text-gray-200 select-all break-all bg-black/40 p-2 rounded-lg border border-white/5">
+                <p className="text-xs font-mono text-foreground select-all break-all bg-muted/50 p-2 rounded-lg border border-border">
                   {liveModalLink}
                 </p>
                 <div className="flex items-center justify-between pt-1">
-                  <span className="text-[10px] text-gray-500 font-mono">
+                  <span className="text-[10px] text-muted-foreground font-mono">
                     Short Bio Alt: {liveModalShortLink}
                   </span>
                   <Button
@@ -1719,11 +1665,11 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
                       toast.success("Link copied!");
                       setTimeout(() => setModalCopied(false), 2000);
                     }}
-                    className="border-sky-500/30 bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 text-xs h-7 px-2.5 rounded-lg"
+                    className="border-primary/30 bg-primary/10 hover:bg-primary/10 text-primary text-xs h-7 px-2.5 rounded-lg"
                   >
                     {modalCopied ? (
                       <>
-                        <Check className="w-3 h-3 mr-1 text-emerald-400" />
+                        <Check className="w-3 h-3 mr-1 text-emerald-700 dark:text-emerald-400" />
                         Copied
                       </>
                     ) : (
@@ -1742,13 +1688,13 @@ export const InfluencerCampaignsTab: React.FC<InfluencerCampaignsTabProps> = ({
                 type="button"
                 variant="outline"
                 onClick={() => setIsAddModalOpen(false)}
-                className="border-white/10 bg-white/5 text-gray-300 text-xs"
+                className="border-border bg-muted/50 text-foreground/80 text-xs"
               >
                 Cancel
               </Button>
               <Button
                 type="submit"
-                className="bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold px-4 shadow-lg shadow-sky-600/30"
+                className="bg-primary hover:bg-primary text-primary-foreground text-xs font-semibold px-4  "
               >
                 <Check className="w-3.5 h-3.5 mr-1.5" />
                 Add & View Insights

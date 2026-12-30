@@ -1,5 +1,7 @@
 import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
+import { AdminStat } from "@/components/admin/AdminStat";
+import { AdminShell, useAdminPalette, adminTabPath } from "@/components/admin/AdminShell";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -54,14 +56,8 @@ const AdminUserDetails = () => {
   const navigate = useNavigate();
   const [user, setUser] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState("users"); // To keep sidebar highlighted correctly
-  const [permissions, setPermissions] = useState({
-    canPost: true,
-    canComment: true,
-    isModerator: false,
-    isBetaTester: false
-  });
   
+  useAdminPalette();
   const [isMessageDialogOpen, setIsMessageDialogOpen] = useState(false);
   const [notificationForm, setNotificationForm] = useState({ title: "", message: "" });
   const [sending, setSending] = useState(false);
@@ -89,6 +85,30 @@ const AdminUserDetails = () => {
     }
   };
 
+  // Two single-column queries: one OR query over both columns times out on the live database.
+  // If they still fail, read through the admin function and filter here.
+  const fetchActivities = async (id: string, email: string | null): Promise<any[]> => {
+    const by = (column: "user_id" | "user_email", value: string) =>
+      supabase.from('user_activities').select('*').eq(column, value).limit(1000);
+
+    const results = await Promise.all([by('user_id', id), ...(email ? [by('user_email', email)] : [])]);
+    if (results.every((r) => !r.error)) {
+      return [...new Map(results.flatMap((r) => r.data || []).map((row) => [row.id, row])).values()];
+    }
+
+    const { data, error } = await supabase.functions.invoke('admin-interview-stats', {
+      body: { action: 'fetch_analytics' },
+    });
+    if (error) {
+      console.error("Error fetching user activity:", error);
+      toast.error("Couldn't load this user's page history");
+      return [];
+    }
+    return (data?.activities || []).filter(
+      (row: any) => row.user_id === id || (email && row.user_email?.toLowerCase() === email.toLowerCase()),
+    );
+  };
+
   const fetchUserDetails = async () => {
     if (!userId) return;
     setLoading(true);
@@ -103,14 +123,8 @@ const AdminUserDetails = () => {
       
       if (profileError) throw profileError;
 
-      // Fetch user activities (by user_id or email)
-      const { data: activityData, error: activityError } = await supabase
-        .from('user_activities')
-        .select('*')
-        .or(`user_id.eq.${userId},user_email.eq.${profile.email}`)
-        .order('created_at', { ascending: false });
-
-      if (activityError) throw activityError;
+      // Page history. A failure here must not hide the user.
+      const activityData = await fetchActivities(userId, profile.email);
 
       // Fetch actual mock interviews from all 3 session tables to backfill timeline
       const { data: aiInterviews } = await supabase
@@ -288,177 +302,92 @@ const AdminUserDetails = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-black flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-sky-500"></div>
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary/30"></div>
       </div>
     );
   }
 
-  // Sidebar Items (reused for visual consistency)
-  const sidebarItems = [
-    { id: "overview", label: "Overview", icon: LayoutDashboard, path: "/admin" },
-    { id: "users", label: "User Management", icon: Users, path: "/admin" },
-    { id: "community", label: "Community", icon: MessageSquare, path: "/admin" },
-    { id: "challenges", label: "Daily Challenges", icon: Code2, path: "/admin" },
-    { id: "settings", label: "System Settings", icon: Settings, path: "/admin" },
-  ];
+  if (!user) {
+    return (
+      <AdminShell active="users" onSelect={(tab) => navigate(adminTabPath(tab))} onLogout={async () => { await supabase.auth.signOut(); navigate("/"); }} title="User details">
+        <p className="text-sm text-muted-foreground">We couldn't find this user.</p>
+        <Button variant="outline" className="mt-4" onClick={() => navigate(adminTabPath("users"))}>Back to users</Button>
+      </AdminShell>
+    );
+  }
 
   return (
-    <div className="dark min-h-screen bg-black text-white flex overflow-hidden font-sans selection:bg-sky-500/30">
-      {/* Dynamic Background */}
-      <div className="fixed inset-0 z-0 pointer-events-none">
-        <div className="absolute top-0 right-0 w-[50%] h-[50%] bg-sky-900/10 rounded-full blur-[120px]" />
-        <div className="absolute bottom-0 left-0 w-[50%] h-[50%] bg-blue-900/10 rounded-full blur-[120px]" />
-      </div>
-
-      {/* Sidebar */}
-      <motion.aside 
-        initial={{ x: -20, opacity: 0 }}
-        animate={{ x: 0, opacity: 1 }}
-        className="w-72 bg-white/5 backdrop-blur-xl border-r border-white/10 flex-col relative z-20 hidden lg:flex"
-      >
-        <div className="p-8 flex items-center gap-3 cursor-pointer" onClick={() => navigate('/admin')}>
-          <img 
-            src="/images/voke_logo.png" 
-            alt="Voke Logo" 
-            className="w-10 h-10 object-contain"
-          />
-          <div>
-            <span className="text-xl font-bold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-white via-white to-white/40 block leading-none">Voke</span>
-            <span className="text-xs text-gray-400 uppercase tracking-wider font-medium">Admin Portal</span>
-          </div>
-        </div>
-
-        <nav className="flex-1 px-4 space-y-2">
-          {sidebarItems.map((item) => (
-            <button
-              key={item.id}
-              onClick={() => navigate(item.path)}
-              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 group relative overflow-hidden ${
-                activeTab === item.id 
-                  ? "bg-sky-600 text-white shadow-lg shadow-sky-600/20" 
-                  : "text-gray-400 hover:text-white hover:bg-white/5"
-              }`}
-            >
-              <item.icon className="w-5 h-5" />
-              <span className="font-medium">{item.label}</span>
-            </button>
-          ))}
-        </nav>
-
-        <div className="p-6 border-t border-white/10">
-           <Button 
-            variant="ghost" 
-            className="w-full justify-start text-red-400 hover:text-red-300 hover:bg-red-500/10"
-            onClick={() => navigate('/')}
-          >
-            <LogOut className="w-5 h-5 mr-3" />
-            Logout
+    <AdminShell
+      active="users"
+      onSelect={(tab) => navigate(adminTabPath(tab))}
+      onLogout={async () => {
+        await supabase.auth.signOut();
+        navigate("/");
+      }}
+      title={
+        <span className="flex items-center gap-2">
+          <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Back to users" onClick={() => navigate(adminTabPath("users"))}>
+            <ArrowLeft className="h-4 w-4" />
           </Button>
-        </div>
-      </motion.aside>
-
-      {/* Main Content */}
-      <main className="flex-1 overflow-y-auto relative z-10">
-        {/* Header */}
-        <header className="h-20 flex items-center justify-between px-8 sticky top-0 z-30 bg-black/50 backdrop-blur-md border-b border-white/5">
-          <div className="flex items-center gap-4">
-            <Button variant="ghost" size="icon" className="hover:bg-white/10" onClick={() => navigate('/admin')}>
-                <ArrowLeft className="w-5 h-5" />
-            </Button>
-            <div>
-              <h2 className="text-xl font-bold">User Details</h2>
-              <p className="text-xs text-gray-500">Manage user profile and permissions</p>
-            </div>
-          </div>
-        </header>
-
-        <div className="p-8 max-w-7xl mx-auto space-y-8">
+          User details
+        </span>
+      }
+    >
+        <div className="space-y-6">
             {/* User Profile Card */}
-            <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.3 }}
-            >
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <div>
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                     {/* Left Column: Identify */}
-                    <Card className="lg:col-span-1 bg-white/5 border-white/10 backdrop-blur-sm h-full">
+                    <Card className="lg:col-span-1 bg-muted/50 border-border  h-full">
                         <CardContent className="p-8 flex flex-col items-center text-center">
                              <div className="relative mb-6">
-                                <Avatar className="h-32 w-32 border-4 border-sky-500/20 shadow-2xl">
+                                <Avatar className="h-24 w-24">
                                     <AvatarImage src={user.avatar_url} />
-                                    <AvatarFallback className="text-4xl bg-sky-600">{user.full_name[0]}</AvatarFallback>
+                                    <AvatarFallback className="text-3xl bg-primary text-primary-foreground">{user.full_name[0]}</AvatarFallback>
                                 </Avatar>
-                                <Badge className="absolute -bottom-2 -right-2 bg-emerald-500 hover:bg-emerald-600 border-4 border-black px-3 py-1">
-                                    {user.status}
-                                </Badge>
                              </div>
-                             <h2 className="text-2xl font-bold text-white mb-1">{user.full_name}</h2>
-                             <p className="text-gray-400 mb-6 flex items-center gap-2">
+                             <h2 className="text-2xl font-bold text-foreground mb-1">{user.full_name}</h2>
+                             <p className="text-muted-foreground mb-6 flex items-center gap-2">
                                 <Mail className="w-4 h-4" /> {user.email}
                              </p>
                              
-                             <div className="w-full grid grid-cols-2 gap-4 mb-8">
-                                <div className="p-3 rounded-xl bg-white/5 border border-white/5">
-                                    <p className="text-xs text-gray-500 uppercase font-bold mb-1">Role</p>
-                                    <p className="font-semibold text-white">{user.role}</p>
-                                </div>
-                                <div className="p-3 rounded-xl bg-white/5 border border-white/5">
-                                    <p className="text-xs text-gray-500 uppercase font-bold mb-1">Joined</p>
-                                    <p className="font-semibold text-white">{new Date(user.joined_at).toLocaleDateString()}</p>
+                             <div className="w-full mb-8">
+                                <div className="p-3 rounded-lg bg-muted/50 border border-border">
+                                    <p className="text-xs text-muted-foreground uppercase font-bold mb-1">Joined</p>
+                                    <p className="font-semibold text-foreground">{new Date(user.joined_at).toLocaleDateString()}</p>
                                 </div>
                              </div>
 
                              <div className="w-full space-y-3">
                                 <Button 
-                                    className="w-full bg-sky-600 hover:bg-sky-700" 
+                                    className="w-full bg-primary hover:bg-primary" 
                                     onClick={() => handleAction('Message')}
                                     disabled={!isAdmin && !currentUserLoading}
                                 >
                                     <MessageSquare className="w-4 h-4 mr-2" /> 
                                     {isAdmin ? "Send Notification" : "Admin Only"}
                                 </Button>
-                                <Button variant="outline" className="w-full border-white/10 hover:bg-white/5 hover:text-white" onClick={() => handleAction('Reset Password')}>
-                                    <Lock className="w-4 h-4 mr-2" /> Reset Password
-                                </Button>
-                                <Button variant="destructive" className="w-full bg-red-500/10 hover:bg-red-500/20 text-red-500 border border-red-500/20" onClick={() => handleAction('Ban')}>
-                                    <Ban className="w-4 h-4 mr-2" /> Ban User
-                                </Button>
                              </div>
                         </CardContent>
                     </Card>
 
                     {/* Right Column: Stats & Activity */}
-                    <div className="lg:col-span-2 space-y-8">
-                        {/* Stats Grid */}
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                            {[
-                                { label: "XP Earned", value: "0", icon: Trophy, color: "text-amber-400", bg: "bg-amber-500/10" },
-                                { label: "Interviews", value: user.stats?.problems_solved || "0", icon: Terminal, color: "text-blue-400", bg: "bg-blue-500/10" },
-                                { label: "Streak", value: "0 Days", icon: Activity, color: "text-emerald-400", bg: "bg-emerald-500/10" },
-                                { label: "Time Spent", value: formatDuration(user.stats?.total_duration_seconds || 0), icon: Clock, color: "text-blue-400", bg: "bg-blue-500/10" },
-                            ].map((stat, i) => (
-                                <Card key={i} className="bg-white/5 border-white/10 backdrop-blur-sm">
-                                    <CardContent className="p-6">
-                                        <div className={`w-10 h-10 rounded-lg ${stat.bg} ${stat.color} flex items-center justify-center mb-3`}>
-                                            <stat.icon className="w-5 h-5" />
-                                        </div>
-                                        <h3 className="text-2xl font-bold text-white mb-1">{stat.value}</h3>
-                                        <p className="text-xs text-gray-400 font-medium uppercase">{stat.label}</p>
-                                    </CardContent>
-                                </Card>
-                            ))}
+                    <div className="lg:col-span-2 space-y-5">
+                        <div className="grid grid-cols-2 gap-4">
+                            <AdminStat label="Interviews" value={user.stats?.problems_solved || 0} icon={Terminal} tone="green" />
+                            <AdminStat label="Time on Voke" value={formatDuration(user.stats?.total_duration_seconds || 0)} icon={Clock} tone="blue" />
                         </div>
 
                         {/* Page Visit Breakdown */}
-                        <Card className="bg-white/5 border-white/10 backdrop-blur-sm shadow-xl">
+                        <Card className="bg-muted/50 border-border  ">
                             <CardHeader>
                                 <CardTitle className="flex items-center gap-2 text-lg font-bold">
-                                    <Clock className="w-5 h-5 text-blue-400" />
-                                    Time Spent Per Page
+                                    <Clock className="w-5 h-5 text-muted-foreground" />
+                                    Time on each page
                                 </CardTitle>
-                                <CardDescription className="text-gray-400 text-xs">
-                                    Aggregated view of time spent across different sections of the website (highest first)
+                                <CardDescription className="text-muted-foreground text-xs">
+                                    Longest first
                                 </CardDescription>
                             </CardHeader>
                             <CardContent>
@@ -489,7 +418,7 @@ const AdminUserDetails = () => {
                                             .sort((a, b) => b.totalSeconds - a.totalSeconds);
 
                                         if (sortedPages.length === 0) {
-                                            return <p className="text-sm text-gray-500 py-4 text-center">No page visits recorded yet</p>;
+                                            return <p className="text-sm text-muted-foreground py-4 text-center">No page visits recorded yet</p>;
                                         }
 
                                         const maxDuration = Math.max(...sortedPages.map(p => p.totalSeconds), 1);
@@ -499,21 +428,21 @@ const AdminUserDetails = () => {
                                                 {sortedPages.map((page, index) => (
                                                     <div key={index} className="space-y-2">
                                                         <div className="flex justify-between text-sm items-center">
-                                                            <span className="font-mono text-gray-300 truncate max-w-[65%] text-xs" title={page.path}>
+                                                            <span className="font-mono text-foreground/80 truncate max-w-[65%] text-xs" title={page.path}>
                                                                 {page.path}
                                                             </span>
                                                             <div className="text-right text-xs">
-                                                                <span className="font-bold text-blue-400 mr-2">
+                                                                <span className="font-bold text-muted-foreground mr-2">
                                                                     {formatDuration(page.totalSeconds)}
                                                                 </span>
-                                                                <span className="text-gray-500">
+                                                                <span className="text-muted-foreground">
                                                                     ({page.visitCount} visits)
                                                                 </span>
                                                             </div>
                                                         </div>
-                                                        <div className="w-full bg-white/5 h-2 rounded-full overflow-hidden">
+                                                        <div className="w-full bg-muted/50 h-2 rounded-full overflow-hidden">
                                                             <div 
-                                                                className="bg-blue-600 h-full rounded-full transition-all duration-500" 
+                                                                className="bg-primary h-full rounded-full transition-all duration-500" 
                                                                 style={{ width: `${(page.totalSeconds / maxDuration) * 100}%` }}
                                                             />
                                                         </div>
@@ -526,15 +455,15 @@ const AdminUserDetails = () => {
                             </CardContent>
                         </Card>
 
-                        {/* Interviews Taken */}
-                        <Card className="bg-white/5 border-white/10 backdrop-blur-sm shadow-xl">
+                        {/* Interviews */}
+                        <Card className="bg-muted/50 border-border  ">
                             <CardHeader>
                                 <CardTitle className="flex items-center gap-2 text-lg font-bold">
-                                    <Terminal className="w-5 h-5 text-blue-400" />
-                                    Interviews Taken
+                                    <Terminal className="w-5 h-5 text-muted-foreground" />
+                                    Interviews
                                 </CardTitle>
-                                <CardDescription className="text-gray-400 text-xs">
-                                    Clear, simplified history of mock interviews completed by this user
+                                <CardDescription className="text-muted-foreground text-xs">
+                                    Newest first
                                 </CardDescription>
                             </CardHeader>
                             <CardContent>
@@ -553,7 +482,7 @@ const AdminUserDetails = () => {
 
                                     if (interviewEvents.length === 0) {
                                         return (
-                                            <div className="text-center py-8 text-gray-500 text-sm">
+                                            <div className="text-center py-8 text-muted-foreground text-sm">
                                                 No completed interviews recorded for this user yet.
                                             </div>
                                         );
@@ -567,7 +496,7 @@ const AdminUserDetails = () => {
                                                 let interviewTypeLabel = "AI Interview";
                                                 let subtitle = "";
                                                 let scoreText = "N/A";
-                                                let badgeColor = "bg-blue-500/10 text-blue-400";
+                                                let badgeColor = "bg-muted text-muted-foreground";
                                                 let durationText = "";
 
                                                 if (session.event_type === "interview_complete") {
@@ -575,7 +504,7 @@ const AdminUserDetails = () => {
                                                     interviewTypeLabel = isVoice ? "AI Voice Interview" : "AI Text Interview";
                                                     subtitle = `Role: ${details?.role || "General"}`;
                                                     scoreText = details?.score ? `${details.score}%` : "No Score";
-                                                    badgeColor = isVoice ? "bg-blue-500/10 text-blue-400" : "bg-blue-500/10 text-blue-400";
+                                                    badgeColor = isVoice ? "bg-muted text-muted-foreground" : "bg-muted text-muted-foreground";
                                                     
                                                     const secs = details?.duration_seconds || 0;
                                                     if (secs > 0) {
@@ -585,7 +514,7 @@ const AdminUserDetails = () => {
                                                     interviewTypeLabel = "Video Interview";
                                                     subtitle = `Question: "${details?.question || ""}"`;
                                                     scoreText = details?.score ? `${details.score}%` : "No Score";
-                                                    badgeColor = "bg-amber-500/10 text-amber-400";
+                                                    badgeColor = "bg-amber-500/10 text-amber-700 dark:text-amber-400";
 
                                                     const secs = details?.duration_seconds || 0;
                                                     if (secs > 0) {
@@ -595,7 +524,7 @@ const AdminUserDetails = () => {
                                                     interviewTypeLabel = "Peer Interview";
                                                     subtitle = `Topic: ${details?.topic || "General Practice"}`;
                                                     scoreText = details?.status || "Completed";
-                                                    badgeColor = "bg-emerald-500/10 text-emerald-400";
+                                                    badgeColor = "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400";
 
                                                     const mins = details?.duration_minutes || 0;
                                                     if (mins > 0) {
@@ -614,25 +543,25 @@ const AdminUserDetails = () => {
                                                 return (
                                                     <div 
                                                         key={session.id} 
-                                                        className="flex items-center justify-between p-4 rounded-xl bg-white/5 border border-white/10 hover:bg-white/10 transition-all duration-200"
+                                                        className="flex items-center justify-between p-4 rounded-lg bg-muted/50 border border-border hover:bg-muted transition-all duration-200"
                                                     >
                                                         <div className="space-y-1 text-left max-w-[70%]">
                                                             <div className="flex items-center gap-2 flex-wrap">
                                                                 <Badge className={`${badgeColor} border-0 capitalize font-semibold text-xs`}>
                                                                     {interviewTypeLabel}
                                                                 </Badge>
-                                                                <span className="text-gray-500 text-[10px] font-mono">{timeStr}</span>
+                                                                <span className="text-muted-foreground text-[10px] font-mono">{timeStr}</span>
                                                                 {durationText && (
-                                                                    <span className="text-blue-400 text-[10px] font-semibold bg-blue-500/10 px-2 py-0.5 rounded-full">
+                                                                    <span className="text-muted-foreground text-[10px] font-semibold bg-muted px-2 py-0.5 rounded-full">
                                                                         {durationText}
                                                                     </span>
                                                                 )}
                                                             </div>
-                                                            <h4 className="text-sm font-semibold text-gray-200 truncate">{subtitle}</h4>
+                                                            <h4 className="text-sm font-semibold text-foreground truncate">{subtitle}</h4>
                                                         </div>
                                                         <div className="text-right">
-                                                            <p className="text-xs text-gray-500 uppercase font-bold">Score</p>
-                                                            <p className="text-lg font-black text-sky-400">{scoreText}</p>
+                                                            <p className="text-xs text-muted-foreground uppercase font-bold">Score</p>
+                                                            <p className="text-lg font-semibold text-primary">{scoreText}</p>
                                                         </div>
                                                     </div>
                                                 );
@@ -643,62 +572,17 @@ const AdminUserDetails = () => {
                             </CardContent>
                         </Card>
 
-                        {/* Permissions Control */}
-                        <Card className="bg-white/5 border-white/10 backdrop-blur-sm">
-                            <CardHeader>
-                                <CardTitle className="flex items-center gap-2">
-                                    <Shield className="w-5 h-5 text-red-400" />
-                                    Permissions & Roles
-                                </CardTitle>
-                                <CardDescription>Manage user access and feature availability</CardDescription>
-                            </CardHeader>
-                            <CardContent className="space-y-6">
-                                <div className="flex items-center justify-between">
-                                    <div className="space-y-0.5">
-                                        <Label className="text-base text-gray-200">Posting Privileges</Label>
-                                        <p className="text-xs text-gray-500">Allow user to create community posts</p>
-                                    </div>
-                                    <Switch 
-                                        checked={permissions.canPost}
-                                        onCheckedChange={(c) => setPermissions({...permissions, canPost: c})}
-                                    />
-                                </div>
-                                <Separator className="bg-white/5" />
-                                <div className="flex items-center justify-between">
-                                    <div className="space-y-0.5">
-                                        <Label className="text-base text-gray-200">Comment Access</Label>
-                                        <p className="text-xs text-gray-500">Allow user to comment on discussions</p>
-                                    </div>
-                                    <Switch 
-                                        checked={permissions.canComment}
-                                        onCheckedChange={(c) => setPermissions({...permissions, canComment: c})}
-                                    />
-                                </div>
-                                <Separator className="bg-white/5" />
-                                <div className="flex items-center justify-between">
-                                    <div className="space-y-0.5">
-                                        <Label className="text-base text-gray-200">Moderator Status</Label>
-                                        <p className="text-xs text-gray-500">Grant admin-lite privileges</p>
-                                    </div>
-                                    <Switch 
-                                        checked={permissions.isModerator}
-                                        onCheckedChange={(c) => setPermissions({...permissions, isModerator: c})}
-                                        className="data-[state=checked]:bg-sky-600"
-                                    />
-                                </div>
-                            </CardContent>
-                        </Card>
                     </div>
                 </div>
-            </motion.div>
+            </div>
         </div>
 
         {/* Send Message Dialog */}
         <Dialog open={isMessageDialogOpen} onOpenChange={setIsMessageDialogOpen}>
-          <DialogContent className="bg-[#0f1117] border-white/10 text-white sm:max-w-[425px]">
+          <DialogContent className="bg-background border-border text-foreground sm:max-w-[425px]">
             <DialogHeader>
               <DialogTitle>Send Notification</DialogTitle>
-              <DialogDescription className="text-gray-400">
+              <DialogDescription className="text-muted-foreground">
                 Send a direct notification to {user?.full_name}. This will appear in their dashboard.
               </DialogDescription>
             </DialogHeader>
@@ -708,7 +592,7 @@ const AdminUserDetails = () => {
                 <Input
                   id="title"
                   placeholder="Notification Title"
-                  className="bg-white/5 border-white/10"
+                  className="bg-muted/50 border-border"
                   value={notificationForm.title}
                   onChange={(e) => setNotificationForm({ ...notificationForm, title: e.target.value })}
                 />
@@ -718,7 +602,7 @@ const AdminUserDetails = () => {
                 <Textarea
                   id="message"
                   placeholder="Type your message here..."
-                  className="bg-white/5 border-white/10"
+                  className="bg-muted/50 border-border"
                   rows={4}
                   value={notificationForm.message}
                   onChange={(e) => setNotificationForm({ ...notificationForm, message: e.target.value })}
@@ -726,17 +610,16 @@ const AdminUserDetails = () => {
               </div>
             </div>
             <DialogFooter>
-              <Button variant="outline" onClick={() => setIsMessageDialogOpen(false)} className="border-white/10 hover:bg-white/5 text-gray-300">
+              <Button variant="outline" onClick={() => setIsMessageDialogOpen(false)} className="border-border hover:bg-muted text-foreground/80">
                 Cancel
               </Button>
-              <Button onClick={sendNotification} disabled={sending} className="bg-sky-600 hover:bg-sky-700 text-white">
+              <Button onClick={sendNotification} disabled={sending} className="bg-primary hover:bg-primary text-primary-foreground">
                 {sending ? "Sending..." : "Send Notification"}
               </Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
-      </main>
-    </div>
+    </AdminShell>
   );
 };
 

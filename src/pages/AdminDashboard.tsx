@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -31,9 +31,10 @@ import { Slider } from "@/components/ui/slider";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
-import { TractionChartWidget } from "@/components/admin/TractionChartWidget";
+import { AdminShell, useAdminPalette, adminTabPath, isAdminTab } from "@/components/admin/AdminShell";
+import { AdminStat } from "@/components/admin/AdminStat";
+import { AdminOverview } from "@/components/admin/AdminOverview";
 import { InfluencerCampaignsTab } from "@/components/admin/InfluencerCampaignsTab";
-import { VoiceUsageCard } from "@/components/admin/VoiceUsageCard";
 import { DeviceFlagsCard } from "@/components/admin/DeviceFlagsCard";
 import { CampusAmbassadorsTab } from "@/components/admin/CampusAmbassadorsTab";
 import { fetchPlatformInterviewStats, getISTDateKey, PlatformModuleBreakdown } from "@/services/adminInterviewStatsService";
@@ -71,10 +72,10 @@ const formatRelativeTime = (dateString?: string | null) => {
   const diffSec = Math.floor(diffMs / 1000);
   const diffMin = Math.floor(diffSec / 60);
   const diffHour = Math.floor(diffMin / 60);
-  const diffDay = Math.floor(diffHour / 24);
+  const diffDay = Math.round((Date.parse(getISTDateKey(now)) - Date.parse(getISTDateKey(date))) / 864e5);
 
   if (diffMin < 60) return `${diffMin}m ago`;
-  if (diffHour < 24) return `${diffHour}h ago`;
+  if (diffDay === 0 || diffHour < 12) return `${diffHour}h ago`;
   if (diffDay === 1) return "Yesterday";
   if (diffDay < 7) return `${diffDay}d ago`;
   if (diffDay < 30) return `${Math.floor(diffDay / 7)}w ago`;
@@ -135,7 +136,14 @@ const isDefaultImprovementText = (text?: string | null) => {
 
 const AdminDashboard = () => {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState("overview");
+  const [searchParams] = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const activeTab = isAdminTab(tabParam) ? tabParam! : "overview";
+  const setActiveTab = (tab: string) => {
+    navigate(adminTabPath(tab));
+    window.scrollTo(0, 0);
+  };
+  useAdminPalette();
   const [isAuthorized, setIsAuthorized] = useState(false);
   const [checking, setChecking] = useState(true);
   const [settings, setSettings] = useState({
@@ -829,55 +837,6 @@ const AdminDashboard = () => {
     navigate("/");
   };
 
-  const recentInterviewSparkline = (() => {
-    const dayKeys = Array.from({ length: 7 }, (_, idx) => {
-      const d = new Date();
-      d.setDate(d.getDate() - (6 - idx));
-      return getISTDateKey(d);
-    });
-    const firstWindowKey = dayKeys[0];
-    let running = Object.entries(interviewDailyCounts)
-      .filter(([k]) => k < firstWindowKey)
-      .reduce((acc, [, v]) => acc + v, 0);
-    return dayKeys.map((k) => {
-      running += interviewDailyCounts[k] || 0;
-      return running;
-    });
-  })();
-
-  const avgFeedbackRating = feedbackEntries.length > 0
-    ? (feedbackEntries.reduce((sum, f) => sum + (Number(f.rating) || 0), 0) / feedbackEntries.length).toFixed(1)
-    : "0.0";
-
-  const stats = [
-    { title: "Total Users", value: users.length.toString(), change: `Registered`, icon: Users, color: "text-blue-400", bg: "bg-blue-500/10", data: [40, 30, 45, 50, 65, 60, 70] },
-    { title: "Partner Colleges", value: colleges.length.toString(), change: "Active", icon: GraduationCap, color: "text-indigo-400", bg: "bg-indigo-500/10", data: [2, 3, 4, 6, 8, 10, colleges.length] },
-    {
-      title: "Interviews Conducted",
-      value: totalSessions.toString(),
-      change: "Live DB",
-      icon: Activity,
-      color: "text-emerald-400",
-      bg: "bg-emerald-500/10",
-      data: recentInterviewSparkline.some((v) => v > 0) ? recentInterviewSparkline : [0, 0, 0, 0, 0, 0, totalSessions],
-      subtitle: firstInterviewDate
-        ? `Since ${formatDate(firstInterviewDate)}${interviewBreakdown ? ` • AI ${interviewBreakdown.aiTextAndPro} • Vid ${interviewBreakdown.video} • Peer ${interviewBreakdown.peer} • Col ${interviewBreakdown.college} • Elite ${interviewBreakdown.elite}` : ""}`
-        : "All modules cumulative total",
-      onSync: () => fetchSessionStats(true),
-      isSyncing: isRecountingSessions
-    },
-    {
-      title: "Total Feedbacks",
-      value: feedbackEntries.length.toString(),
-      change: "Responses",
-      icon: Star,
-      color: "text-amber-400",
-      bg: "bg-amber-500/10",
-      subtitle: feedbackEntries.length > 0 ? `Avg ${avgFeedbackRating} / 5 ★ rating` : "Post-interview submissions",
-      data: [10, 20, 35, 50, 65, 80, feedbackEntries.length]
-    },
-  ];
-
   const getChartData = () => {
     const data = [];
     const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -935,344 +894,71 @@ const AdminDashboard = () => {
 
   if (checking) {
     return (
-      <div className="min-h-screen bg-black flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-sky-500"></div>
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary/30"></div>
       </div>
     );
   }
 
   if (!isAuthorized) {
     return (
-      <div className="min-h-screen bg-black flex flex-col items-center justify-center text-white p-4 relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,rgba(124,58,237,0.1),transparent_70%)]" />
-        <motion.div 
-          initial={{ scale: 0.9, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          className="relative z-10 flex flex-col items-center text-center max-w-md p-8 rounded-3xl bg-white/5 border border-white/10 backdrop-blur-xl"
-        >
-          <div className="w-20 h-20 rounded-full bg-red-500/10 flex items-center justify-center mb-6">
-            <Shield className="w-10 h-10 text-red-500" />
-          </div>
-          <h1 className="text-3xl font-bold mb-2">Access Denied</h1>
-          <p className="text-gray-400 mb-8">
-            You do not have permission to access the Admin Portal. 
-            This area is restricted to administrators only.
-          </p>
-          <div className="flex flex-col sm:flex-row gap-4 w-full">
-            <button className="flex-1 border border-white/10 hover:bg-white/5 text-white hover:text-white rounded-xl h-10 font-medium text-sm transition-colors flex items-center justify-center" onClick={() => navigate("/dashboard")}>
-              Go to Dashboard
-            </button>
-            <Button className="flex-1 bg-red-600 hover:bg-red-700" onClick={handleLogout}>
-              Logout
-            </Button>
-          </div>
-        </motion.div>
+      <div className="flex min-h-screen flex-col items-center justify-center bg-background p-4 text-center text-foreground">
+        <Shield className="mb-4 h-8 w-8 text-muted-foreground" />
+        <h1 className="mb-2 text-xl font-semibold">You can't open the admin panel</h1>
+        <p className="mb-6 max-w-sm text-sm text-muted-foreground">This account is not an administrator.</p>
+        <div className="flex gap-3">
+          <Button variant="outline" onClick={() => navigate("/dashboard")}>Go to dashboard</Button>
+          <Button onClick={handleLogout}>Sign out</Button>
+        </div>
       </div>
     );
   }
 
+  const searchFields: Record<string, [string, (value: string) => void, string]> = {
+    users: [searchQuery, setSearchQuery, "Search by name or email"],
+    ambassadors: [searchQuery, setSearchQuery, "Search by name or email"],
+    colleges: [collegeSearchQuery, setCollegeSearchQuery, "Search colleges, domains, admins"],
+    analytics: [analyticsSearchQuery, setAnalyticsSearchQuery, "Search activities"],
+    feedback: [feedbackSearchQuery, setFeedbackSearchQuery, "Search feedback"],
+  };
+  const search = searchFields[activeTab];
+
   return (
-    <div className="dark min-h-screen bg-[#09090b] text-white flex overflow-hidden font-sans selection:bg-sky-500/30">
-      {/* Sidebar */}
-      <aside className="w-72 bg-zinc-950 border-r border-white/10 flex flex-col relative z-20 shrink-0">
-        <div className="p-8 flex items-center gap-3">
-          <img 
-            src="/images/voke_logo.png" 
-            alt="Voke Logo" 
-            className="w-10 h-10 object-contain"
+    <AdminShell
+      active={activeTab}
+      onSelect={setActiveTab}
+      onLogout={handleLogout}
+      email={adminSessionEmail || ADMIN_EMAIL}
+      actions={search && (
+        <div className="relative hidden md:block">
+          <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            aria-label={search[2]}
+            placeholder={search[2]}
+            value={search[0]}
+            onChange={(e) => search[1](e.target.value)}
+            className="h-10 w-72 rounded-full pl-10 text-sm"
           />
-          <div>
-            <span className="text-xl font-bold tracking-tight text-white block leading-none">Voke</span>
-            <span className="text-xs text-gray-400 uppercase tracking-wider font-medium">Admin Portal</span>
-          </div>
         </div>
-
-        <nav className="flex-1 px-4 space-y-1.5">
-          {[
-            { id: "overview", label: "Overview", icon: LayoutDashboard },
-            { id: "feedback", label: "Interview Feedback", icon: Star },
-            { id: "ambassadors", label: "Campus Ambassadors", icon: Award },
-            { id: "campaigns", label: "Influencer Campaigns", icon: Megaphone },
-            { id: "colleges", label: "Partner Colleges", icon: GraduationCap },
-            { id: "analytics", label: "Analytics", icon: TrendingUp },
-            { id: "users", label: "User Management", icon: Users },
-            { id: "community", label: "Community", icon: MessageSquare },
-            { id: "challenges", label: "Daily Challenges", icon: Code2 },
-            { id: "locations", label: "Job Locations", icon: MapPin },
-            { id: "settings", label: "System Settings", icon: Settings },
-          ].map((item) => (
-            <button
-              key={item.id}
-              onClick={() => setActiveTab(item.id)}
-              className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-xl transition-colors cursor-pointer ${
-                activeTab === item.id 
-                  ? "bg-sky-600 text-white" 
-                  : "text-gray-400 hover:text-white hover:bg-white/5"
-              }`}
-            >
-              <item.icon className="w-4 h-4 shrink-0" />
-              <span className="font-medium text-sm">{item.label}</span>
-            </button>
-          ))}
-        </nav>
-
-        <div className="p-6 border-t border-white/10">
-          <div className="flex items-center gap-3 mb-6 px-2">
-            <Avatar className="h-10 w-10 border-2 border-sky-500/30">
-              <AvatarImage src="https://github.com/shadcn.png" />
-              <AvatarFallback>AD</AvatarFallback>
-            </Avatar>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium truncate">Admin User</p>
-              <p className="text-xs text-gray-500 truncate">{ADMIN_EMAIL}</p>
-            </div>
-          </div>
-          <Button 
-            variant="destructive" 
-            className="w-full bg-red-500/10 hover:bg-red-500/20 text-red-500 border border-red-500/20" 
-            onClick={handleLogout}
-          >
-            <LogOut className="mr-2 h-4 w-4" />
-            Logout
-          </Button>
-        </div>
-      </aside>
-
-      {/* Main Content */}
-      <main className="flex-1 overflow-y-auto relative z-10">
-        {/* Header */}
-        <header className="h-20 flex items-center justify-between px-8 sticky top-0 z-30 bg-[#09090b]/95 border-b border-white/5">
-          <div>
-            <h2 className="text-2xl font-bold capitalize tracking-tight">{activeTab}</h2>
-            <p className="text-sm text-gray-500">Welcome back, here's what's happening today.</p>
-          </div>
-          <div className="flex items-center gap-4">
-            <div className="relative hidden md:block">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-500" />
-              <Input 
-                placeholder={
-                  activeTab === "colleges"
-                    ? "Search colleges, domains, admins..."
-                    : activeTab === "analytics"
-                      ? "Search activities..."
-                      : activeTab === "feedback"
-                        ? "Search feedback, email, drive, bugs..."
-                        : "Search by name, email..."
-                } 
-                value={
-                  activeTab === "colleges"
-                    ? collegeSearchQuery
-                    : activeTab === "analytics"
-                      ? analyticsSearchQuery
-                      : activeTab === "feedback"
-                        ? feedbackSearchQuery
-                        : searchQuery
-                }
-                onChange={(e) => {
-                  if (activeTab === "colleges") {
-                    setCollegeSearchQuery(e.target.value);
-                  } else if (activeTab === "analytics") {
-                    setAnalyticsSearchQuery(e.target.value);
-                  } else if (activeTab === "feedback") {
-                    setFeedbackSearchQuery(e.target.value);
-                  } else {
-                    setSearchQuery(e.target.value);
-                  }
-                }}
-                className="pl-10 bg-white/5 border-white/10 text-sm w-64 rounded-full focus:bg-white/10 transition-all"
-              />
-            </div>
-            <Button variant="ghost" size="icon" className="rounded-full hover:bg-white/10 relative">
-              <Bell className="h-5 w-5 text-gray-400" />
-              <span className="absolute top-2 right-2 w-2 h-2 bg-red-500 rounded-full animate-pulse" />
-            </Button>
-          </div>
-        </header>
-
-        <div className="p-8 space-y-8">
+      )}
+    >
+        <div className="space-y-6">
             {activeTab === "overview" && (
-              <div className="space-y-8">
-                {/* Stats Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-                  {stats.map((stat, i) => (
-                    <div
-                      key={i}
-                      className="group relative overflow-hidden rounded-2xl bg-zinc-900/70 border border-white/10 p-6 hover:bg-zinc-900 transition-colors"
-                    >
-                      <div className="flex justify-between items-start mb-4 relative z-10">
-                        <div className={`p-3 rounded-xl ${stat.bg}`}>
-                          <stat.icon className={`w-6 h-6 ${stat.color}`} />
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          {(stat as any).onSync && (
-                            <button
-                              type="button"
-                              onClick={(stat as any).onSync}
-                              disabled={(stat as any).isSyncing}
-                              title="Full recount across all interview modules in DB"
-                              className="p-1.5 rounded-full bg-white/5 hover:bg-white/15 text-gray-300 transition-colors cursor-pointer disabled:opacity-50"
-                            >
-                              <RefreshCw className={`w-3.5 h-3.5 ${(stat as any).isSyncing ? 'animate-spin' : ''}`} />
-                            </button>
-                          )}
-                          <span className={`text-xs font-medium px-2 py-1 rounded-full ${
-                            stat.change.startsWith('+') || stat.change === 'Stable' || stat.change === 'Active' || stat.change === 'Registered' || stat.change === 'Live DB' || stat.change === 'Responses'
-                              ? 'bg-green-500/10 text-green-400' 
-                              : 'bg-red-500/10 text-red-400'
-                          }`}>
-                            {stat.change}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="space-y-1 relative z-10">
-                        <h3 className="text-3xl font-bold text-white tabular-nums">{stat.value}</h3>
-                        <p className="text-sm text-gray-400">{stat.title}</p>
-                        {(stat as any).subtitle && (
-                          <p className="text-[11px] text-gray-500 truncate" title={(stat as any).subtitle}>
-                            {(stat as any).subtitle}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Charts Section */}
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                  <div className="lg:col-span-2">
-                    <TractionChartWidget 
-                      users={users} 
-                      waitlist={waitlist} 
-                      totalSessions={totalSessions} 
-                      activities={activities}
-                      interviewDailyCounts={interviewDailyCounts}
-                      firstInterviewDate={firstInterviewDate}
-                    />
-                  </div>
-
-                  <Card className="bg-zinc-900/60 border-white/10 text-white">
-                    <CardHeader>
-                      <CardTitle className="text-white">System Logs</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="space-y-4">
-                        {[
-                          { time: "10:42", msg: "Server started", type: "success" },
-                          { time: "10:45", msg: "High memory usage", type: "warning" },
-                          { time: "10:48", msg: "User #12345 reset password", type: "info" },
-                          { time: "10:55", msg: "DB Connection timeout", type: "error" },
-                          { time: "10:55", msg: "DB Connection restored", type: "success" },
-                        ].map((log, i) => (
-                          <div key={i} className="flex gap-3 items-start text-sm group">
-                            <span className="text-gray-500 font-mono text-xs mt-0.5">{log.time}</span>
-                            <div className="flex-1">
-                              <p className={`font-medium ${
-                                log.type === 'success' ? 'text-green-400' :
-                                log.type === 'warning' ? 'text-yellow-400' :
-                                log.type === 'error' ? 'text-red-400' : 'text-blue-400'
-                              }`}>
-                                {log.type.toUpperCase()}
-                              </p>
-                              <p className="text-gray-400 text-xs group-hover:text-gray-300 transition-colors">{log.msg}</p>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </CardContent>
-                  </Card>
-                </div>
-
-                {/* Recent Users Table */}
-                <Card className="bg-zinc-900/60 border-white/10 text-white overflow-hidden">
-                  <CardHeader className="flex flex-row items-center justify-between">
-                    <CardTitle className="text-white">Recent Registrations</CardTitle>
-                    <Button variant="ghost" size="sm" className="text-sky-400 hover:text-sky-300">View All</Button>
-                  </CardHeader>
-                  <CardContent className="p-0">
-                    <Table>
-                      <TableHeader>
-                        <TableRow className="border-white/10 hover:bg-white/5">
-                          <TableHead className="text-gray-400">User</TableHead>
-                          <TableHead className="text-gray-400">Status</TableHead>
-                          <TableHead className="text-gray-400">Last Seen / Revisits</TableHead>
-                          <TableHead className="text-gray-400">Location</TableHead>
-                          <TableHead className="text-gray-400">Joined</TableHead>
-                          <TableHead className="text-right text-gray-400">Action</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {isLoadingUsers ? (
-                          <TableRow>
-                            <TableCell colSpan={6} className="text-center py-8 text-gray-400">Loading...</TableCell>
-                          </TableRow>
-                        ) : users.length === 0 ? (
-                          <TableRow>
-                            <TableCell colSpan={6} className="text-center py-8 text-gray-400">No recent registrations</TableCell>
-                          </TableRow>
-                        ) : (
-                          users.slice(0, 5).map((user) => {
-                            const summary = getUserActivitySummary(user);
-                            return (
-                              <TableRow 
-                                key={user.id} 
-                                className="border-white/10 hover:bg-white/5 cursor-pointer transition-colors"
-                                onClick={() => navigate(`/admin/users/${user.id}`)}
-                              >
-                                <TableCell>
-                                  <div className="flex items-center gap-3">
-                                    <Avatar className="h-8 w-8 border border-white/10">
-                                      <AvatarFallback className="bg-sky-500/20 text-sky-300">{(user.full_name || "U")[0]}</AvatarFallback>
-                                    </Avatar>
-                                    <div>
-                                      <p className="font-medium text-gray-200">{user.full_name || "Unknown User"}</p>
-                                      <p className="text-xs text-gray-500">{user.email}</p>
-                                    </div>
-                                  </div>
-                                </TableCell>
-                                <TableCell>
-                                  <Badge 
-                                    variant="outline" 
-                                    className="bg-green-500/10 text-green-400 border-0"
-                                  >
-                                    <CheckCircle2 className="w-3 h-3 mr-1" />
-                                    Active
-                                  </Badge>
-                                </TableCell>
-                                <TableCell>
-                                  <div className="space-y-0.5">
-                                    <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-200">
-                                      <span className={`w-2 h-2 rounded-full ${summary.isOnlineNow ? "bg-emerald-400 animate-pulse" : "bg-gray-500"}`} />
-                                      <span>{formatRelativeTime(summary.lastSeenDate)}</span>
-                                    </div>
-                                    <div className="text-[10px] text-gray-400">
-                                      {summary.hasRevisited ? (
-                                        <span className="text-emerald-400 font-medium bg-emerald-500/10 px-1.5 py-0.5 rounded">
-                                          Revisited ({summary.sessionsCount} visits)
-                                        </span>
-                                      ) : (
-                                        <span className="text-gray-500">1 visit</span>
-                                      )}
-                                    </div>
-                                  </div>
-                                </TableCell>
-                                <TableCell className="text-gray-400">
-                                  {summary.location}
-                                </TableCell>
-                                <TableCell className="text-gray-400">{formatDate(user.created_at)}</TableCell>
-                                <TableCell className="text-right">
-                                  <Button variant="ghost" size="icon" className="h-8 w-8 text-gray-400 hover:text-white hover:bg-white/10">
-                                    <MoreVertical className="h-4 w-4" />
-                                  </Button>
-                                </TableCell>
-                              </TableRow>
-                            );
-                          })
-                        )}
-                      </TableBody>
-                    </Table>
-                  </CardContent>
-                </Card>
-              </div>
+              <AdminOverview
+                users={users}
+                waitlist={waitlist}
+                activities={activities}
+                collegeCount={colleges.length}
+                feedback={feedbackEntries}
+                totalSessions={totalSessions}
+                interviewDailyCounts={interviewDailyCounts}
+                firstInterviewDate={firstInterviewDate}
+                breakdown={interviewBreakdown}
+                isSyncing={isRecountingSessions}
+                onSync={() => fetchSessionStats(true)}
+                onSelect={setActiveTab}
+                onOpenUser={(id) => navigate(`/admin/users/${id}`)}
+              />
             )}
 
             {activeTab === "campaigns" && (
@@ -1301,253 +987,117 @@ const AdminDashboard = () => {
 
             {activeTab === "colleges" && (
               <div className="space-y-6">
-                {/* Stats Summary Strip */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                  <div className="rounded-2xl bg-white/5 border border-white/10 p-5 flex items-center gap-4">
-                    <div className="p-3.5 rounded-xl bg-blue-500/10 text-blue-400 border border-blue-500/20">
-                      <GraduationCap className="w-6 h-6" />
-                    </div>
-                    <div>
-                      <p className="text-xs text-gray-400 font-medium uppercase tracking-wider">Registered Colleges</p>
-                      <h3 className="text-2xl font-bold text-white mt-0.5">{colleges.length} Institutions</h3>
-                      <p className="text-[11px] text-blue-400/80 mt-0.5">Active Campus Partnerships</p>
-                    </div>
-                  </div>
-
-                  <div className="rounded-2xl bg-white/5 border border-white/10 p-5 flex items-center gap-4">
-                    <div className="p-3.5 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                      <ShieldCheck className="w-6 h-6" />
-                    </div>
-                    <div>
-                      <p className="text-xs text-gray-400 font-medium uppercase tracking-wider">Mapped Student Domains</p>
-                      <h3 className="text-2xl font-bold text-white mt-0.5">
-                        {colleges.reduce((acc, c) => acc + (c.domains?.length || 0), 0)} Domains
-                      </h3>
-                      <p className="text-[11px] text-emerald-400/80 mt-0.5">Auto-roster domain verification</p>
-                    </div>
-                  </div>
-
-                  <div className="rounded-2xl bg-white/5 border border-white/10 p-5 flex items-center gap-4">
-                    <div className="p-3.5 rounded-xl bg-violet-500/10 text-violet-400 border border-violet-500/20">
-                      <Users className="w-6 h-6" />
-                    </div>
-                    <div>
-                      <p className="text-xs text-gray-400 font-medium uppercase tracking-wider">Total Student Capacity</p>
-                      <h3 className="text-2xl font-bold text-white mt-0.5">
-                        {colleges.reduce((acc, c) => acc + (c.totalStudentSlots || 500), 0).toLocaleString()} Slots
-                      </h3>
-                      <p className="text-[11px] text-violet-400/80 mt-0.5">AI assessment drive quota</p>
-                    </div>
-                  </div>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                  <AdminStat label="Colleges" value={colleges.length} note="Partner campuses" icon={GraduationCap} tone="purple" />
+                  <AdminStat label="Student email domains" value={colleges.reduce((acc, c) => acc + (c.domains?.length || 0), 0)} note="Students with these emails join automatically" icon={ShieldCheck} tone="green" />
+                  <AdminStat label="Student places" value={colleges.reduce((acc, c) => acc + (c.totalStudentSlots || 500), 0).toLocaleString()} note="Across all colleges" icon={Users} tone="blue" />
                 </div>
 
-                {/* College Directory Card */}
-                <Card className="bg-zinc-900/60 border-white/10 text-white overflow-hidden">
-                  <CardHeader className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-                    <div>
-                      <CardTitle className="flex items-center gap-2 text-white">
-                        <Building2 className="w-5 h-5 text-blue-400" />
-                        Partner Colleges & Universities
-                        <span className="ml-2 px-2.5 py-0.5 rounded-full bg-blue-500/10 border border-blue-500/20 text-xs text-blue-400 font-medium">
-                          {colleges.length} Total
-                        </span>
-                      </CardTitle>
-                      <p className="text-xs text-gray-400 mt-1">
-                        View registered institutions, verified email domains, admin login accounts, and manage campus access.
-                      </p>
-                    </div>
+                <section className="admin-card overflow-hidden">
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-5">
+                    <h2 className="text-base font-bold">
+                      All colleges <span className="ml-1 text-sm font-medium text-muted-foreground">{filteredColleges.length}</span>
+                    </h2>
                     <div className="flex items-center gap-2">
-                      <button
-                        onClick={fetchColleges}
-                        className="border border-white/10 hover:bg-white/5 text-gray-200 hover:text-white px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer"
-                      >
+                      <Button variant="outline" size="sm" className="bg-card" onClick={fetchColleges} disabled={isLoadingColleges}>
+                        <RefreshCw className={`mr-1.5 h-4 w-4 ${isLoadingColleges ? "animate-spin" : ""}`} />
                         Refresh
-                      </button>
-                      <Button
-                        onClick={() => window.open("/college/auth?mode=register", "_blank")}
-                        className="bg-blue-600 hover:bg-blue-500 text-white text-xs px-3.5 py-1.5 h-auto rounded-lg shadow-lg shadow-blue-600/20 cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5 mr-1" />
-                        Onboard New College
+                      </Button>
+                      <Button size="sm" onClick={() => window.open("/college/auth?mode=register", "_blank")}>
+                        <Plus className="mr-1.5 h-4 w-4" />
+                        Add college
                       </Button>
                     </div>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="rounded-xl border border-white/10 overflow-hidden">
-                      <Table>
-                        <TableHeader className="bg-white/5">
-                          <TableRow className="border-white/10 hover:bg-white/5">
-                            <TableHead className="text-gray-300">College / University</TableHead>
-                            <TableHead className="text-gray-300">Official Email Domains</TableHead>
-                            <TableHead className="text-gray-300">Admin Account</TableHead>
-                            <TableHead className="text-gray-300">Location & Scale</TableHead>
-                            <TableHead className="text-gray-300">Partnership Tier</TableHead>
-                            <TableHead className="text-right text-gray-300">Actions</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {isLoadingColleges ? (
-                            <TableRow>
-                              <TableCell colSpan={6} className="text-center py-12 text-gray-400">
-                                <div className="flex flex-col items-center justify-center gap-2">
-                                  <GraduationCap className="w-6 h-6 animate-pulse text-blue-400" />
-                                  <p className="text-sm">Loading partner colleges...</p>
-                                </div>
-                              </TableCell>
-                            </TableRow>
-                          ) : filteredColleges.length === 0 ? (
-                            <TableRow>
-                              <TableCell colSpan={6} className="text-center py-12 text-gray-400">
-                                <div className="flex flex-col items-center justify-center gap-2">
-                                  <Building2 className="w-8 h-8 text-gray-600" />
-                                  <p className="text-sm font-medium">No matching colleges found</p>
-                                  <p className="text-xs text-gray-500">
-                                    {collegeSearchQuery ? "Try a different search query." : "No partner colleges registered yet."}
-                                  </p>
-                                </div>
-                              </TableCell>
-                            </TableRow>
-                          ) : (
-                            filteredColleges.map((college) => (
-                              <TableRow
-                                key={college.id}
-                                className="border-white/10 hover:bg-white/5 transition-colors group"
-                              >
-                                <TableCell className="font-medium text-gray-200">
-                                  <div className="flex items-center gap-3">
-                                    <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-blue-500/20 to-indigo-500/20 border border-blue-500/30 flex items-center justify-center text-blue-300 font-bold text-xs shrink-0">
-                                      {college.shortName ? college.shortName.slice(0, 3) : "COL"}
-                                    </div>
-                                    <div className="min-w-0">
-                                      <div className="flex items-center gap-2">
-                                        <span className="font-semibold text-white truncate">{college.name}</span>
-                                        {college.shortName && (
-                                          <Badge variant="outline" className="bg-white/5 border-white/10 text-[10px] text-gray-300 py-0 px-1.5">
-                                            {college.shortName}
-                                          </Badge>
-                                        )}
-                                      </div>
-                                      <div className="flex items-center gap-2 text-xs text-gray-400 mt-0.5">
-                                        <span className="font-mono text-[11px] text-gray-500">slug: {college.slug}</span>
-                                      </div>
-                                    </div>
-                                  </div>
-                                </TableCell>
+                  </div>
 
-                                <TableCell>
-                                  <div className="flex flex-wrap gap-1 max-w-[200px]">
-                                    {college.domains && college.domains.length > 0 ? (
-                                      college.domains.map((d, i) => (
-                                        <Badge
-                                          key={i}
-                                          variant="secondary"
-                                          className="bg-blue-500/10 text-blue-300 border border-blue-500/20 text-[10px] py-0 px-1.5 font-mono"
-                                        >
-                                          @{d}
-                                        </Badge>
-                                      ))
-                                    ) : (
-                                      <span className="text-xs text-gray-500">No domains</span>
-                                    )}
-                                  </div>
-                                </TableCell>
-
-                                <TableCell>
-                                  <div>
-                                    <p className="text-xs font-medium text-gray-200">{college.adminName || "Placement Coordinator"}</p>
-                                    <p className="text-xs text-gray-400 font-mono mt-0.5">{college.adminEmail}</p>
-                                  </div>
-                                </TableCell>
-
-                                <TableCell>
-                                  <div>
-                                    <div className="flex items-center gap-1.5 text-xs text-gray-300">
-                                      <Users className="w-3.5 h-3.5 text-gray-500" />
-                                      <span>{(college.totalStudentSlots || 500).toLocaleString()} Slots</span>
-                                    </div>
-                                    <div className="flex items-center gap-1.5 text-xs text-gray-400 mt-0.5">
-                                      <MapPin className="w-3.5 h-3.5 text-gray-500" />
-                                      <span className="truncate max-w-[140px]">{college.location || "India"}</span>
-                                    </div>
-                                  </div>
-                                </TableCell>
-
-                                <TableCell>
-                                  <div>
-                                    <Badge className="bg-indigo-500/10 text-indigo-300 border border-indigo-500/20 text-[11px] font-normal">
-                                      {college.tier || "Enterprise Campus Partner"}
-                                    </Badge>
-                                    <p className="text-[10px] text-gray-500 mt-1">
-                                      {college.contractPeriod || "2025 - 2026 Academic Year"}
-                                    </p>
-                                  </div>
-                                </TableCell>
-
-                                <TableCell className="text-right">
-                                  <div className="flex items-center justify-end gap-1.5">
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      className="h-8 px-2.5 text-blue-400 hover:text-blue-300 hover:bg-blue-500/10 text-xs cursor-pointer"
-                                      onClick={async () => {
-                                        const portalTab = window.open("", "_blank");
-                                        try {
-                                          await collegeService.openCollegeAsAdminAsync(college.id);
-                                          if (portalTab) portalTab.location.href = "/college/dashboard";
-                                          else window.location.href = "/college/dashboard";
-                                        } catch (err) {
-                                          portalTab?.close();
-                                          toast.error((err as Error).message || "Failed to open this college.");
-                                        }
-                                      }}
-                                      title="Open College Dashboard"
-                                    >
-                                      <ExternalLink className="w-3.5 h-3.5 mr-1" />
-                                      Portal
-                                    </Button>
-
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-8 w-8 text-gray-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
-                                      onClick={() => setCollegeToDelete(college)}
-                                      disabled={deletingCollegeId === college.id}
-                                      title="Delete College"
-                                    >
-                                      <Trash2 className="w-4 h-4" />
-                                    </Button>
-                                  </div>
-                                </TableCell>
-                              </TableRow>
-                            ))
-                          )}
-                        </TableBody>
-                      </Table>
-                    </div>
-                  </CardContent>
-                </Card>
+                  <ul className="divide-y divide-border border-t border-border">
+                    {filteredColleges.map((college) => (
+                      <li key={college.id} className="grid items-center gap-x-6 gap-y-3 px-6 py-4 transition-colors hover:bg-muted/50 md:grid-cols-2 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1.2fr)_minmax(0,1fr)_auto]">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-purple-50 text-xs font-bold uppercase text-purple-700 dark:bg-purple-500/15 dark:text-purple-300">
+                            {(college.shortName || college.name).slice(0, 3)}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold">{college.name}</p>
+                            <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                              <MapPin className="h-3.5 w-3.5 shrink-0" />
+                              {college.location || "No location"}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium">{college.adminName || "No admin name"}</p>
+                          <p className="truncate text-xs text-muted-foreground" title={college.adminEmail}>{college.adminEmail}</p>
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium" title={college.domains?.join(", ")}>
+                            {college.domains?.length ? college.domains.map((d) => `@${d}`).join(", ") : <span className="font-normal text-muted-foreground">No email domain</span>}
+                          </p>
+                          <p className="text-xs text-muted-foreground">{(college.totalStudentSlots || 500).toLocaleString("en-IN")} student places</p>
+                        </div>
+                        <div className="flex items-center gap-1 xl:justify-end">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="bg-card"
+                            onClick={async () => {
+                              const portalTab = window.open("", "_blank");
+                              try {
+                                await collegeService.openCollegeAsAdminAsync(college.id);
+                                if (portalTab) portalTab.location.href = "/college/dashboard";
+                                else window.location.href = "/college/dashboard";
+                              } catch (err) {
+                                portalTab?.close();
+                                toast.error((err as Error).message || "Failed to open this college.");
+                              }
+                            }}
+                          >
+                            Open portal
+                            <ExternalLink className="ml-1.5 h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-9 w-9 text-muted-foreground hover:bg-red-500/10 hover:text-red-700 dark:hover:text-red-400"
+                            onClick={() => setCollegeToDelete(college)}
+                            disabled={deletingCollegeId === college.id}
+                            aria-label={`Delete ${college.name}`}
+                            title="Delete college"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </li>
+                    ))}
+                    {!filteredColleges.length && (
+                      <li className="px-6 py-12 text-center text-sm text-muted-foreground">
+                        {isLoadingColleges ? "Loading colleges…" : collegeSearchQuery ? "No college matches your search." : "No colleges yet."}
+                      </li>
+                    )}
+                  </ul>
+                </section>
 
                 {/* Delete College Confirmation Modal */}
                 {collegeToDelete && (
-                  <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200">
-                    <div className="bg-zinc-900 border border-white/10 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+                  <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70  animate-in fade-in duration-200">
+                    <div className="bg-card border border-border rounded-xl max-w-md w-full p-6  space-y-4">
                       <div className="flex items-center gap-3">
-                        <div className="p-3 rounded-full bg-red-500/10 text-red-400 border border-red-500/20">
+                        <div className="p-3 rounded-full bg-red-500/10 text-red-700 dark:text-red-400 border border-red-500/20">
                           <Trash2 className="w-6 h-6" />
                         </div>
                         <div>
-                          <h3 className="text-lg font-bold text-white">Delete Registered College?</h3>
-                          <p className="text-xs text-gray-400">This action cannot be undone.</p>
+                          <h3 className="text-lg font-bold text-foreground">Delete Registered College?</h3>
+                          <p className="text-xs text-muted-foreground">This action cannot be undone.</p>
                         </div>
                       </div>
 
-                      <div className="bg-white/5 border border-white/10 rounded-xl p-4 space-y-2 text-sm text-gray-300">
+                      <div className="bg-muted/50 border border-border rounded-lg p-4 space-y-2 text-sm text-foreground/80">
                         <p>
-                          You are about to remove <strong className="text-white">{collegeToDelete.name}</strong> ({collegeToDelete.shortName || collegeToDelete.slug}) from the Voke University Network.
+                          You are about to remove <strong className="text-foreground">{collegeToDelete.name}</strong> ({collegeToDelete.shortName || collegeToDelete.slug}) from the Voke University Network.
                         </p>
-                        <ul className="text-xs text-gray-400 space-y-1 list-disc list-inside">
-                          <li>Admin account: <code className="text-gray-300 font-mono">{collegeToDelete.adminEmail}</code></li>
-                          <li>Domains: <code className="text-gray-300 font-mono">@{collegeToDelete.domains?.join(", @")}</code></li>
+                        <ul className="text-xs text-muted-foreground space-y-1 list-disc list-inside">
+                          <li>Admin account: <code className="text-foreground/80 font-mono">{collegeToDelete.adminEmail}</code></li>
+                          <li>Domains: <code className="text-foreground/80 font-mono">@{collegeToDelete.domains?.join(", @")}</code></li>
                           <li>Students from this domain will no longer be auto-rostered to this college.</li>
                         </ul>
                       </div>
@@ -1557,7 +1107,7 @@ const AdminDashboard = () => {
                           variant="ghost"
                           onClick={() => setCollegeToDelete(null)}
                           disabled={deletingCollegeId === collegeToDelete.id}
-                          className="hover:bg-white/5 text-gray-300 hover:text-white text-xs cursor-pointer"
+                          className="hover:bg-muted text-foreground/80 hover:text-foreground text-xs cursor-pointer"
                         >
                           Cancel
                         </Button>
@@ -1612,15 +1162,10 @@ const AdminDashboard = () => {
 
               return (
                 <div className="space-y-8">
-                  <VoiceUsageCard />
                   {/* Analytics Control Bar */}
-                  <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 bg-white/5 border border-white/10 p-4 rounded-2xl">
-                    <div>
-                      <h3 className="text-sm font-semibold text-gray-200">Analytics Scope</h3>
-                      <p className="text-xs text-gray-400">Real database telemetry across all tracked visits, signups, and interviews</p>
-                    </div>
+                  <div className="flex flex-col gap-3">
                     <div className="flex flex-wrap items-center gap-3">
-                      <div className="flex items-center gap-1 bg-black/40 p-1 rounded-xl border border-white/10">
+                      <div className="flex items-center gap-1 bg-muted/50 p-1 rounded-lg border border-border">
                         {([
                           { id: "7d", label: "7 Days" },
                           { id: "30d", label: "30 Days" },
@@ -1632,23 +1177,23 @@ const AdminDashboard = () => {
                             onClick={() => setAnalyticsRange(opt.id)}
                             className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                               analyticsRange === opt.id
-                                ? "bg-sky-600 text-white shadow-sm"
-                                : "text-gray-400 hover:text-white"
+                                ? "bg-primary text-primary-foreground shadow-sm"
+                                : "text-muted-foreground hover:text-foreground"
                             }`}
                           >
                             {opt.label}
                           </button>
                         ))}
                       </div>
-                      <div className="flex items-center gap-3 bg-black/30 px-4 py-2 rounded-xl border border-white/5">
-                        <Label htmlFor="new-users-toggle" className="text-xs font-semibold text-gray-300 cursor-pointer">
-                          New Users Only (Registered ≤ 7 Days)
+                      <div className="flex items-center gap-3 bg-muted/50 px-4 py-2 rounded-lg border border-border">
+                        <Label htmlFor="new-users-toggle" className="text-xs font-semibold text-foreground/80 cursor-pointer">
+                          Only users from the last 7 days
                         </Label>
                         <Switch
                           id="new-users-toggle"
                           checked={newUsersOnly}
                           onCheckedChange={setNewUsersOnly}
-                          className="data-[state=checked]:bg-sky-600"
+                         
                         />
                       </div>
                       <Button
@@ -1656,74 +1201,28 @@ const AdminDashboard = () => {
                         variant="outline"
                         size="sm"
                         onClick={() => { fetchAnalytics(); fetchUsers(); fetchSessionStats(); }}
-                        className="border-white/10 bg-white/5 hover:bg-white/10 text-gray-200 h-9 rounded-xl text-xs gap-1.5"
+                        className="border-border bg-muted/50 hover:bg-muted text-foreground h-9 rounded-lg text-xs gap-1.5"
                       >
                         <RefreshCw className={`w-3.5 h-3.5 ${isLoadingAnalytics ? 'animate-spin' : ''}`} />
                         Refresh
                       </Button>
                     </div>
                   </div>
-                {/* Metrics Summary Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                  {[
-                    {
-                      title: "Total Page Views",
-                      value: pageViewsCount,
-                      desc: `${activities.length} total tracked events in DB`,
-                      icon: Activity,
-                      color: "text-sky-400",
-                      bg: "bg-sky-500/10"
-                    },
-                    {
-                      title: "Total Visits",
-                      value: visitsCount,
-                      desc: "Unique browsing sessions recorded",
-                      icon: Database,
-                      color: "text-blue-400",
-                      bg: "bg-blue-500/10"
-                    },
-                    {
-                      title: "Unique Tracked Users",
-                      value: uniqueUsersSet.size,
-                      desc: `${scopedUsers.length} registered in profiles (${users.length} total)`,
-                      icon: Users,
-                      color: "text-emerald-400",
-                      bg: "bg-emerald-500/10"
-                    },
-                    {
-                      title: "Interviews (Period)",
-                      value: totalInterviewsInRange,
-                      desc: `${totalSessions} total conducted across all modules`,
-                      icon: Award,
-                      color: "text-amber-400",
-                      bg: "bg-amber-500/10"
-                    }
-                  ].map((card, i) => (
-                    <Card key={i} className="bg-white/5 border-white/10 text-white shadow-xl overflow-hidden group hover:bg-white/10 transition-all duration-300">
-                      <CardContent className="p-6 relative">
-                        <div className="flex justify-between items-start">
-                          <div>
-                            <p className="text-sm font-medium text-gray-400">{card.title}</p>
-                            <h3 className="text-3xl font-extrabold text-white mt-2 tracking-tight tabular-nums">{card.value}</h3>
-                          </div>
-                          <div className={`p-3 rounded-2xl ${card.color} ${card.bg} group-hover:scale-110 transition-transform duration-300`}>
-                            <card.icon className="w-6 h-6" />
-                          </div>
-                        </div>
-                        <p className="text-xs text-gray-500 mt-4">{card.desc}</p>
-                      </CardContent>
-                    </Card>
-                  ))}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <AdminStat label="Page views" value={pageViewsCount.toLocaleString()} note={`${activities.length.toLocaleString()} events tracked`} icon={Activity} tone="blue" />
+                  <AdminStat label="Visits" value={visitsCount.toLocaleString()} note="Separate browsing sessions" icon={TrendingUp} tone="purple" />
+                  <AdminStat label="Active users" value={uniqueUsersSet.size.toLocaleString()} note={`${scopedUsers.length.toLocaleString()} registered`} icon={Users} tone="amber" />
+                  <AdminStat label="Interviews" value={totalInterviewsInRange.toLocaleString()} note={`${totalSessions.toLocaleString()} all time`} icon={Award} tone="green" />
                 </div>
 
                 {/* Main Activity Chart */}
-                <Card className="bg-zinc-900/60 border-white/10 text-white shadow-xl">
+                <Card className="bg-card border-border text-foreground ">
                   <CardHeader>
-                    <CardTitle className="text-xl font-bold text-white flex items-center gap-2">
-                      <TrendingUp className="w-5 h-5 text-sky-400" />
-                      Web Activity Trends
+                    <CardTitle className="text-xl font-bold text-foreground flex items-center gap-2">
+                      <TrendingUp className="w-5 h-5 text-primary" />
+                      Activity by day
                     </CardTitle>
-                    <p className="text-xs text-gray-400">Daily IST breakdown of page views, unique visits, signups, and interviews</p>
+                    <p className="text-xs text-muted-foreground">Page views, visits and interviews, in Indian time</p>
                   </CardHeader>
                   <CardContent className="h-80">
                     <ResponsiveContainer width="100%" height="100%">
@@ -1789,25 +1288,25 @@ const AdminDashboard = () => {
                       })()}>
                         <defs>
                           <linearGradient id="colorPageViews" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#8b5cf6" stopOpacity={0.3}/>
-                            <stop offset="95%" stopColor="#8b5cf6" stopOpacity={0}/>
+                            <stop offset="5%" stopColor="#2563eb" stopOpacity={0.15}/>
+                            <stop offset="95%" stopColor="#2563eb" stopOpacity={0}/>
                           </linearGradient>
                           <linearGradient id="colorVisits" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3}/>
-                            <stop offset="95%" stopColor="#3b82f6" stopOpacity={0}/>
+                            <stop offset="5%" stopColor="#9333ea" stopOpacity={0.15}/>
+                            <stop offset="95%" stopColor="#9333ea" stopOpacity={0}/>
                           </linearGradient>
                           <linearGradient id="colorInterviewsTrend" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#10b981" stopOpacity={0.3}/>
-                            <stop offset="95%" stopColor="#10b981" stopOpacity={0}/>
+                            <stop offset="5%" stopColor="#0F6B38" stopOpacity={0.15}/>
+                            <stop offset="95%" stopColor="#0F6B38" stopOpacity={0}/>
                           </linearGradient>
                         </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
+                        <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                         <XAxis dataKey="date" stroke="#6b7280" fontSize={11} tickLine={false} />
                         <YAxis stroke="#6b7280" fontSize={11} tickLine={false} />
-                        <Tooltip contentStyle={{ backgroundColor: '#09090b', borderColor: 'rgba(255,255,255,0.1)', color: '#fff', borderRadius: '12px' }} />
-                        <Area type="monotone" dataKey="Page Views" stroke="#8b5cf6" fillOpacity={1} fill="url(#colorPageViews)" strokeWidth={2} />
-                        <Area type="monotone" dataKey="Unique Visits" stroke="#3b82f6" fillOpacity={1} fill="url(#colorVisits)" strokeWidth={2} />
-                        <Area type="monotone" dataKey="Interviews" stroke="#10b981" fillOpacity={1} fill="url(#colorInterviewsTrend)" strokeWidth={2} />
+                        <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', borderColor: 'hsl(var(--border))', color: 'hsl(var(--foreground))', borderRadius: '12px' }} />
+                        <Area type="monotone" dataKey="Page Views" stroke="#2563eb" fillOpacity={1} fill="url(#colorPageViews)" strokeWidth={2} />
+                        <Area type="monotone" dataKey="Unique Visits" stroke="#9333ea" fillOpacity={1} fill="url(#colorVisits)" strokeWidth={2} />
+                        <Area type="monotone" dataKey="Interviews" stroke="#0F6B38" fillOpacity={1} fill="url(#colorInterviewsTrend)" strokeWidth={2} />
                       </AreaChart>
                     </ResponsiveContainer>
                   </CardContent>
@@ -1816,10 +1315,10 @@ const AdminDashboard = () => {
                 {/* Popular Breakdown Cards */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                   {/* Top Pages */}
-                  <Card className="bg-white/5 border-white/10 text-white shadow-xl">
+                  <Card className="bg-muted/50 border-border text-foreground ">
                     <CardHeader>
-                      <CardTitle className="text-lg font-bold text-white">Top Pages Visited</CardTitle>
-                      <p className="text-xs text-gray-400">Routes with highest hit rates</p>
+                      <CardTitle className="text-lg font-bold text-foreground">Most visited pages</CardTitle>
+                      <p className="text-xs text-muted-foreground">By number of views</p>
                     </CardHeader>
                     <CardContent>
                       <div className="space-y-4">
@@ -1838,18 +1337,18 @@ const AdminDashboard = () => {
                           const maxCount = sorted[0]?.count || 1;
 
                           if (sorted.length === 0) {
-                            return <p className="text-sm text-gray-500 py-4 text-center">No page views recorded yet</p>;
+                            return <p className="text-sm text-muted-foreground py-4 text-center">No page views recorded yet</p>;
                           }
 
                           return sorted.map((page, index) => (
                             <div key={index} className="space-y-1.5">
                               <div className="flex justify-between text-sm">
-                                <span className="font-mono text-gray-300 truncate max-w-[80%]">{page.path}</span>
-                                <span className="font-bold text-sky-400">{page.count} hits</span>
+                                <span className="font-mono text-foreground/80 truncate max-w-[80%]">{page.path}</span>
+                                <span className="font-bold text-primary">{page.count} hits</span>
                               </div>
-                              <div className="w-full bg-white/5 h-2 rounded-full overflow-hidden">
+                              <div className="w-full bg-muted/50 h-2 rounded-full overflow-hidden">
                                 <div 
-                                  className="bg-sky-600 h-full rounded-full transition-all duration-500" 
+                                  className="bg-primary h-full rounded-full transition-all duration-500" 
                                   style={{ width: `${(page.count / maxCount) * 100}%` }}
                                 />
                               </div>
@@ -1861,10 +1360,10 @@ const AdminDashboard = () => {
                   </Card>
 
                   {/* User Locations Analysis */}
-                  <Card className="bg-white/5 border-white/10 text-white shadow-xl">
+                  <Card className="bg-muted/50 border-border text-foreground ">
                     <CardHeader>
-                      <CardTitle className="text-lg font-bold text-white">User Demographics (Locations)</CardTitle>
-                      <p className="text-xs text-gray-400">Total users grouped by country and city</p>
+                      <CardTitle className="text-lg font-bold text-foreground">Where users are</CardTitle>
+                      <p className="text-xs text-muted-foreground">By country and city</p>
                     </CardHeader>
                     <CardContent>
                       <div className="space-y-4 max-h-[250px] overflow-y-auto pr-2 custom-scrollbar">
@@ -1892,18 +1391,18 @@ const AdminDashboard = () => {
                           const maxCount = sorted[0]?.count || 1;
 
                           if (sorted.length === 0) {
-                            return <p className="text-sm text-gray-500 py-4 text-center">No location data recorded yet</p>;
+                            return <p className="text-sm text-muted-foreground py-4 text-center">No location data recorded yet</p>;
                           }
 
                           return sorted.map((item, index) => (
                             <div key={index} className="space-y-1.5">
                               <div className="flex justify-between text-sm">
-                                <span className="font-medium text-gray-300 truncate max-w-[80%]">{item.loc}</span>
-                                <span className="font-bold text-emerald-400">{item.count} user{item.count > 1 ? 's' : ''}</span>
+                                <span className="font-medium text-foreground/80 truncate max-w-[80%]">{item.loc}</span>
+                                <span className="font-bold text-emerald-700 dark:text-emerald-400">{item.count} user{item.count > 1 ? 's' : ''}</span>
                               </div>
-                              <div className="w-full bg-white/5 h-2 rounded-full overflow-hidden">
+                              <div className="w-full bg-muted/50 h-2 rounded-full overflow-hidden">
                                 <div 
-                                  className="bg-emerald-600 h-full rounded-full transition-all duration-500" 
+                                  className="bg-primary h-full rounded-full transition-all duration-500" 
                                   style={{ width: `${(item.count / maxCount) * 100}%` }}
                                 />
                               </div>
@@ -1916,27 +1415,27 @@ const AdminDashboard = () => {
                 </div>
 
                 {/* User Engagement Summary (Visits Breakdown) */}
-                <Card className="bg-white/5 border-white/10 text-white shadow-xl">
+                <Card className="bg-muted/50 border-border text-foreground ">
                   <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                     <div>
-                      <CardTitle className="text-lg font-bold text-white flex items-center gap-2">
-                        <Users className="w-5 h-5 text-emerald-400" />
+                      <CardTitle className="text-lg font-bold text-foreground flex items-center gap-2">
+                        <Users className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
                         User Engagement Summary
                       </CardTitle>
-                      <p className="text-xs text-gray-400">Complete list of registered users and visitors, total visits (sessions), page views/actions, and last active time</p>
+                      <p className="text-xs text-muted-foreground">Complete list of registered users and visitors, total visits (sessions), page views/actions, and last active time</p>
                     </div>
                   </CardHeader>
                   <CardContent>
                     <div className="overflow-x-auto">
                       <Table>
                         <TableHeader>
-                          <TableRow className="border-white/10 hover:bg-white/5">
-                            <TableHead className="text-gray-400">User / Visitor</TableHead>
-                            <TableHead className="text-gray-400">Total Visits (Sessions)</TableHead>
-                            <TableHead className="text-gray-400">Total Page Views</TableHead>
-                            <TableHead className="text-gray-400">Location</TableHead>
-                            <TableHead className="text-gray-400">Total Time Spent</TableHead>
-                            <TableHead className="text-gray-400">Last Active</TableHead>
+                          <TableRow className="border-border hover:bg-muted">
+                            <TableHead className="text-muted-foreground">User / Visitor</TableHead>
+                            <TableHead className="text-muted-foreground">Total Visits (Sessions)</TableHead>
+                            <TableHead className="text-muted-foreground">Total Page Views</TableHead>
+                            <TableHead className="text-muted-foreground">Location</TableHead>
+                            <TableHead className="text-muted-foreground">Total Time Spent</TableHead>
+                            <TableHead className="text-muted-foreground">Last Active</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -2057,7 +1556,7 @@ const AdminDashboard = () => {
                             if (breakdown.length === 0) {
                               return (
                                 <TableRow>
-                                  <TableCell colSpan={6} className="text-center py-8 text-gray-500">
+                                  <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
                                     No users found
                                   </TableCell>
                                 </TableRow>
@@ -2067,8 +1566,8 @@ const AdminDashboard = () => {
                             return (
                               <>
                                 {breakdown.slice(0, visibleEngagementCount).map((userBreakdown, index) => (
-                                  <TableRow key={userBreakdown.userId || userBreakdown.email || index} className="border-white/10 hover:bg-white/5">
-                                    <TableCell className="font-medium text-gray-300">
+                                  <TableRow key={userBreakdown.userId || userBreakdown.email || index} className="border-border hover:bg-muted">
+                                    <TableCell className="font-medium text-foreground/80">
                                       {userBreakdown.userId ? (() => {
                                         const profile = usersById.get(userBreakdown.userId);
                                         const displayName = profile?.full_name 
@@ -2077,45 +1576,45 @@ const AdminDashboard = () => {
                                         return (
                                           <button
                                             onClick={() => navigate(`/admin/users/${userBreakdown.userId}`)}
-                                            className="text-sky-400 hover:text-sky-300 hover:underline font-semibold text-left transition-colors cursor-pointer"
+                                            className="text-primary hover:text-primary hover:underline font-semibold text-left transition-colors cursor-pointer"
                                           >
                                             {displayName}
                                           </button>
                                         );
                                       })() : (
-                                        <span className="text-gray-500 italic">{userBreakdown.email}</span>
+                                        <span className="text-muted-foreground italic">{userBreakdown.email}</span>
                                       )}
                                     </TableCell>
-                                    <TableCell className="font-bold text-sky-400">
+                                    <TableCell className="font-bold text-primary">
                                       <div className="space-y-0.5">
-                                        <div className="text-sky-300 font-bold">{userBreakdown.visitCount} visits</div>
+                                        <div className="text-primary font-bold">{userBreakdown.visitCount} visits</div>
                                         {userBreakdown.visitCount > 1 && (
-                                          <Badge variant="outline" className="bg-emerald-500/10 text-emerald-400 text-[10px] border-0 py-0 px-1.5 font-medium">
+                                          <Badge variant="outline" className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-[10px] border-0 py-0 px-1.5 font-medium">
                                             Revisited
                                           </Badge>
                                         )}
                                       </div>
                                     </TableCell>
-                                    <TableCell className="text-gray-300 text-sm">
+                                    <TableCell className="text-foreground/80 text-sm">
                                       {userBreakdown.pageViews} hits
                                     </TableCell>
-                                    <TableCell className="text-gray-300 text-sm">
+                                    <TableCell className="text-foreground/80 text-sm">
                                       {userBreakdown.location || 'Unknown'}
                                     </TableCell>
-                                    <TableCell className="text-gray-300 font-mono text-sm">
+                                    <TableCell className="text-foreground/80 font-mono text-sm">
                                       {formatDuration(userBreakdown.totalDuration)}
                                     </TableCell>
-                                    <TableCell className="text-gray-400 text-sm">
+                                    <TableCell className="text-muted-foreground text-sm">
                                       <div className="space-y-0.5">
                                         <div className="flex items-center gap-1.5 font-medium">
                                           <span className={`w-2 h-2 rounded-full ${
                                             Date.now() - new Date(userBreakdown.lastActive).getTime() < 5 * 60 * 1000 
                                               ? "bg-emerald-400" 
-                                              : "bg-gray-500"
+                                              : "bg-muted-foreground/50"
                                           }`} />
-                                          <span className="text-gray-200">{formatRelativeTime(userBreakdown.lastActive)}</span>
+                                          <span className="text-foreground">{formatRelativeTime(userBreakdown.lastActive)}</span>
                                         </div>
-                                        <div className="text-[11px] text-gray-500 font-mono">
+                                        <div className="text-[11px] text-muted-foreground font-mono">
                                           {new Date(userBreakdown.lastActive).toLocaleString('en-GB')}
                                         </div>
                                       </div>
@@ -2123,12 +1622,12 @@ const AdminDashboard = () => {
                                   </TableRow>
                                 ))}
                                 {breakdown.length > visibleEngagementCount && (
-                                  <TableRow className="border-white/10">
+                                  <TableRow className="border-border">
                                     <TableCell colSpan={6} className="text-center py-3">
                                       <button
                                         type="button"
                                         onClick={() => setVisibleEngagementCount(prev => prev + 50)}
-                                        className="text-xs font-medium text-sky-400 hover:text-sky-300 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition-colors cursor-pointer"
+                                        className="text-xs font-medium text-primary hover:text-primary px-3 py-1.5 rounded-lg bg-muted/50 hover:bg-muted transition-colors cursor-pointer"
                                       >
                                         Show more ({breakdown.length - visibleEngagementCount} remaining)
                                       </button>
@@ -2145,19 +1644,19 @@ const AdminDashboard = () => {
                 </Card>
 
                 {/* Live Activity Log Table */}
-                <Card className="bg-white/5 border-white/10 text-white shadow-xl">
+                <Card className="bg-muted/50 border-border text-foreground ">
                   <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                     <div>
-                      <CardTitle className="text-lg font-bold text-white">Activity Logs</CardTitle>
-                      <p className="text-xs text-gray-400">Granular view of user activities on the website</p>
+                      <CardTitle className="text-lg font-bold text-foreground">Activity Logs</CardTitle>
+                      <p className="text-xs text-muted-foreground">Granular view of user activities on the website</p>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="text-xs text-gray-400 mr-1">Filter Type:</span>
+                      <span className="text-xs text-muted-foreground mr-1">Filter Type:</span>
                       <Select value={analyticsFilterEvent} onValueChange={setAnalyticsFilterEvent}>
-                        <SelectTrigger className="w-[180px] bg-white/5 border-white/10 text-gray-300 rounded-xl">
+                        <SelectTrigger className="w-[180px] bg-muted/50 border-border text-foreground/80 rounded-lg">
                           <SelectValue placeholder="Event Type" />
                         </SelectTrigger>
-                        <SelectContent className="bg-zinc-950 border-white/10 text-white rounded-xl">
+                        <SelectContent className="bg-card border-border text-foreground rounded-lg">
                           <SelectItem value="all">All Events</SelectItem>
                           <SelectItem value="page_view">Page Views</SelectItem>
                           <SelectItem value="auth_login">Logins</SelectItem>
@@ -2168,7 +1667,7 @@ const AdminDashboard = () => {
                   </CardHeader>
                   <CardContent>
                     {isLoadingAnalytics ? (
-                      <div className="py-20 text-center text-gray-400">Loading activity logs...</div>
+                      <div className="py-20 text-center text-muted-foreground">Loading activity logs...</div>
                     ) : (() => {
                       const filtered = activities.filter(activity => {
                         if (analyticsFilterEvent !== "all") {
@@ -2190,19 +1689,19 @@ const AdminDashboard = () => {
                       });
 
                       if (filtered.length === 0) {
-                        return <div className="py-20 text-center text-gray-500">No matching activities found</div>;
+                        return <div className="py-20 text-center text-muted-foreground">No matching activities found</div>;
                       }
 
                       return (
                         <div className="overflow-x-auto">
                           <Table>
                             <TableHeader>
-                              <TableRow className="border-white/10 hover:bg-white/5">
-                                <TableHead className="text-gray-400 w-[240px]">User</TableHead>
-                                <TableHead className="text-gray-400">Event</TableHead>
-                                <TableHead className="text-gray-400">Path</TableHead>
-                                <TableHead className="text-gray-400">Time</TableHead>
-                                <TableHead className="text-right text-gray-400 w-[120px]">Actions</TableHead>
+                              <TableRow className="border-border hover:bg-muted">
+                                <TableHead className="text-muted-foreground w-[240px]">User</TableHead>
+                                <TableHead className="text-muted-foreground">Event</TableHead>
+                                <TableHead className="text-muted-foreground">Path</TableHead>
+                                <TableHead className="text-muted-foreground">Time</TableHead>
+                                <TableHead className="text-right text-muted-foreground w-[120px]">Actions</TableHead>
                               </TableRow>
                             </TableHeader>
                             <TableBody>
@@ -2210,22 +1709,22 @@ const AdminDashboard = () => {
                                 const isExpanded = expandedActivityId === activity.id;
                                 const isGuest = !activity.user_email;
                                 
-                                let badgeColor = "bg-gray-500/10 text-gray-400";
-                                if (activity.event_type === "waitlist_signup") badgeColor = "bg-green-500/10 text-green-400";
-                                else if (activity.event_type === "auth_login" || activity.event_type === "user_signup") badgeColor = "bg-blue-500/10 text-blue-400";
-                                else if (activity.event_type === "pricing_upgrade_success") badgeColor = "bg-yellow-500/10 text-yellow-400";
-                                else if (activity.event_type === "pricing_upgrade_click") badgeColor = "bg-amber-500/10 text-amber-400";
-                                else if (activity.event_type === "interview_start" || activity.event_type === "interview_complete") badgeColor = "bg-blue-500/10 text-blue-400";
+                                let badgeColor = "bg-muted text-muted-foreground";
+                                if (activity.event_type === "waitlist_signup") badgeColor = "bg-green-500/10 text-emerald-700 dark:text-emerald-400";
+                                else if (activity.event_type === "auth_login" || activity.event_type === "user_signup") badgeColor = "bg-muted text-muted-foreground";
+                                else if (activity.event_type === "pricing_upgrade_success") badgeColor = "bg-yellow-500/10 text-amber-700 dark:text-amber-400";
+                                else if (activity.event_type === "pricing_upgrade_click") badgeColor = "bg-amber-500/10 text-amber-700 dark:text-amber-400";
+                                else if (activity.event_type === "interview_start" || activity.event_type === "interview_complete") badgeColor = "bg-muted text-muted-foreground";
 
                                 return (
                                   <>
                                     <TableRow 
                                       key={activity.id} 
-                                      className="border-white/10 hover:bg-white/5 transition-colors"
+                                      className="border-border hover:bg-muted transition-colors"
                                     >
-                                      <TableCell className="font-medium text-gray-300">
+                                      <TableCell className="font-medium text-foreground/80">
                                         {isGuest ? (
-                                          <span className="text-gray-500 italic">Guest User</span>
+                                          <span className="text-muted-foreground italic">Guest User</span>
                                         ) : (
                                           <div className="truncate max-w-[220px]" title={activity.user_email}>
                                             {activity.user_email}
@@ -2237,10 +1736,10 @@ const AdminDashboard = () => {
                                           {activity.event_type.replace(/_/g, ' ')}
                                         </Badge>
                                       </TableCell>
-                                      <TableCell className="font-mono text-xs text-gray-400">
+                                      <TableCell className="font-mono text-xs text-muted-foreground">
                                         {activity.page_path}
                                       </TableCell>
-                                      <TableCell className="text-gray-400 text-sm">
+                                      <TableCell className="text-muted-foreground text-sm">
                                         {new Date(activity.created_at).toLocaleString('en-GB')}
                                       </TableCell>
                                       <TableCell className="text-right">
@@ -2248,23 +1747,23 @@ const AdminDashboard = () => {
                                           variant="ghost" 
                                           size="sm" 
                                           onClick={() => setExpandedActivityId(isExpanded ? null : activity.id)}
-                                          className="text-sky-400 hover:text-white hover:bg-sky-600/20 rounded-lg text-xs"
+                                          className="text-primary hover:text-foreground hover:bg-primary/10 rounded-lg text-xs"
                                         >
                                           {isExpanded ? "Hide Details" : "View Details"}
                                         </Button>
                                       </TableCell>
                                     </TableRow>
                                     {isExpanded && (
-                                      <TableRow className="bg-white/[0.01] hover:bg-white/[0.01]">
-                                        <TableCell colSpan={5} className="py-4 px-6 border-white/5">
-                                          <div className="bg-black/50 p-4 rounded-xl border border-white/5 space-y-3 font-sans text-xs text-left">
+                                      <TableRow className="bg-muted/50 hover:bg-muted">
+                                        <TableCell colSpan={5} className="py-4 px-6 border-border">
+                                          <div className="bg-muted/50 p-4 rounded-lg border border-border space-y-3 font-sans text-xs text-left">
                                             <div>
-                                              <span className="font-semibold text-gray-400 block mb-1">User Agent (Browser & Device)</span>
-                                              <p className="text-gray-300 bg-white/5 p-2 rounded-lg font-mono truncate">{activity.user_agent || "Unknown"}</p>
+                                              <span className="font-semibold text-muted-foreground block mb-1">User Agent (Browser & Device)</span>
+                                              <p className="text-foreground/80 bg-muted/50 p-2 rounded-lg font-mono truncate">{activity.user_agent || "Unknown"}</p>
                                             </div>
                                             <div>
-                                              <span className="font-semibold text-gray-400 block mb-1">Payload Details (action_details)</span>
-                                              <pre className="text-emerald-400 bg-white/5 p-3 rounded-lg overflow-x-auto font-mono text-[11px] leading-relaxed">
+                                              <span className="font-semibold text-muted-foreground block mb-1">Payload Details (action_details)</span>
+                                              <pre className="text-emerald-700 dark:text-emerald-400 bg-muted/50 p-3 rounded-lg overflow-x-auto font-mono text-[11px] leading-relaxed">
                                                 {JSON.stringify(activity.action_details || {}, null, 2)}
                                               </pre>
                                             </div>
@@ -2276,12 +1775,12 @@ const AdminDashboard = () => {
                                 );
                               })}
                               {filtered.length > visibleActivityCount && (
-                                <TableRow className="border-white/10">
+                                <TableRow className="border-border">
                                   <TableCell colSpan={5} className="text-center py-3">
                                     <button
                                       type="button"
                                       onClick={() => setVisibleActivityCount(prev => prev + 50)}
-                                      className="text-xs font-medium text-sky-400 hover:text-sky-300 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition-colors cursor-pointer"
+                                      className="text-xs font-medium text-primary hover:text-primary px-3 py-1.5 rounded-lg bg-muted/50 hover:bg-muted transition-colors cursor-pointer"
                                     >
                                       Show more ({filtered.length - visibleActivityCount} remaining)
                                     </button>
@@ -2301,12 +1800,12 @@ const AdminDashboard = () => {
 
             {activeTab === "users" && (
               <div>
-                <Card className="bg-zinc-900/60 border-white/10 text-white">
-                  <CardHeader className="flex flex-row items-center justify-between">
-                    <CardTitle className="flex items-center gap-2 text-white">
-                      <Users className="w-5 h-5 text-blue-400" />
-                      User Management
-                      <span className="ml-2 px-2.5 py-0.5 rounded-full bg-white/10 text-xs text-gray-400 font-normal">
+                <Card className="bg-card border-border text-foreground">
+                  <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
+                    <CardTitle className="flex items-center gap-2 text-foreground">
+                      <Users className="w-5 h-5 text-muted-foreground" />
+                      All users
+                      <span className="ml-2 px-2.5 py-0.5 rounded-full bg-muted text-xs text-muted-foreground font-normal">
                         {users.length}
                       </span>
                     </CardTitle>
@@ -2321,7 +1820,7 @@ const AdminDashboard = () => {
                           }
                         }}
                       >
-                        <SelectTrigger className="w-[160px] bg-white/5 border-white/10 text-white h-9 text-xs">
+                        <SelectTrigger className="w-[160px] bg-muted/50 border-border text-foreground h-9 text-xs">
                           <SelectValue placeholder="Sort By..." />
                         </SelectTrigger>
                         <SelectContent>
@@ -2332,41 +1831,39 @@ const AdminDashboard = () => {
                           <SelectItem value="created_at-asc">Oldest First</SelectItem>
                         </SelectContent>
                       </Select>
-                      <button onClick={fetchUsers} className="border border-white/10 hover:bg-white/5 text-gray-200 hover:text-white px-3 py-1.5 rounded-lg text-xs font-medium transition-colors">
-                        Refresh List
+                      <button onClick={fetchUsers} className="border border-border hover:bg-muted text-foreground hover:text-foreground px-3 py-1.5 rounded-lg text-xs font-medium transition-colors">
+                        Refresh
                       </button>
                     </div>
                   </CardHeader>
                   <CardContent>
-                    <div className="rounded-md border border-white/10 overflow-hidden">
+                    <div className="rounded-md border border-border overflow-hidden">
                       <Table>
-                        <TableHeader className="bg-white/5">
-                          <TableRow className="border-white/10 hover:bg-white/5">
-                            <TableHead className="text-gray-300 cursor-pointer hover:text-white" onClick={() => requestSort('full_name')}>
+                        <TableHeader className="bg-muted/50">
+                          <TableRow className="border-border hover:bg-muted">
+                            <TableHead className="text-foreground/80 cursor-pointer hover:text-foreground" onClick={() => requestSort('full_name')}>
                               Name {sortConfig?.key === 'full_name' ? (sortConfig.direction === 'asc' ? '↑' : '↓') : '↕'}
                             </TableHead>
-                            <TableHead className="text-gray-300 cursor-pointer hover:text-white" onClick={() => requestSort('email')}>
+                            <TableHead className="text-foreground/80 cursor-pointer hover:text-foreground" onClick={() => requestSort('email')}>
                               Email {sortConfig?.key === 'email' ? (sortConfig.direction === 'asc' ? '↑' : '↓') : '↕'}
                             </TableHead>
-                            <TableHead className="text-gray-300 cursor-pointer hover:text-white" onClick={() => requestSort('created_at')}>
+                            <TableHead className="text-foreground/80 cursor-pointer hover:text-foreground" onClick={() => requestSort('created_at')}>
                               Joined Date {sortConfig?.key === 'created_at' ? (sortConfig.direction === 'asc' ? '↑' : '↓') : '↕'}
                             </TableHead>
-                            <TableHead className="text-gray-300">Last Seen & Retention</TableHead>
-                            <TableHead className="text-gray-300">Location</TableHead>
-                            <TableHead className="text-gray-300">Status</TableHead>
-                            <TableHead className="text-right text-gray-300">Actions</TableHead>
+                            <TableHead className="text-foreground/80">Last seen</TableHead>
+                            <TableHead className="text-foreground/80">Location</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
                           {isLoadingUsers ? (
                             <TableRow>
-                              <TableCell colSpan={7} className="text-center py-8 text-gray-400">
+                              <TableCell colSpan={5} className="text-center py-8 text-muted-foreground">
                                 Loading users...
                               </TableCell>
                             </TableRow>
                           ) : sortedUsers.length === 0 ? (
                             <TableRow>
-                              <TableCell colSpan={7} className="text-center py-8 text-gray-400">
+                              <TableCell colSpan={5} className="text-center py-8 text-muted-foreground">
                                 {searchQuery ? "No matching users found" : "No users found"}
                               </TableCell>
                             </TableRow>
@@ -2377,56 +1874,51 @@ const AdminDashboard = () => {
                                 return (
                                   <TableRow 
                                     key={user.id} 
-                                    className="border-white/10 hover:bg-white/5 cursor-pointer transition-colors"
+                                    className="border-border hover:bg-muted cursor-pointer transition-colors"
                                     onClick={() => navigate(`/admin/users/${user.id}`)}
                                   >
-                                    <TableCell className="font-medium text-gray-200">
-                                      {user.full_name || "N/A"}
+                                    <TableCell className="font-semibold text-foreground">
+                                      <span className="flex items-center gap-3">
+                                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-voke-100 text-sm font-semibold uppercase text-voke-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                                          {(user.full_name || user.email || "?")[0]}
+                                        </span>
+                                        {user.full_name || "No name"}
+                                      </span>
                                     </TableCell>
-                                    <TableCell className="text-gray-400">{user.email || "N/A"}</TableCell>
-                                    <TableCell className="text-gray-400">
+                                    <TableCell className="text-muted-foreground">{user.email || "N/A"}</TableCell>
+                                    <TableCell className="text-muted-foreground">
                                       {formatDate(user.created_at)}
                                     </TableCell>
                                     <TableCell>
                                       <div className="space-y-0.5">
-                                        <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-200">
-                                          <span className={`w-2 h-2 rounded-full ${summary.isOnlineNow ? "bg-emerald-400" : "bg-gray-500"}`} />
+                                        <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                                          <span className={`w-2 h-2 rounded-full ${summary.isOnlineNow ? "bg-emerald-400" : "bg-muted-foreground/50"}`} />
                                           <span>{formatRelativeTime(summary.lastSeenDate)}</span>
                                         </div>
-                                        <div className="text-[10px] text-gray-400">
+                                        <div className="text-[10px] text-muted-foreground">
                                           {summary.hasRevisited ? (
-                                            <span className="text-emerald-400 font-medium bg-emerald-500/10 px-1.5 py-0.5 rounded">
+                                            <span className="text-emerald-700 dark:text-emerald-400 font-medium bg-emerald-500/10 px-1.5 py-0.5 rounded">
                                               Revisited ({summary.sessionsCount} visits)
                                             </span>
                                           ) : (
-                                            <span className="text-gray-500">1 visit</span>
+                                            <span className="text-muted-foreground">1 visit</span>
                                           )}
                                         </div>
                                       </div>
                                     </TableCell>
-                                    <TableCell className="text-gray-400">
+                                    <TableCell className="text-muted-foreground">
                                       {summary.location}
-                                    </TableCell>
-                                    <TableCell>
-                                      <Badge variant="outline" className="bg-emerald-500/10 text-emerald-400 border-0">
-                                        Active
-                                      </Badge>
-                                    </TableCell>
-                                    <TableCell className="text-right">
-                                      <Button variant="ghost" size="icon" className="h-8 w-8 hover:text-red-400">
-                                        <Trash2 className="w-4 h-4" />
-                                      </Button>
                                     </TableCell>
                                   </TableRow>
                                 );
                               })}
                               {sortedUsers.length > visibleUsersCount && (
-                                <TableRow className="border-white/10">
-                                  <TableCell colSpan={7} className="text-center py-3">
+                                <TableRow className="border-border">
+                                  <TableCell colSpan={5} className="text-center py-3">
                                     <button
                                       type="button"
                                       onClick={() => setVisibleUsersCount(prev => prev + 50)}
-                                      className="text-xs font-medium text-sky-400 hover:text-sky-300 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition-colors cursor-pointer"
+                                      className="text-xs font-medium text-primary hover:text-primary px-3 py-1.5 rounded-lg bg-muted/50 hover:bg-muted transition-colors cursor-pointer"
                                     >
                                       Show more ({sortedUsers.length - visibleUsersCount} remaining)
                                     </button>
@@ -2443,141 +1935,49 @@ const AdminDashboard = () => {
               </div>
             )}
 
-            {activeTab === "community" && (
-              <div className="space-y-6">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                  <Card className="bg-zinc-900/60 border-white/10 text-white">
-                    <CardContent className="p-6 flex items-center gap-4">
-                      <div className="p-3 rounded-xl bg-blue-500/10 text-blue-400">
-                        <MessageSquare className="w-6 h-6" />
-                      </div>
-                      <div>
-                        <p className="text-sm text-gray-400">Total Posts</p>
-                        <h3 className="text-2xl font-bold text-white">1,234</h3>
-                      </div>
-                    </CardContent>
-                  </Card>
-                  <Card className="bg-zinc-900/60 border-white/10 text-white">
-                    <CardContent className="p-6 flex items-center gap-4">
-                      <div className="p-3 rounded-xl bg-red-500/10 text-red-400">
-                        <Flag className="w-6 h-6" />
-                      </div>
-                      <div>
-                        <p className="text-sm text-gray-400">Reported Content</p>
-                        <h3 className="text-2xl font-bold text-white">15</h3>
-                      </div>
-                    </CardContent>
-                  </Card>
-                  <Card className="bg-zinc-900/60 border-white/10 text-white">
-                    <CardContent className="p-6 flex items-center gap-4">
-                      <div className="p-3 rounded-xl bg-emerald-500/10 text-emerald-400">
-                        <Activity className="w-6 h-6" />
-                      </div>
-                      <div>
-                        <p className="text-sm text-gray-400">Active Users</p>
-                        <h3 className="text-2xl font-bold text-white">423</h3>
-                      </div>
-                    </CardContent>
-                  </Card>
-                </div>
-
-                <Card className="bg-zinc-900/60 border-white/10 text-white">
-                  <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-white">
-                      <Flag className="w-5 h-5 text-red-400" />
-                      Moderation Queue
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <Table>
-                      <TableHeader className="bg-white/5">
-                        <TableRow className="border-white/10 hover:bg-white/5">
-                          <TableHead className="text-gray-300">Author</TableHead>
-                          <TableHead className="text-gray-300">Content</TableHead>
-                          <TableHead className="text-gray-300">Reason</TableHead>
-                          <TableHead className="text-gray-300">Time</TableHead>
-                          <TableHead className="text-right text-gray-300">Actions</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {[
-                          { id: 1, author: "SpamBot9000", content: "Buy cheap crypto now!!!", reason: "Spam", time: "10m ago" },
-                          { id: 2, author: "AngryUser", content: "This platform sucks...", reason: "Harassment", time: "1h ago" },
-                        ].map((item) => (
-                          <TableRow key={item.id} className="border-white/10 hover:bg-white/5">
-                            <TableCell className="font-medium text-gray-200">{item.author}</TableCell>
-                            <TableCell className="text-gray-400 max-w-xs truncate">{item.content}</TableCell>
-                            <TableCell>
-                              <Badge variant="outline" className="bg-red-500/10 text-red-400 border-0">
-                                {item.reason}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="text-gray-400">{item.time}</TableCell>
-                            <TableCell className="text-right">
-                              <div className="flex justify-end gap-2">
-                                <Button variant="ghost" size="sm" className="text-green-400 hover:bg-green-500/10">
-                                  <CheckCircle2 className="w-4 h-4" />
-                                </Button>
-                                <Button variant="ghost" size="sm" className="text-red-400 hover:bg-red-500/10">
-                                  <Trash2 className="w-4 h-4" />
-                                </Button>
-                                <Button variant="ghost" size="sm" className="text-gray-400 hover:bg-white/10">
-                                  <Ban className="w-4 h-4" />
-                                </Button>
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </CardContent>
-                </Card>
-              </div>
-            )}
-
             {activeTab === "blogs" && (
               <div className="space-y-6">
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                   {/* Create Blog Form */}
                   <div className="lg:col-span-2 space-y-6">
-                    <Card className="bg-zinc-900/60 border-white/10 text-white">
+                    <Card className="bg-card border-border text-foreground">
                       <CardHeader>
-                        <CardTitle className="flex items-center gap-2 text-white">
-                          <Plus className="w-5 h-5 text-sky-400" />
+                        <CardTitle className="flex items-center gap-2 text-foreground">
+                          <Plus className="w-5 h-5 text-primary" />
                           Create New Blog
                         </CardTitle>
                       </CardHeader>
                       <CardContent className="space-y-4">
                         <div className="space-y-2">
-                          <Label className="text-gray-300">Blog Title</Label>
+                          <Label className="text-foreground/80">Blog Title</Label>
                           <Input 
                             placeholder="Enter blog title..." 
                             value={newBlog.title}
                             onChange={(e) => setNewBlog({...newBlog, title: e.target.value})}
-                            className="bg-black/20 border-white/10 text-white"
+                            className="bg-muted/50 border-border text-foreground"
                           />
                         </div>
                         <div className="space-y-2">
-                          <Label className="text-gray-300">Cover Image URL</Label>
+                          <Label className="text-foreground/80">Cover Image URL</Label>
                           <div className="flex gap-2">
                             <Input 
                               placeholder="https://..." 
                               value={newBlog.image}
                               onChange={(e) => setNewBlog({...newBlog, image: e.target.value})}
-                              className="bg-black/20 border-white/10 text-white"
+                              className="bg-muted/50 border-border text-foreground"
                             />
-                            <button type="button" className="border border-white/10 hover:bg-white/5 text-gray-200 hover:text-white h-10 w-10 flex items-center justify-center rounded-lg transition-colors">
-                              <ImageIcon className="w-4 h-4 text-gray-400" />
+                            <button type="button" className="border border-border hover:bg-muted text-foreground hover:text-foreground h-10 w-10 flex items-center justify-center rounded-lg transition-colors">
+                              <ImageIcon className="w-4 h-4 text-muted-foreground" />
                             </button>
                           </div>
                         </div>
                         <div className="space-y-2">
-                          <Label className="text-gray-300">Category</Label>
+                          <Label className="text-foreground/80">Category</Label>
                           <Select 
                             value={newBlog.category} 
                             onValueChange={(value) => setNewBlog({...newBlog, category: value})}
                           >
-                            <SelectTrigger className="bg-black/20 border-white/10 text-white">
+                            <SelectTrigger className="bg-muted/50 border-border text-foreground">
                               <SelectValue placeholder="Select category" />
                             </SelectTrigger>
                             <SelectContent>
@@ -2590,16 +1990,16 @@ const AdminDashboard = () => {
                           </Select>
                         </div>
                         <div className="space-y-2">
-                          <Label className="text-gray-300">Content</Label>
+                          <Label className="text-foreground/80">Content</Label>
                           <Textarea 
                             placeholder="Write your blog content here..." 
                             value={newBlog.content}
                             onChange={(e) => setNewBlog({...newBlog, content: e.target.value})}
-                            className="bg-black/20 border-white/10 text-white min-h-[300px]"
+                            className="bg-muted/50 border-border text-foreground min-h-[300px]"
                           />
                         </div>
                         <div className="flex justify-end">
-                          <Button onClick={handlePublishBlog} className="bg-sky-600 hover:bg-sky-700">
+                          <Button onClick={handlePublishBlog} className="bg-primary hover:bg-primary">
                             Publish Blog
                           </Button>
                         </div>
@@ -2609,32 +2009,32 @@ const AdminDashboard = () => {
 
                   {/* Existing Blogs List */}
                   <div className="space-y-6">
-                    <Card className="bg-zinc-900/60 border-white/10 text-white h-full">
+                    <Card className="bg-card border-border text-foreground h-full">
                       <CardHeader>
-                        <CardTitle className="flex items-center gap-2 text-white">
-                          <FileText className="w-5 h-5 text-emerald-400" />
+                        <CardTitle className="flex items-center gap-2 text-foreground">
+                          <FileText className="w-5 h-5 text-emerald-700 dark:text-emerald-400" />
                           Recent Blogs
                         </CardTitle>
                       </CardHeader>
                       <CardContent className="space-y-4">
                         {blogs.map((blog) => (
-                          <div key={blog.id} className="p-4 rounded-lg bg-black/20 border border-white/5 group hover:border-white/10 transition-all">
+                          <div key={blog.id} className="p-4 rounded-lg bg-muted/50 border border-border group hover:border-border transition-all">
                             <div className="flex justify-between items-start mb-2">
-                              <h4 className="font-medium text-gray-200 line-clamp-1">{blog.title}</h4>
-                              <Badge variant="outline" className={`border-0 ${blog.status === 'Published' ? 'bg-green-500/10 text-green-400' : 'bg-yellow-500/10 text-yellow-400'}`}>
+                              <h4 className="font-medium text-foreground line-clamp-1">{blog.title}</h4>
+                              <Badge variant="outline" className={`border-0 ${blog.status === 'Published' ? 'bg-green-500/10 text-emerald-700 dark:text-emerald-400' : 'bg-yellow-500/10 text-amber-700 dark:text-amber-400'}`}>
                                 {blog.status}
                               </Badge>
                             </div>
-                            <div className="flex justify-between items-center text-xs text-gray-500 mt-2">
+                            <div className="flex justify-between items-center text-xs text-muted-foreground mt-2">
                               <div className="flex gap-3">
                                 <span>{new Date(blog.created_at).toLocaleDateString()}</span>
                                 <span>{blog.views || 0} views</span>
                               </div>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                <Button variant="ghost" size="icon" className="h-6 w-6 hover:text-blue-400">
+                                <Button variant="ghost" size="icon" className="h-6 w-6 hover:text-muted-foreground">
                                   <Edit className="w-3 h-3" />
                                 </Button>
-                                <Button variant="ghost" size="icon" className="h-6 w-6 hover:text-red-400" onClick={() => handleDeleteBlog(blog.id)}>
+                                <Button variant="ghost" size="icon" className="h-6 w-6 hover:text-red-700 dark:hover:text-red-400" onClick={() => handleDeleteBlog(blog.id)}>
                                   <Trash2 className="w-3 h-3" />
                                 </Button>
                               </div>
@@ -2650,31 +2050,31 @@ const AdminDashboard = () => {
 
             {activeTab === "challenges" && (
               <div className="space-y-6">
-                 <Card className="bg-zinc-900/60 border-white/10 text-white">
+                 <Card className="bg-card border-border text-foreground">
                     <CardHeader>
-                      <CardTitle className="flex items-center gap-2 text-white">
-                        <Code2 className="w-5 h-5 text-orange-400" />
+                      <CardTitle className="flex items-center gap-2 text-foreground">
+                        <Code2 className="w-5 h-5 text-amber-700 dark:text-amber-400" />
                         Create Daily Challenge
                       </CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-6">
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div className="space-y-2">
-                          <Label className="text-gray-300">Challenge Title</Label>
+                          <Label className="text-foreground/80">Challenge Title</Label>
                           <Input 
                             placeholder="e.g. Reverse Linked List" 
                             value={newChallenge.title}
                             onChange={(e) => setNewChallenge({...newChallenge, title: e.target.value})}
-                            className="bg-black/20 border-white/10 text-white"
+                            className="bg-muted/50 border-border text-foreground"
                           />
                         </div>
                         <div className="space-y-2">
-                          <Label className="text-gray-300">Difficulty</Label>
+                          <Label className="text-foreground/80">Difficulty</Label>
                           <Select 
                             value={newChallenge.difficulty} 
                             onValueChange={(value) => setNewChallenge({...newChallenge, difficulty: value})}
                           >
-                            <SelectTrigger className="bg-black/20 border-white/10 text-white">
+                            <SelectTrigger className="bg-muted/50 border-border text-foreground">
                               <SelectValue placeholder="Select difficulty" />
                             </SelectTrigger>
                             <SelectContent>
@@ -2687,38 +2087,38 @@ const AdminDashboard = () => {
                       </div>
 
                       <div className="space-y-2">
-                        <Label className="text-gray-300">Problem Description (Markdown supported)</Label>
+                        <Label className="text-foreground/80">Problem Description (Markdown supported)</Label>
                         <Textarea 
                           placeholder="Describe the problem..." 
                           value={newChallenge.description}
                           onChange={(e) => setNewChallenge({...newChallenge, description: e.target.value})}
-                          className="bg-black/20 border-white/10 text-white min-h-[150px]"
+                          className="bg-muted/50 border-border text-foreground min-h-[150px]"
                         />
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div className="space-y-2">
-                           <Label className="text-gray-300">Test Cases (JSON format)</Label>
+                           <Label className="text-foreground/80">Test Cases (JSON format)</Label>
                            <Textarea 
                               value={newChallenge.testCases}
                               onChange={(e) => setNewChallenge({...newChallenge, testCases: e.target.value})}
-                              className="bg-black/20 border-white/10 text-white font-mono text-xs min-h-[200px]"
+                              className="bg-muted/50 border-border text-foreground font-mono text-xs min-h-[200px]"
                            />
                         </div>
                         <div className="space-y-2">
-                           <Label className="text-gray-300">Starter Code (Template)</Label>
+                           <Label className="text-foreground/80">Starter Code (Template)</Label>
                            <Textarea 
                               value={newChallenge.starterCode}
                               onChange={(e) => setNewChallenge({...newChallenge, starterCode: e.target.value})}
-                              className="bg-black/20 border-white/10 text-white font-mono text-xs min-h-[200px]"
+                              className="bg-muted/50 border-border text-foreground font-mono text-xs min-h-[200px]"
                            />
                         </div>
                       </div>
 
-                      <div className="flex justify-end pt-4 border-t border-white/10">
+                      <div className="flex justify-end pt-4 border-t border-border">
                         <Button 
                           onClick={handlePublishChallenge} 
-                          className="bg-orange-600 hover:bg-orange-700 text-white"
+                          className="bg-primary hover:bg-primary text-primary-foreground"
                         >
                           <Code2 className="mr-2 h-4 w-4" />
                           Publish Challenge
@@ -2730,21 +2130,14 @@ const AdminDashboard = () => {
             )}
             {activeTab === "settings" && (
               <div className="relative pb-24">
-                <div className="mb-8">
-                  <h3 className="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-sky-400 to-blue-400">
-                    System Control Center
-                  </h3>
-                  <p className="text-gray-400 mt-2">Manage global configurations and security policies.</p>
-                </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
                   {/* Platform Settings Card */}
                   <div>
-                    <Card className="h-full bg-zinc-900/80 border-white/10 text-white hover:border-sky-500/30 transition-all duration-500 group overflow-hidden">
-                      <div className="absolute inset-0 bg-gradient-to-br from-sky-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+                    <Card className="h-full bg-card border-border text-foreground overflow-hidden">
                       <CardHeader>
-                        <CardTitle className="flex items-center gap-3 text-xl text-white">
-                          <div className="p-2 rounded-lg bg-sky-500/10 text-sky-400 group-hover:text-sky-300 transition-colors">
+                        <CardTitle className="flex items-center gap-3 text-xl text-foreground">
+                          <div className="p-2 rounded-lg bg-primary/10 text-primary group-hover:text-primary transition-colors">
                             <Settings className="w-6 h-6" />
                           </div>
                           Platform
@@ -2752,46 +2145,46 @@ const AdminDashboard = () => {
                       </CardHeader>
                       <CardContent className="space-y-8 relative">
                         <div className="space-y-3">
-                          <Label htmlFor="siteName" className="text-gray-300 font-medium">Site Name</Label>
+                          <Label htmlFor="siteName" className="text-foreground/80 font-medium">Site Name</Label>
                           <Input 
                             id="siteName" 
                             value={settings.siteName} 
                             onChange={(e) => setSettings({...settings, siteName: e.target.value})}
-                            className="bg-white/5 border-white/10 text-white focus:border-sky-500/50 focus:ring-sky-500/20 transition-all h-11"
+                            className="bg-muted/50 border-border text-foreground focus:border-primary/30 focus:ring-ring transition-all h-11"
                           />
                         </div>
                         
                         <div className="space-y-6">
-                          <div className="flex items-center justify-between p-4 rounded-xl bg-white/5 border border-white/5 hover:border-white/10 transition-colors">
+                          <div className="flex items-center justify-between p-4 rounded-lg bg-muted/50 border border-border hover:border-border transition-colors">
                             <div className="space-y-1">
-                              <Label className="text-base text-gray-200 font-medium">Maintenance Mode</Label>
-                              <p className="text-xs text-gray-500">Disable user access</p>
+                              <Label className="text-base text-foreground font-medium">Maintenance Mode</Label>
+                              <p className="text-xs text-muted-foreground">Disable user access</p>
                             </div>
                             <div className="flex items-center gap-3">
-                              <span className={`text-xs font-medium ${settings.maintenanceMode ? 'text-sky-400' : 'text-gray-600'}`}>
+                              <span className={`text-xs font-medium ${settings.maintenanceMode ? 'text-primary' : 'text-muted-foreground'}`}>
                                 {settings.maintenanceMode ? 'ON' : 'OFF'}
                               </span>
                               <Switch 
                                 checked={settings.maintenanceMode}
                                 onCheckedChange={(checked) => setSettings({...settings, maintenanceMode: checked})}
-                                className="data-[state=checked]:bg-sky-600"
+                               
                               />
                             </div>
                           </div>
 
-                          <div className="flex items-center justify-between p-4 rounded-xl bg-white/5 border border-white/5 hover:border-white/10 transition-colors">
+                          <div className="flex items-center justify-between p-4 rounded-lg bg-muted/50 border border-border hover:border-border transition-colors">
                             <div className="space-y-1">
-                              <Label className="text-base text-gray-200 font-medium">Registrations</Label>
-                              <p className="text-xs text-gray-500">Allow new sign-ups</p>
+                              <Label className="text-base text-foreground font-medium">Registrations</Label>
+                              <p className="text-xs text-muted-foreground">Allow new sign-ups</p>
                             </div>
                             <div className="flex items-center gap-3">
-                              <span className={`text-xs font-medium ${settings.allowRegistrations ? 'text-emerald-400' : 'text-gray-600'}`}>
+                              <span className={`text-xs font-medium ${settings.allowRegistrations ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground'}`}>
                                 {settings.allowRegistrations ? 'OPEN' : 'CLOSED'}
                               </span>
                               <Switch 
                                 checked={settings.allowRegistrations}
                                 onCheckedChange={(checked) => setSettings({...settings, allowRegistrations: checked})}
-                                className="data-[state=checked]:bg-emerald-500"
+                               
                               />
                             </div>
                           </div>
@@ -2802,11 +2195,10 @@ const AdminDashboard = () => {
 
                   {/* Security Policy Card */}
                   <div>
-                    <Card className="h-full bg-zinc-900/80 border-white/10 text-white hover:border-emerald-500/30 transition-all duration-500 group overflow-hidden">
-                      <div className="absolute inset-0 bg-gradient-to-br from-emerald-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+                    <Card className="h-full bg-card border-border text-foreground overflow-hidden">
                       <CardHeader>
-                        <CardTitle className="flex items-center gap-3 text-xl text-white">
-                          <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-400 group-hover:text-emerald-300 transition-colors">
+                        <CardTitle className="flex items-center gap-3 text-xl text-foreground">
+                          <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 group-hover:text-emerald-700 dark:group-hover:text-emerald-400 transition-colors">
                             <Shield className="w-6 h-6" />
                           </div>
                           Security
@@ -2816,8 +2208,8 @@ const AdminDashboard = () => {
                         <div className="space-y-6">
                           <div className="space-y-4">
                             <div className="flex justify-between items-end">
-                              <Label className="text-gray-300 font-medium">Session Timeout</Label>
-                              <div className="px-2 py-1 rounded bg-emerald-500/10 text-emerald-400 text-xs font-mono border border-emerald-500/20">
+                              <Label className="text-foreground/80 font-medium">Session Timeout</Label>
+                              <div className="px-2 py-1 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-xs font-mono border border-emerald-500/20">
                                 {settings.sessionTimeout[0]} min
                               </div>
                             </div>
@@ -2826,24 +2218,24 @@ const AdminDashboard = () => {
                               onValueChange={(val) => setSettings({...settings, sessionTimeout: val})}
                               max={120} 
                               step={5}
-                              className="py-2 [&>.relative>.absolute]:bg-emerald-500"
+                              className="py-2 [&>span:first-child]:bg-muted"
                             />
-                            <div className="flex justify-between text-xs text-gray-600 font-mono">
+                            <div className="flex justify-between text-xs text-muted-foreground font-mono">
                               <span>5m</span>
                               <span>120m</span>
                             </div>
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-between p-4 rounded-xl bg-white/5 border border-white/5 hover:border-white/10 transition-colors">
+                        <div className="flex items-center justify-between p-4 rounded-lg bg-muted/50 border border-border hover:border-border transition-colors">
                           <div className="space-y-1">
-                            <Label className="text-base text-gray-200 font-medium">Enforce 2FA</Label>
-                            <p className="text-xs text-gray-500">Mandatory for admins</p>
+                            <Label className="text-base text-foreground font-medium">Enforce 2FA</Label>
+                            <p className="text-xs text-muted-foreground">Mandatory for admins</p>
                           </div>
                           <Switch 
                             checked={settings.enforce2FA}
                             onCheckedChange={(checked) => setSettings({...settings, enforce2FA: checked})}
-                            className="data-[state=checked]:bg-emerald-500"
+                           
                           />
                         </div>
                       </CardContent>
@@ -2852,36 +2244,35 @@ const AdminDashboard = () => {
 
                   {/* Notifications Card */}
                   <div className="lg:col-span-2 xl:col-span-1">
-                    <Card className="h-full bg-zinc-900/80 border-white/10 text-white hover:border-orange-500/30 transition-all duration-500 group overflow-hidden">
-                      <div className="absolute inset-0 bg-gradient-to-br from-orange-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+                    <Card className="h-full bg-card border-border text-foreground hover:border-orange-500/30 transition-all duration-500 group overflow-hidden">
                       <CardHeader>
-                        <CardTitle className="flex items-center gap-3 text-xl text-white">
-                          <div className="p-2 rounded-lg bg-orange-500/10 text-orange-400 group-hover:text-orange-300 transition-colors">
+                        <CardTitle className="flex items-center gap-3 text-xl text-foreground">
+                          <div className="p-2 rounded-lg bg-orange-500/10 text-amber-700 dark:text-amber-400 group-hover:text-amber-700 dark:group-hover:text-amber-400 transition-colors">
                             <Bell className="w-6 h-6" />
                           </div>
                           Notifications
                         </CardTitle>
                       </CardHeader>
                       <CardContent className="space-y-8 relative">
-                        <div className="flex items-center justify-between p-4 rounded-xl bg-white/5 border border-white/5 hover:border-white/10 transition-colors">
+                        <div className="flex items-center justify-between p-4 rounded-lg bg-muted/50 border border-border hover:border-border transition-colors">
                           <div className="space-y-1">
-                            <Label className="text-base text-gray-200 font-medium">Email Alerts</Label>
-                            <p className="text-xs text-gray-500">Daily system reports</p>
+                            <Label className="text-base text-foreground font-medium">Email Alerts</Label>
+                            <p className="text-xs text-muted-foreground">Daily system reports</p>
                           </div>
                           <Switch 
                             checked={settings.emailNotifications}
                             onCheckedChange={(checked) => setSettings({...settings, emailNotifications: checked})}
-                            className="data-[state=checked]:bg-orange-500"
+                           
                           />
                         </div>
 
                         <div className="space-y-3">
-                          <Label className="text-gray-300 font-medium">System Announcement</Label>
+                          <Label className="text-foreground/80 font-medium">System Announcement</Label>
                           <Textarea 
                             placeholder="Broadcast message to all users..." 
                             value={settings.systemAnnouncements}
                             onChange={(e) => setSettings({...settings, systemAnnouncements: e.target.value})}
-                            className="bg-white/5 border-white/10 text-white min-h-[120px] focus:border-orange-500/50 focus:ring-orange-500/20 transition-all resize-none"
+                            className="bg-muted/50 border-border text-foreground min-h-[120px] focus:border-orange-500/50 focus:ring-orange-500/20 transition-all resize-none"
                           />
                         </div>
                       </CardContent>
@@ -2890,16 +2281,13 @@ const AdminDashboard = () => {
                 </div>
 
                 {/* Floating Action Bar */}
-                <div className="fixed bottom-8 right-8 left-8 md:left-80 z-40">
-                  <div className="bg-zinc-900 border border-white/10 p-4 rounded-2xl shadow-2xl flex items-center justify-between max-w-4xl mx-auto">
-                    <div className="flex items-center gap-3 text-sm text-gray-400 px-2">
-                      <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-                      All systems operational
-                    </div>
+                <div className="fixed bottom-8 right-8 left-8 lg:left-64 z-40">
+                  <div className="bg-card border border-border p-4 rounded-xl  flex items-center justify-between max-w-4xl mx-auto">
+                    <span />
                     <div className="flex gap-4">
                       <Button 
                         variant="ghost" 
-                        className="text-gray-400 hover:text-white hover:bg-white/10"
+                        className="text-muted-foreground hover:text-foreground hover:bg-muted"
                         onClick={() => setSettings({
                           siteName: "Voke AI",
                           maintenanceMode: false,
@@ -2914,7 +2302,7 @@ const AdminDashboard = () => {
                       </Button>
                       <Button 
                         onClick={handleSaveSettings} 
-                        className="bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-500 hover:to-blue-500 text-white shadow-lg shadow-sky-500/25"
+                        className="bg-primary text-primary-foreground hover:bg-primary/90"
                       >
                         <CheckCircle2 className="w-4 h-4 mr-2" />
                         Save Changes
@@ -2927,10 +2315,10 @@ const AdminDashboard = () => {
 
             {activeTab === "locations" && (
               <div className="space-y-6">
-                <Card className="bg-zinc-900/60 border-white/10 text-white">
+                <Card className="bg-card border-border text-foreground">
                   <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-white">
-                      <MapPin className="w-5 h-5 text-sky-400" />
+                    <CardTitle className="flex items-center gap-2 text-foreground">
+                      <MapPin className="w-5 h-5 text-primary" />
                       Manage Monitored Locations
                     </CardTitle>
                   </CardHeader>
@@ -2940,46 +2328,46 @@ const AdminDashboard = () => {
                         placeholder="E.g., Pune, Mumbai, London" 
                         value={newLocationName}
                         onChange={(e) => setNewLocationName(e.target.value)}
-                        className="bg-black/50 border-white/10 text-white flex-1"
+                        className="bg-muted/50 border-border text-foreground flex-1"
                       />
-                      <Button onClick={handleAddLocation} className="bg-sky-600 hover:bg-sky-700 text-white">
+                      <Button onClick={handleAddLocation} className="bg-primary hover:bg-primary text-primary-foreground">
                         <Plus className="w-4 h-4 mr-2" /> Add Location
                       </Button>
                     </div>
 
-                    <div className="rounded-xl border border-white/10 overflow-hidden">
+                    <div className="rounded-lg border border-border overflow-hidden">
                       <Table>
-                        <TableHeader className="bg-white/5">
-                          <TableRow className="border-white/10">
-                            <TableHead className="text-gray-400">Location Name</TableHead>
-                            <TableHead className="text-gray-400">Status</TableHead>
-                            <TableHead className="text-gray-400">Added On</TableHead>
-                            <TableHead className="text-right text-gray-400">Actions</TableHead>
+                        <TableHeader className="bg-muted/50">
+                          <TableRow className="border-border">
+                            <TableHead className="text-muted-foreground">Location Name</TableHead>
+                            <TableHead className="text-muted-foreground">Status</TableHead>
+                            <TableHead className="text-muted-foreground">Added On</TableHead>
+                            <TableHead className="text-right text-muted-foreground">Actions</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
                           {isLoadingLocations ? (
                             <TableRow>
-                              <TableCell colSpan={4} className="text-center py-8 text-gray-500">Loading locations...</TableCell>
+                              <TableCell colSpan={4} className="text-center py-8 text-muted-foreground">Loading locations...</TableCell>
                             </TableRow>
                           ) : locations.length === 0 ? (
                             <TableRow>
-                              <TableCell colSpan={4} className="text-center py-8 text-gray-500">No locations tracked yet.</TableCell>
+                              <TableCell colSpan={4} className="text-center py-8 text-muted-foreground">No locations tracked yet.</TableCell>
                             </TableRow>
                           ) : (
                             locations.map(loc => (
-                              <TableRow key={loc.id} className="border-white/10 hover:bg-white/5">
-                                <TableCell className="font-medium text-gray-200">{loc.location_name}</TableCell>
+                              <TableRow key={loc.id} className="border-border hover:bg-muted">
+                                <TableCell className="font-medium text-foreground">{loc.location_name}</TableCell>
                                 <TableCell>
                                   <Switch 
                                     checked={loc.is_active}
                                     onCheckedChange={() => handleToggleLocation(loc.id, loc.is_active)}
-                                    className="data-[state=checked]:bg-emerald-500"
+                                   
                                   />
                                 </TableCell>
-                                <TableCell className="text-gray-400">{formatDate(loc.created_at)}</TableCell>
+                                <TableCell className="text-muted-foreground">{formatDate(loc.created_at)}</TableCell>
                                 <TableCell className="text-right">
-                                  <Button variant="ghost" size="icon" onClick={() => handleDeleteLocation(loc.id)} className="text-red-400 hover:text-red-300 hover:bg-red-400/10">
+                                  <Button variant="ghost" size="icon" onClick={() => handleDeleteLocation(loc.id)} className="text-red-700 dark:text-red-400 hover:text-red-700 dark:hover:text-red-400 hover:bg-red-400/10">
                                     <Trash2 className="w-4 h-4" />
                                   </Button>
                                 </TableCell>
@@ -3034,59 +2422,37 @@ const AdminDashboard = () => {
 
               return (
                 <div className="space-y-5">
-                  {/* Clean 4-Column Summary Strip */}
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                    <div className="rounded-xl bg-zinc-900/70 border border-zinc-800 px-4 py-3.5">
-                      <p className="text-xs text-zinc-400">Total Feedback</p>
-                      <p className="text-2xl font-semibold text-white mt-1 tabular-nums">{feedbackEntries.length}</p>
-                      <p className="text-[11px] text-zinc-500 mt-1">Submitted responses</p>
-                    </div>
-                    <div className="rounded-xl bg-zinc-900/70 border border-zinc-800 px-4 py-3.5">
-                      <p className="text-xs text-zinc-400">Average Rating</p>
-                      <div className="flex items-baseline gap-1.5 mt-1">
-                        <span className="text-2xl font-semibold text-white tabular-nums">{avgRating}</span>
-                        <span className="text-xs text-zinc-500">/ 5</span>
-                      </div>
-                      <p className="text-[11px] text-zinc-500 mt-1">Post-interview score</p>
-                    </div>
-                    <div className="rounded-xl bg-zinc-900/70 border border-zinc-800 px-4 py-3.5">
-                      <p className="text-xs text-zinc-400">Recommend Voke</p>
-                      <p className="text-2xl font-semibold text-white mt-1 tabular-nums">{recommendPct}%</p>
-                      <p className="text-[11px] text-zinc-500 mt-1">{positiveCount} of {recommendable.length} respondents</p>
-                    </div>
-                    <div className="rounded-xl bg-zinc-900/70 border border-zinc-800 px-4 py-3.5">
-                      <p className="text-xs text-zinc-400">Bugs / Mic Issues</p>
-                      <p className={`text-2xl font-semibold mt-1 tabular-nums ${bugCount > 0 ? "text-rose-400" : "text-white"}`}>
-                        {bugCount}
-                      </p>
-                      <p className="text-[11px] text-zinc-500 mt-1">Reported issues</p>
-                    </div>
+                  <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+                    <AdminStat label="Responses" value={feedbackEntries.length} note="After interviews" icon={MessageSquare} tone="blue" />
+                    <AdminStat label="Average rating" value={avgRating} note="Out of 5" icon={Star} tone="amber" />
+                    <AdminStat label="Would recommend" value={`${recommendPct}%`} note={`${positiveCount} of ${recommendable.length} who answered`} icon={ThumbsUp} tone="green" />
+                    <AdminStat label="Bug reports" value={bugCount} note="Including mic problems" icon={Bug} tone="rose" />
                   </div>
 
                   {/* Clean Detailed Feedback Feed */}
-                  <div className="rounded-xl bg-zinc-900/50 border border-zinc-800 overflow-hidden">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3.5 border-b border-zinc-800/90">
+                  <div className="admin-card overflow-hidden">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-6 py-5 border-b border-border">
                       <div className="flex items-center gap-2.5">
-                        <h3 className="text-sm font-semibold text-white">Post-Interview Candidate &amp; User Feedback</h3>
-                        <span className="text-xs text-zinc-500 tabular-nums">({filteredFeedback.length})</span>
+                        <h3 className="text-base font-bold text-foreground">All responses</h3>
+                        <span className="text-xs text-muted-foreground tabular-nums">({filteredFeedback.length})</span>
                       </div>
 
                       <div className="flex items-center gap-2 flex-wrap">
-                        <div className="inline-flex items-center rounded-lg bg-zinc-950 border border-zinc-800 p-0.5">
+                        <div className="inline-flex flex-wrap items-center rounded-lg bg-card border border-border p-0.5">
                           {[
                             { id: "all", label: `All (${feedbackEntries.length})` },
-                            { id: "college", label: `College & Drives (${collegeCount})` },
-                            { id: "bugs", label: `Bugs / Issues (${bugCount})` },
-                            { id: "low_rating", label: `≤ 3★ (${lowRatingCount})` },
+                            { id: "college", label: `Colleges (${collegeCount})` },
+                            { id: "bugs", label: `Problems (${bugCount})` },
+                            { id: "low_rating", label: `3 stars or less (${lowRatingCount})` },
                           ].map((tab) => (
                             <button
                               key={tab.id}
                               type="button"
                               onClick={() => setFeedbackFilter(tab.id as any)}
-                              className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
                                 feedbackFilter === tab.id
-                                  ? "bg-zinc-800 text-white"
-                                  : "text-zinc-400 hover:text-zinc-200"
+                                  ? "bg-primary text-primary-foreground"
+                                  : "text-muted-foreground hover:text-foreground"
                               }`}
                             >
                               {tab.label}
@@ -3097,7 +2463,7 @@ const AdminDashboard = () => {
                           type="button"
                           onClick={fetchFeedback}
                           disabled={isLoadingFeedback}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-zinc-800 bg-zinc-950 hover:bg-zinc-800 text-xs text-zinc-300 transition-colors cursor-pointer disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-xs text-foreground/80 transition-colors cursor-pointer disabled:opacity-50"
                         >
                           <RefreshCw className={`w-3.5 h-3.5 ${isLoadingFeedback ? "animate-spin" : ""}`} />
                           Refresh
@@ -3106,10 +2472,10 @@ const AdminDashboard = () => {
                     </div>
 
                     {isLoadingFeedback ? (
-                      <div className="py-14 text-center text-zinc-400 text-sm">Loading feedback...</div>
+                      <div className="py-14 text-center text-muted-foreground text-sm">Loading feedback...</div>
                     ) : filteredFeedback.length === 0 ? (
                       <div className="py-12 px-6 text-center space-y-3">
-                        <p className="text-sm text-zinc-400">
+                        <p className="text-sm text-muted-foreground">
                           {feedbackEntries.length === 0
                             ? "No feedback responses found for this session."
                             : "No responses match your current filter."}
@@ -3119,14 +2485,14 @@ const AdminDashboard = () => {
                             <button
                               type="button"
                               onClick={() => setShowFeedbackRlsHelp((prev) => !prev)}
-                              className="text-xs text-zinc-500 hover:text-zinc-300 underline underline-offset-4 cursor-pointer"
+                              className="text-xs text-muted-foreground hover:text-foreground/80 underline underline-offset-4 cursor-pointer"
                             >
                               {showFeedbackRlsHelp ? "Hide RLS instructions" : "Expecting older rows? Check Supabase RLS policy"}
                             </button>
                             {showFeedbackRlsHelp && (
-                              <div className="max-w-xl mx-auto p-4 rounded-lg bg-zinc-950 border border-zinc-800 text-left text-xs text-zinc-300 space-y-2.5">
-                                <p className="text-zinc-400 leading-relaxed">
-                                  Historical <code className="px-1 py-0.5 rounded bg-zinc-900 text-zinc-200">user_feedback</code> rows require a <code className="px-1 py-0.5 rounded bg-zinc-900 text-zinc-200">SELECT</code> policy for your admin email{adminSessionEmail ? ` (${adminSessionEmail})` : ""}.
+                              <div className="max-w-xl mx-auto p-4 rounded-lg bg-card border border-border text-left text-xs text-foreground/80 space-y-2.5">
+                                <p className="text-muted-foreground leading-relaxed">
+                                  Historical <code className="px-1 py-0.5 rounded bg-card text-foreground">user_feedback</code> rows require a <code className="px-1 py-0.5 rounded bg-card text-foreground">SELECT</code> policy for your admin email{adminSessionEmail ? ` (${adminSessionEmail})` : ""}.
                                 </p>
                                 <div className="flex items-center gap-3 flex-wrap">
                                   <button
@@ -3139,7 +2505,7 @@ const AdminDashboard = () => {
                                       navigator.clipboard.writeText(sql);
                                       toast.success("Copied SQL policy to clipboard");
                                     }}
-                                    className="px-3 py-1.5 rounded-md bg-zinc-800 hover:bg-zinc-700 text-white font-medium text-xs cursor-pointer"
+                                    className="px-3 py-1.5 rounded-md bg-muted hover:bg-muted text-foreground font-medium text-xs cursor-pointer"
                                   >
                                     Copy SQL Policy
                                   </button>
@@ -3147,7 +2513,7 @@ const AdminDashboard = () => {
                                     href="https://supabase.com/dashboard/project/qjytxvnszdfzvrlzcbzy/sql/new"
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 text-xs text-sky-400 hover:underline"
+                                    className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
                                   >
                                     Open SQL Editor <ExternalLink className="w-3 h-3" />
                                   </a>
@@ -3158,119 +2524,83 @@ const AdminDashboard = () => {
                         )}
                       </div>
                     ) : (
-                      <div className="divide-y divide-zinc-800/80">
+                      <div className="divide-y divide-border">
                         {filteredFeedback.slice(0, visibleFeedbackCount).map((item) => {
                           const likedText = stripCollegePrefix(item.liked);
                           const hasCustomImprovement = !isDefaultImprovementText(item.improvements);
-                          const improvementText = item.improvements?.trim() || "No specific improvements mentioned.";
                           const realBug = hasReportedIssue(item.bugs_faced);
                           const realMicIssue = hasReportedIssue(item.input_issues);
-                          const ratingTone =
-                            item.rating >= 4
-                              ? "text-emerald-400 border-emerald-500/25"
-                              : item.rating === 3
-                                ? "text-amber-400 border-amber-500/25"
-                                : "text-rose-400 border-rose-500/25";
+                          const problems = [realBug && item.bugs_faced, realMicIssue && item.input_issues].filter(Boolean);
+                          const details = [
+                            { label: "Practised", value: Array.isArray(item.modes_practiced) ? item.modes_practiced.join(", ") : "" },
+                            { label: "How it ran", value: item.technical_performance },
+                            { label: "Difficulty", value: item.difficulty_level },
+                            { label: "AI feedback", value: item.feedback_helpfulness },
+                            { label: "Most useful", value: item.valuable_feedback_part },
+                            { label: "Would recommend", value: item.recommended },
+                          ].filter((d) => d.value);
 
                           return (
-                            <div
-                              key={item.id}
-                              className="px-5 py-4 hover:bg-white/[0.02] transition-colors space-y-3"
-                            >
-                              {/* Row Header */}
-                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                                <div className="flex items-center gap-2.5 flex-wrap min-w-0">
-                                  <span className={`inline-flex items-center gap-1 text-xs font-semibold tabular-nums px-2 py-0.5 rounded-md bg-zinc-950 border ${ratingTone}`}>
-                                    {item.rating}/5 ★
+                            <article key={item.id} className="space-y-4 px-6 py-5">
+                              <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                                <div className="flex min-w-0 items-center gap-3">
+                                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-voke-100 text-sm font-semibold uppercase text-voke-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                                    {(item.studentName || item.studentEmail || "?")[0]}
                                   </span>
-                                  <span className="font-medium text-sm text-zinc-100 truncate">
-                                    {item.studentName || item.studentEmail}
-                                  </span>
-                                  {item.studentEmail && item.studentEmail !== item.studentName && (
-                                    <span className="text-xs text-zinc-500 truncate">{item.studentEmail}</span>
-                                  )}
+                                  <div className="min-w-0">
+                                    <p className="truncate text-sm font-semibold">{item.studentName || item.studentEmail}</p>
+                                    <p className="truncate text-xs text-muted-foreground">
+                                      {[item.studentEmail !== item.studentName && item.studentEmail, item.collegeLabel !== "Platform Interview" && item.collegeLabel].filter(Boolean).join(" · ")}
+                                    </p>
+                                  </div>
                                 </div>
-
-                                <div className="flex items-center gap-2.5 shrink-0 text-xs text-zinc-500">
-                                  <span className="px-2 py-0.5 rounded-md bg-zinc-800/80 text-zinc-300 text-[11px]">
-                                    {item.collegeLabel}
+                                <div className="shrink-0 sm:text-right">
+                                  <span className="flex gap-0.5 sm:justify-end" role="img" aria-label={`${item.rating} out of 5 stars`}>
+                                    {[1, 2, 3, 4, 5].map((n) => (
+                                      <Star key={n} className={n <= item.rating ? "h-4 w-4 fill-amber-500 text-amber-500" : "h-4 w-4 text-border"} />
+                                    ))}
                                   </span>
-                                  <span className="tabular-nums">
-                                    {item.createdAt ? `${formatDate(item.createdAt)} · ${formatRelativeTime(item.createdAt)}` : "Recent"}
-                                  </span>
-                                </div>
-                              </div>
-
-                              {/* 2-Column Detailed Written Feedback (Neutral SaaS surface) */}
-                              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                <div className="rounded-lg bg-zinc-950/70 border border-zinc-800/90 p-3 space-y-1">
-                                  <p className="text-[11px] font-medium text-zinc-400">What They Liked</p>
-                                  <p className="text-xs text-zinc-200 leading-relaxed">
-                                    {likedText || "—"}
+                                  <p className="mt-1 text-xs text-muted-foreground" title={item.createdAt ? formatDate(item.createdAt) : undefined}>
+                                    {item.createdAt ? formatRelativeTime(item.createdAt) : "Recent"}
                                   </p>
                                 </div>
-                                <div className="rounded-lg bg-zinc-950/70 border border-zinc-800/90 p-3 space-y-1">
-                                  <p className="text-[11px] font-medium text-zinc-400">Suggested Improvements</p>
-                                  <p className={`text-xs leading-relaxed ${hasCustomImprovement ? "text-zinc-200" : "text-zinc-500"}`}>
-                                    {improvementText}
-                                  </p>
-                                </div>
-                              </div>
+                              </header>
 
-                              {/* Detailed Bugs & Input Issues */}
-                              {realBug || realMicIssue ? (
-                                <div className="rounded-lg bg-rose-950/20 border border-rose-500/25 px-3.5 py-2.5 text-xs text-rose-200 space-y-1">
-                                  {realBug && (
-                                    <p>
-                                      <span className="font-medium text-rose-400 mr-1.5">Bugs Faced:</span>
-                                      {item.bugs_faced}
-                                    </p>
+                              {(likedText || hasCustomImprovement) && (
+                                <div className="grid gap-4 md:grid-cols-2">
+                                  {likedText && (
+                                    <div>
+                                      <p className="text-xs font-medium text-muted-foreground">Liked</p>
+                                      <p className="mt-1 text-sm leading-relaxed">{likedText}</p>
+                                    </div>
                                   )}
-                                  {realMicIssue && (
-                                    <p>
-                                      <span className="font-medium text-rose-400 mr-1.5">Input / Mic Issues:</span>
-                                      {item.input_issues}
-                                    </p>
+                                  {hasCustomImprovement && (
+                                    <div>
+                                      <p className="text-xs font-medium text-muted-foreground">Could be better</p>
+                                      <p className="mt-1 text-sm leading-relaxed">{item.improvements}</p>
+                                    </div>
                                   )}
                                 </div>
-                              ) : (
-                                <p className="text-xs text-zinc-500">
-                                  Bugs Faced: {item.bugs_faced || "None"} · Input / Mic Issues: {item.input_issues || "None"}
-                                </p>
                               )}
 
-                              {/* 6-Column Detailed Assessment Breakdown Grid */}
-                              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-4 gap-y-2 pt-2 border-t border-zinc-800/60 text-xs">
-                                <div>
-                                  <span className="text-[11px] text-zinc-500 block">Modes Practiced</span>
-                                  <span className="text-zinc-300">
-                                    {Array.isArray(item.modes_practiced) && item.modes_practiced.length > 0
-                                      ? item.modes_practiced.join(", ")
-                                      : "—"}
-                                  </span>
+                              {problems.length > 0 && (
+                                <div className="flex gap-2.5 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-800 dark:bg-red-500/10 dark:text-red-300">
+                                  <Bug className="mt-0.5 h-4 w-4 shrink-0" />
+                                  <p><span className="font-semibold">Problem:</span> {problems.join(" · ")}</p>
                                 </div>
-                                <div>
-                                  <span className="text-[11px] text-zinc-500 block">Tech Performance</span>
-                                  <span className="text-zinc-300">{item.technical_performance || "—"}</span>
-                                </div>
-                                <div>
-                                  <span className="text-[11px] text-zinc-500 block">Difficulty</span>
-                                  <span className="text-zinc-300">{item.difficulty_level || "—"}</span>
-                                </div>
-                                <div>
-                                  <span className="text-[11px] text-zinc-500 block">AI Feedback Helpfulness</span>
-                                  <span className="text-zinc-300">{item.feedback_helpfulness || "—"}</span>
-                                </div>
-                                <div>
-                                  <span className="text-[11px] text-zinc-500 block">Most Valuable Part</span>
-                                  <span className="text-zinc-300">{item.valuable_feedback_part || "—"}</span>
-                                </div>
-                                <div>
-                                  <span className="text-[11px] text-zinc-500 block">Would Recommend</span>
-                                  <span className="text-zinc-300">{item.recommended || "—"}</span>
-                                </div>
-                              </div>
-                            </div>
+                              )}
+
+                              {details.length > 0 && (
+                                <dl className="flex flex-wrap gap-2 text-xs">
+                                  {details.map((d) => (
+                                    <div key={d.label} className="flex gap-1.5 rounded-lg bg-muted px-2.5 py-1.5">
+                                      <dt className="text-muted-foreground">{d.label}</dt>
+                                      <dd className="font-medium">{d.value}</dd>
+                                    </div>
+                                  ))}
+                                </dl>
+                              )}
+                            </article>
                           );
                         })}
                         {filteredFeedback.length > visibleFeedbackCount && (
@@ -3278,7 +2608,7 @@ const AdminDashboard = () => {
                             <button
                               type="button"
                               onClick={() => setVisibleFeedbackCount(prev => prev + 25)}
-                              className="text-xs font-medium text-sky-400 hover:text-sky-300 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 transition-colors cursor-pointer"
+                              className="text-xs font-medium text-primary hover:text-primary px-3 py-1.5 rounded-lg bg-muted/50 hover:bg-muted transition-colors cursor-pointer"
                             >
                               Show more ({filteredFeedback.length - visibleFeedbackCount} remaining)
                             </button>
@@ -3292,8 +2622,7 @@ const AdminDashboard = () => {
             })()}
 
         </div>
-      </main>
-    </div>
+    </AdminShell>
   );
 };
 

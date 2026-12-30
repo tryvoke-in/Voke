@@ -162,6 +162,73 @@ All colors MUST be HSL.
   }
 }
 
+/* Admin panel: the student dashboard's look. White cards on Voke's cream, deep green accents.
+   Set on <body> so dialogs and menus get it too. */
+@layer components {
+  .admin-portal {
+    --card: 0 0% 100%;
+    --popover: 0 0% 100%;
+    --muted: 40 33% 95%;
+    --muted-foreground: 28 8% 42%;
+    --accent: 40 33% 95%;
+    --secondary: 40 30% 92%;
+    --secondary-foreground: 28 20% 14%;
+    --border: 36 24% 88%;
+    --input: 36 22% 84%;
+    --primary: 166 100% 12%;
+    --ring: 156 78% 24%;
+  }
+
+  .dark .admin-portal {
+    --card: 224 16% 11%;
+    --popover: 224 16% 13%;
+    --muted: 224 14% 16%;
+    --muted-foreground: 220 11% 68%;
+    --accent: 224 14% 18%;
+    --secondary: 224 14% 18.5%;
+    --secondary-foreground: 220 12% 92%;
+    --border: 224 13% 20%;
+    --input: 224 13% 24%;
+    --primary: 158 55% 42%;
+    --primary-foreground: 0 0% 100%;
+    --ring: 158 55% 42%;
+  }
+
+  .admin-portal input:not([type="checkbox"]):not([type="file"]),
+  .admin-portal textarea,
+  .admin-portal [role="combobox"] {
+    background-color: hsl(var(--card));
+  }
+
+  .admin-canvas {
+    background-image: radial-gradient(hsl(var(--foreground) / 0.07) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+
+  /* One card look for every panel, including the older tabs built from <Card> */
+  .admin-card,
+  .admin-portal main .rounded-xl.border,
+  .admin-portal main .shadow-sm.border {
+    border-radius: 1rem;
+    border: 1px solid hsl(var(--border));
+    background-color: hsl(var(--card));
+    box-shadow: 0 1px 2px hsl(30 30% 25% / 0.04);
+  }
+
+  .admin-portal main h3 {
+    font-size: 1.0625rem;
+    line-height: 1.5rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+
+  .admin-portal main th {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: hsl(var(--muted-foreground));
+  }
+}
+
 @layer base {
   * {
     @apply border-border;

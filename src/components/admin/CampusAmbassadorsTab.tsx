@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { AdminStat } from "@/components/admin/AdminStat";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -37,10 +38,8 @@ import {
   Copy,
   Check,
   Plus,
-  Search,
   RefreshCw,
   ArrowLeft,
-  ArrowUpRight,
   ExternalLink,
   Trash2,
   Edit3,
@@ -49,7 +48,6 @@ import {
   Download,
   CheckCircle2,
   Clock,
-  PauseCircle,
   Eye,
   EyeOff,
   Sparkles,
@@ -144,7 +142,6 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
   const [loadingData, setLoadingData] = useState(true);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [localSearch, setLocalSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "paused">("all");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -222,7 +219,7 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
     loadData();
   }, [loadData]);
 
-  const effectiveSearch = (localSearch || externalSearchQuery || "").trim().toLowerCase();
+  const effectiveSearch = (externalSearchQuery || "").trim().toLowerCase();
 
   // Merge stored referrals + live user_activities + click counters per ambassador
   const enrichedList: EnrichedAmbassador[] = useMemo(() => {
@@ -779,65 +776,41 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
       {/* ================= VIEW 2: AMBASSADOR DRILL-DOWN DETAIL ================= */}
       {selectedItem ? (
         <div className="space-y-6">
-          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setSelectedId(null)}
-                className="border-white/10 bg-white/5 hover:bg-white/10 text-gray-200"
-              >
-                <ArrowLeft className="w-4 h-4 mr-1.5" />
-                All Ambassadors
-              </Button>
-              <div>
-                <div className="flex items-center gap-2.5 flex-wrap">
-                  <h3 className="text-xl font-bold text-white">{selectedItem.ambassador.name}</h3>
-                  <Badge
-                    className={
-                      selectedItem.ambassador.status === "active"
-                        ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                        : "bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                    }
-                  >
+          <button type="button" onClick={() => setSelectedId(null)} className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted-foreground hover:text-foreground">
+            <ArrowLeft className="h-4 w-4" />
+            All ambassadors
+          </button>
+          <div className="admin-card flex flex-col gap-5 p-6 xl:flex-row xl:items-center xl:justify-between">
+            <div className="flex min-w-0 items-center gap-4">
+              <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-voke-100 text-xl font-bold uppercase text-voke-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                {selectedItem.ambassador.name[0]}
+              </span>
+              <div className="min-w-0">
+                <h2 className="flex flex-wrap items-center gap-2.5 text-xl font-bold">
+                  {selectedItem.ambassador.name}
+                  <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${selectedItem.ambassador.status === "active" ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" : "bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"}`}>
                     {selectedItem.ambassador.status === "active" ? "Active" : "Paused"}
-                  </Badge>
-                  <Badge variant="outline" className="border-sky-500/30 text-sky-300 font-mono text-xs">
-                    {selectedItem.ambassador.commission_type === "flat"
-                      ? `₹${selectedItem.ambassador.commission_value} / paid user`
-                      : `${selectedItem.ambassador.commission_value}% rev-share`}
-                  </Badge>
-                  {selectedItem.ambassador.coupon_code && (
-                    <Badge variant="outline" className="border-emerald-500/30 text-emerald-300 font-mono text-xs">
-                      Coupon: {selectedItem.ambassador.coupon_code} ({selectedItem.ambassador.coupon_discount_percent || 15}% off)
-                    </Badge>
-                  )}
-                  {selectedItem.openPayoutRequest && (
-                    <Badge className="bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs">
-                      Payout Requested ({formatINR(selectedItem.openPayoutRequest.amount_inr)})
-                    </Badge>
-                  )}
-                </div>
-                <p className="text-xs text-gray-400 mt-0.5 flex items-center gap-2 flex-wrap">
-                  <span className="inline-flex items-center gap-1">
-                    <GraduationCap className="w-3.5 h-3.5 text-sky-400" />
-                    {selectedItem.ambassador.college_name}
                   </span>
-                  <span>•</span>
-                  <span>{selectedItem.ambassador.email}</span>
-                  {selectedItem.ambassador.upi_id && (
-                    <>
-                      <span>•</span>
-                      <span className="text-emerald-400 font-mono">
-                        UPI: {selectedItem.ambassador.upi_id}
-                      </span>
-                    </>
+                  {selectedItem.openPayoutRequest && (
+                    <span className="rounded-full bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 dark:bg-red-500/15 dark:text-red-300">
+                      Asked for {formatINR(selectedItem.openPayoutRequest.amount_inr)}
+                    </span>
                   )}
+                </h2>
+                <p className="mt-1 text-sm text-muted-foreground">{selectedItem.ambassador.college_name} · {selectedItem.ambassador.email}</p>
+                <p className="mt-0.5 text-sm text-muted-foreground">
+                  {[
+                    selectedItem.ambassador.commission_type === "flat"
+                      ? `Earns ₹${selectedItem.ambassador.commission_value} per paid user`
+                      : `Earns ${selectedItem.ambassador.commission_value}% of each sale`,
+                    selectedItem.ambassador.coupon_code && `Coupon ${selectedItem.ambassador.coupon_code} gives ${selectedItem.ambassador.coupon_discount_percent || 15}% off`,
+                    selectedItem.ambassador.upi_id && `UPI ${selectedItem.ambassador.upi_id}`,
+                  ].filter(Boolean).join(" · ")}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
               <Button
                 variant="outline"
                 size="sm"
@@ -847,16 +820,16 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                     "Referral link"
                   )
                 }
-                className="border-white/10 bg-white/5 hover:bg-white/10 text-gray-200 text-xs"
+                className="border-border bg-muted/50 hover:bg-muted text-foreground text-xs"
               >
                 <Copy className="w-3.5 h-3.5 mr-1.5" />
-                Copy Referral Link
+                Copy link
               </Button>
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => openEditModal(selectedItem.ambassador)}
-                className="border-white/10 bg-white/5 hover:bg-white/10 text-gray-200 text-xs"
+                className="border-border bg-muted/50 hover:bg-muted text-foreground text-xs"
               >
                 <Edit3 className="w-3.5 h-3.5 mr-1.5" />
                 Edit
@@ -864,10 +837,10 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
               <Button
                 size="sm"
                 onClick={() => setConversionModalOpen(true)}
-                className="bg-sky-600 hover:bg-sky-500 text-white text-xs"
+                className="bg-primary hover:bg-primary text-primary-foreground text-xs"
               >
                 <Plus className="w-3.5 h-3.5 mr-1.5" />
-                Record Paid User
+                Add paid user
               </Button>
               <Button
                 size="sm"
@@ -879,16 +852,16 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                   );
                   setPayoutModalOpen(true);
                 }}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs"
+                className="bg-primary hover:bg-primary text-primary-foreground text-xs"
               >
                 <Wallet className="w-3.5 h-3.5 mr-1.5" />
-                Log Payout
+                Add payout
               </Button>
               <Button
                 variant="ghost"
                 size="icon"
                 onClick={() => setAmbassadorToDelete(selectedItem.ambassador)}
-                className="text-red-400 hover:text-red-300 hover:bg-red-500/10 h-8 w-8"
+                className="text-red-700 dark:text-red-400 hover:text-red-700 dark:hover:text-red-400 hover:bg-red-500/10 h-8 w-8"
                 title="Delete Ambassador"
               >
                 <Trash2 className="w-4 h-4" />
@@ -896,119 +869,97 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
             </div>
           </div>
 
-          {/* Detail KPI Strip */}
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-            {[
-              { label: "Link Clicks", value: selectedItem.clicks.toLocaleString(), color: "text-blue-400" },
-              { label: "Signups", value: selectedItem.signups.toLocaleString(), color: "text-sky-400" },
-              {
-                label: "Paid Users",
-                value: `${selectedItem.paidCount} (${selectedItem.conversionRate}%)`,
-                color: "text-emerald-400",
-              },
-              { label: "Revenue Driven", value: formatINR(selectedItem.totalRevenueInr), color: "text-white" },
-              { label: "Commission Earned", value: formatINR(selectedItem.totalCommissionInr), color: "text-amber-400" },
-              {
-                label: "Pending Payout",
-                value: formatINR(selectedItem.pendingPayoutInr),
-                color: selectedItem.pendingPayoutInr > 0 ? "text-rose-400" : "text-emerald-400",
-              },
-            ].map((kpi, idx) => (
-              <Card key={idx} className="bg-zinc-900/60 border-white/10">
-                <CardContent className="p-4">
-                  <p className="text-[11px] uppercase tracking-wider text-gray-400 font-medium">
-                    {kpi.label}
-                  </p>
-                  <p className={`text-xl font-bold mt-1 tabular-nums ${kpi.color}`}>
-                    {kpi.value}
-                  </p>
-                </CardContent>
-              </Card>
-            ))}
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
+            <AdminStat label="Link clicks" value={selectedItem.clicks.toLocaleString("en-IN")} icon={MousePointerClick} tone="blue" />
+            <AdminStat label="Sign-ups" value={selectedItem.signups.toLocaleString("en-IN")} icon={Users} tone="purple" />
+            <AdminStat label="Paid users" value={selectedItem.paidCount} note={`${selectedItem.conversionRate}% of sign-ups`} icon={UserCheck} tone="green" />
+            <AdminStat label="Revenue" value={formatINR(selectedItem.totalRevenueInr)} icon={IndianRupee} tone="amber" />
+            <AdminStat label="Earned" value={formatINR(selectedItem.totalCommissionInr)} icon={Award} tone="green" />
+            <AdminStat label="Left to pay" value={formatINR(selectedItem.pendingPayoutInr)} icon={Wallet} tone="rose" />
           </div>
 
           {/* Referred Users Table */}
-          <Card className="bg-zinc-900/60 border-white/10 text-white overflow-hidden">
+          <Card className="bg-card border-border text-foreground overflow-hidden">
             <CardHeader className="flex flex-row items-center justify-between">
               <div>
-                <CardTitle className="text-base font-bold text-white">
-                  Referred Students & Paid Conversions ({selectedItem.referrals.length})
+                <CardTitle className="text-base font-bold text-foreground">
+                  Referred students ({selectedItem.referrals.length})
                 </CardTitle>
-                <CardDescription className="text-xs text-gray-400">
-                  Students attributed to code <span className="font-mono text-sky-300">?ref={selectedItem.ambassador.referral_code}</span>
+                <CardDescription className="text-xs text-muted-foreground">
+                  Students who joined with <span className="font-mono text-primary">?ref={selectedItem.ambassador.referral_code}</span>
                 </CardDescription>
               </div>
             </CardHeader>
             <CardContent className="p-0">
               <Table>
                 <TableHeader>
-                  <TableRow className="border-white/10 hover:bg-transparent">
-                    <TableHead className="text-gray-400">Student</TableHead>
-                    <TableHead className="text-gray-400">Status</TableHead>
-                    <TableHead className="text-gray-400">Plan</TableHead>
-                    <TableHead className="text-right text-gray-400">Paid Amount</TableHead>
-                    <TableHead className="text-right text-gray-400">Commission</TableHead>
-                    <TableHead className="text-center text-gray-400">Payout Status</TableHead>
-                    <TableHead className="text-right text-gray-400">Date</TableHead>
+                  <TableRow className="border-border hover:bg-transparent">
+                    <TableHead className="text-muted-foreground">Student</TableHead>
+                    <TableHead className="text-muted-foreground">Status</TableHead>
+                    <TableHead className="text-muted-foreground">Plan</TableHead>
+                    <TableHead className="text-right text-muted-foreground">Paid Amount</TableHead>
+                    <TableHead className="text-right text-muted-foreground">Commission</TableHead>
+                    <TableHead className="text-center text-muted-foreground">Payout Status</TableHead>
+                    <TableHead className="text-right text-muted-foreground">Date</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {selectedItem.referrals.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={7} className="text-center py-8 text-gray-500 text-sm">
-                        No student signups or conversions recorded for this ambassador yet.
+                      <TableCell colSpan={7} className="text-center py-8 text-muted-foreground text-sm">
+                        No students have joined through this ambassador yet.
                       </TableCell>
                     </TableRow>
                   ) : (
                     selectedItem.referrals.map((ref) => (
-                      <TableRow key={ref.id} className="border-white/10 hover:bg-white/5">
+                      <TableRow key={ref.id} className="border-border hover:bg-muted">
                         <TableCell>
                           <div>
-                            <p className="text-sm font-medium text-gray-200">
+                            <p className="text-sm font-medium text-foreground">
                               {ref.referred_name || "Student"}
                             </p>
-                            <p className="text-xs text-gray-500">
+                            <p className="text-xs text-muted-foreground">
                               {ref.referred_email || ref.referred_email_masked || "—"}
                             </p>
                           </div>
                         </TableCell>
                         <TableCell>
                           {ref.status === "paid" ? (
-                            <Badge className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px]">
+                            <Badge className="bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px]">
                               <CheckCircle2 className="w-3 h-3 mr-1" />
                               Paid User
                             </Badge>
                           ) : (
-                            <Badge variant="outline" className="bg-sky-500/10 text-sky-300 border-sky-500/30 text-[10px]">
+                            <Badge variant="outline" className="bg-primary/10 text-primary border-primary/30 text-[10px]">
                               Free Signup
                             </Badge>
                           )}
                         </TableCell>
-                        <TableCell className="text-xs text-gray-300">
+                        <TableCell className="text-xs text-foreground/80">
                           {ref.status === "paid"
                             ? `${(ref.plan_name || "pro").replace("voke_", "Voke ").toUpperCase()} (${ref.billing_cycle || "monthly"})`
                             : "—"}
                         </TableCell>
-                        <TableCell className="text-right text-sm font-medium text-gray-200 tabular-nums">
+                        <TableCell className="text-right text-sm font-medium text-foreground tabular-nums">
                           {ref.status === "paid" ? formatINR(ref.payment_amount_inr) : "—"}
                         </TableCell>
-                        <TableCell className="text-right text-sm font-bold text-amber-400 tabular-nums">
+                        <TableCell className="text-right text-sm font-bold text-amber-700 dark:text-amber-400 tabular-nums">
                           {ref.status === "paid" ? formatINR(ref.commission_amount_inr) : "—"}
                         </TableCell>
                         <TableCell className="text-center">
                           {ref.status !== "paid" ? (
-                            <span className="text-xs text-gray-500">—</span>
+                            <span className="text-xs text-muted-foreground">—</span>
                           ) : ref.payout_status === "paid" ? (
-                            <Badge className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px]">
+                            <Badge className="bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px]">
                               Paid Out
                             </Badge>
                           ) : (
-                            <Badge className="bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px]">
+                            <Badge className="bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/30 text-[10px]">
                               Pending
                             </Badge>
                           )}
                         </TableCell>
-                        <TableCell className="text-right text-xs text-gray-400">
+                        <TableCell className="text-right text-xs text-muted-foreground">
                           {formatDateShort(ref.paid_at || ref.created_at)}
                         </TableCell>
                       </TableRow>
@@ -1020,53 +971,53 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
           </Card>
 
           {/* Campus Event & Drive Proofs */}
-          <Card className="bg-zinc-900/60 border-white/10 text-white overflow-hidden">
+          <Card className="bg-card border-border text-foreground overflow-hidden">
             <CardHeader>
-              <CardTitle className="text-base font-bold text-white">
-                Campus Event &amp; Drive Proofs ({selectedItem.eventProofs.length})
+              <CardTitle className="text-base font-bold text-foreground">
+                Events and drives ({selectedItem.eventProofs.length})
               </CardTitle>
-              <CardDescription className="text-xs text-gray-400">
+              <CardDescription className="text-xs text-muted-foreground">
                 Google Drive links containing photos &amp; videos from drives and workshops hosted by {selectedItem.ambassador.name}
               </CardDescription>
             </CardHeader>
             <CardContent className="p-0">
               {selectedItem.eventProofs.length === 0 ? (
-                <div className="py-8 text-center text-gray-500 text-sm">
-                  No event Drive links submitted by this ambassador yet.
+                <div className="py-8 text-center text-muted-foreground text-sm">
+                  No events added yet.
                 </div>
               ) : (
                 <Table>
                   <TableHeader>
-                    <TableRow className="border-white/10 hover:bg-transparent">
-                      <TableHead className="text-gray-400">Event / Drive</TableHead>
-                      <TableHead className="text-gray-400">Date &amp; Reach</TableHead>
-                      <TableHead className="text-center text-gray-400">Drive Media</TableHead>
-                      <TableHead className="text-center text-gray-400">Status</TableHead>
-                      <TableHead className="text-right text-gray-400">Review</TableHead>
+                    <TableRow className="border-border hover:bg-transparent">
+                      <TableHead className="text-muted-foreground">Event / Drive</TableHead>
+                      <TableHead className="text-muted-foreground">Date &amp; Reach</TableHead>
+                      <TableHead className="text-center text-muted-foreground">Drive Media</TableHead>
+                      <TableHead className="text-center text-muted-foreground">Status</TableHead>
+                      <TableHead className="text-right text-muted-foreground">Review</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {selectedItem.eventProofs.map((proof) => (
-                      <TableRow key={proof.id} className="border-white/10 hover:bg-white/5">
+                      <TableRow key={proof.id} className="border-border hover:bg-muted">
                         <TableCell>
                           <div>
-                            <p className="text-sm font-medium text-white">{proof.title}</p>
-                            <p className="text-[11px] text-sky-400 uppercase tracking-wide">
+                            <p className="text-sm font-medium text-foreground">{proof.title}</p>
+                            <p className="text-[11px] text-primary uppercase tracking-wide">
                               {proof.event_type.replace(/_/g, " ")}
                             </p>
                             {proof.notes && (
-                              <p className="text-xs text-gray-400 mt-1 max-w-md">{proof.notes}</p>
+                              <p className="text-xs text-muted-foreground mt-1 max-w-md">{proof.notes}</p>
                             )}
                             {proof.admin_note && (
-                              <p className="text-[11px] text-amber-300 mt-1">
+                              <p className="text-[11px] text-amber-700 dark:text-amber-400 mt-1">
                                 Note: {proof.admin_note}
                               </p>
                             )}
                           </div>
                         </TableCell>
-                        <TableCell className="text-xs text-gray-300">
+                        <TableCell className="text-xs text-foreground/80">
                           <div>{formatDateShort(proof.event_date)}</div>
-                          <div className="text-[11px] text-gray-500">
+                          <div className="text-[11px] text-muted-foreground">
                             {proof.attendees_count > 0 ? `~${proof.attendees_count} students` : "—"}
                           </div>
                         </TableCell>
@@ -1075,7 +1026,7 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                             href={proof.drive_link}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 hover:bg-sky-500/25 text-xs font-medium"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-primary/10 border border-primary/30 text-primary hover:bg-primary/10 text-xs font-medium"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
                             Open Drive
@@ -1083,15 +1034,15 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                         </TableCell>
                         <TableCell className="text-center">
                           {proof.status === "verified" ? (
-                            <Badge className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px]">
+                            <Badge className="bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px]">
                               Verified
                             </Badge>
                           ) : proof.status === "needs_info" ? (
-                            <Badge className="bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[10px]">
+                            <Badge className="bg-rose-500/20 text-red-700 dark:text-red-400 border border-rose-500/30 text-[10px]">
                               Needs Info
                             </Badge>
                           ) : (
-                            <Badge className="bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px]">
+                            <Badge className="bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/30 text-[10px]">
                               Pending Review
                             </Badge>
                           )}
@@ -1106,7 +1057,7 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                                 setReviewNoteInput(proof.admin_note || "");
                                 setReviewProofModal({ proof, action: "verified" });
                               }}
-                              className="h-7 px-2.5 text-[11px] border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300"
+                              className="h-7 px-2.5 text-[11px] border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400"
                             >
                               Verify
                             </Button>
@@ -1118,7 +1069,7 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                                 setReviewNoteInput(proof.admin_note || "");
                                 setReviewProofModal({ proof, action: "needs_info" });
                               }}
-                              className="h-7 px-2.5 text-[11px] border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300"
+                              className="h-7 px-2.5 text-[11px] border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-400"
                             >
                               Flag
                             </Button>
@@ -1133,81 +1084,81 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
           </Card>
 
           {/* College Deal Introductions Table */}
-          <Card className="bg-zinc-900/60 border-white/10 text-white overflow-hidden">
+          <Card className="bg-card border-border text-foreground overflow-hidden">
             <CardHeader>
-              <CardTitle className="text-base font-bold text-white flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-emerald-400" />
+              <CardTitle className="text-base font-bold text-foreground flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                 College Deal Introductions ({selectedItem.collegeDeals.length})
               </CardTitle>
-              <CardDescription className="text-xs text-gray-400">
+              <CardDescription className="text-xs text-muted-foreground">
                 College head / TPO / Dean introductions submitted by {selectedItem.ambassador.name}. Marking a deal cracked credits the deal commission to their balance.
               </CardDescription>
             </CardHeader>
             <CardContent className="p-0">
               {selectedItem.collegeDeals.length === 0 ? (
-                <div className="py-8 text-center text-gray-500 text-sm">
+                <div className="py-8 text-center text-muted-foreground text-sm">
                   No college head introductions submitted by this ambassador yet.
                 </div>
               ) : (
                 <Table>
                   <TableHeader>
-                    <TableRow className="border-white/10 hover:bg-transparent">
-                      <TableHead className="text-gray-400">College &amp; Contact</TableHead>
-                      <TableHead className="text-gray-400">Submitted</TableHead>
-                      <TableHead className="text-center text-gray-400">Status</TableHead>
-                      <TableHead className="text-right text-gray-400">Deal Value</TableHead>
-                      <TableHead className="text-right text-gray-400">Commission</TableHead>
-                      <TableHead className="text-right text-gray-400">Action</TableHead>
+                    <TableRow className="border-border hover:bg-transparent">
+                      <TableHead className="text-muted-foreground">College &amp; Contact</TableHead>
+                      <TableHead className="text-muted-foreground">Submitted</TableHead>
+                      <TableHead className="text-center text-muted-foreground">Status</TableHead>
+                      <TableHead className="text-right text-muted-foreground">Deal Value</TableHead>
+                      <TableHead className="text-right text-muted-foreground">Commission</TableHead>
+                      <TableHead className="text-right text-muted-foreground">Action</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {selectedItem.collegeDeals.map((deal) => (
-                      <TableRow key={deal.id} className="border-white/10 hover:bg-white/5">
+                      <TableRow key={deal.id} className="border-border hover:bg-muted">
                         <TableCell>
                           <div>
-                            <p className="text-sm font-medium text-white">{deal.college_name}</p>
-                            <p className="text-xs text-sky-300 mt-0.5">
+                            <p className="text-sm font-medium text-foreground">{deal.college_name}</p>
+                            <p className="text-xs text-primary mt-0.5">
                               {deal.contact_name} · {deal.contact_role}
                             </p>
-                            <p className="text-[11px] text-gray-400 mt-0.5">
+                            <p className="text-[11px] text-muted-foreground mt-0.5">
                               {[deal.contact_email, deal.contact_phone].filter(Boolean).join(" · ") || "—"}
                             </p>
                             {deal.notes && (
-                              <p className="text-xs text-gray-400 mt-1 max-w-md">{deal.notes}</p>
+                              <p className="text-xs text-muted-foreground mt-1 max-w-md">{deal.notes}</p>
                             )}
                             {deal.admin_note && (
-                              <p className="text-[11px] text-amber-300 mt-1">
+                              <p className="text-[11px] text-amber-700 dark:text-amber-400 mt-1">
                                 Admin note: {deal.admin_note}
                               </p>
                             )}
                           </div>
                         </TableCell>
-                        <TableCell className="text-xs text-gray-300">
+                        <TableCell className="text-xs text-foreground/80">
                           {formatDateShort(deal.created_at)}
                         </TableCell>
                         <TableCell className="text-center">
                           {deal.status === "deal_cracked" ? (
-                            <Badge className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px]">
+                            <Badge className="bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 text-[10px]">
                               Deal Cracked
                             </Badge>
                           ) : deal.status === "in_discussion" ? (
-                            <Badge className="bg-sky-500/20 text-sky-300 border border-sky-500/30 text-[10px]">
+                            <Badge className="bg-primary/10 text-primary border border-primary/30 text-[10px]">
                               In Discussion
                             </Badge>
                           ) : deal.status === "not_proceeding" ? (
-                            <Badge className="bg-zinc-500/20 text-gray-400 border border-white/10 text-[10px]">
+                            <Badge className="bg-muted text-muted-foreground border border-border text-[10px]">
                               Not Proceeding
                             </Badge>
                           ) : (
-                            <Badge className="bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px]">
+                            <Badge className="bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/30 text-[10px]">
                               Submitted
                             </Badge>
                           )}
                         </TableCell>
-                        <TableCell className="text-right text-xs text-gray-300 tabular-nums">
+                        <TableCell className="text-right text-xs text-foreground/80 tabular-nums">
                           {deal.deal_value_inr > 0 ? formatINR(deal.deal_value_inr) : "—"}
                         </TableCell>
-                        <TableCell className="text-right text-sm font-bold text-amber-400 tabular-nums">
+                        <TableCell className="text-right text-sm font-bold text-amber-700 dark:text-amber-400 tabular-nums">
                           {deal.commission_amount_inr > 0 ? formatINR(deal.commission_amount_inr) : "—"}
                         </TableCell>
                         <TableCell className="text-right">
@@ -1215,7 +1166,7 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                             size="sm"
                             variant="outline"
                             onClick={() => openEditDealModal(deal)}
-                            className="h-7 px-2.5 text-[11px] border-white/10 bg-white/5 hover:bg-white/10 text-gray-200"
+                            className="h-7 px-2.5 text-[11px] border-border bg-muted/50 hover:bg-muted text-foreground"
                           >
                             Update Deal
                           </Button>
@@ -1229,41 +1180,41 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
           </Card>
 
           {/* Payout History Table */}
-          <Card className="bg-zinc-900/60 border-white/10 text-white overflow-hidden">
+          <Card className="bg-card border-border text-foreground overflow-hidden">
             <CardHeader>
-              <CardTitle className="text-base font-bold text-white">
+              <CardTitle className="text-base font-bold text-foreground">
                 Commission Payout History ({selectedItem.payouts.length})
               </CardTitle>
-              <CardDescription className="text-xs text-gray-400">
+              <CardDescription className="text-xs text-muted-foreground">
                 Total paid out: {formatINR(selectedItem.totalPaidOutInr)}
               </CardDescription>
             </CardHeader>
             <CardContent className="p-0">
               <Table>
                 <TableHeader>
-                  <TableRow className="border-white/10 hover:bg-transparent">
-                    <TableHead className="text-gray-400">Date</TableHead>
-                    <TableHead className="text-gray-400">Method</TableHead>
-                    <TableHead className="text-gray-400">Reference / UTR</TableHead>
-                    <TableHead className="text-gray-400">Notes</TableHead>
-                    <TableHead className="text-right text-gray-400">Amount</TableHead>
+                  <TableRow className="border-border hover:bg-transparent">
+                    <TableHead className="text-muted-foreground">Date</TableHead>
+                    <TableHead className="text-muted-foreground">Method</TableHead>
+                    <TableHead className="text-muted-foreground">Reference / UTR</TableHead>
+                    <TableHead className="text-muted-foreground">Notes</TableHead>
+                    <TableHead className="text-right text-muted-foreground">Amount</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {selectedItem.payouts.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={5} className="text-center py-6 text-gray-500 text-sm">
+                      <TableCell colSpan={5} className="text-center py-6 text-muted-foreground text-sm">
                         No payouts logged yet.
                       </TableCell>
                     </TableRow>
                   ) : (
                     selectedItem.payouts.map((p) => (
-                      <TableRow key={p.id} className="border-white/10 hover:bg-white/5">
-                        <TableCell className="text-xs text-gray-300">{formatDateShort(p.paid_at)}</TableCell>
-                        <TableCell className="text-xs text-gray-300">{p.payment_method}</TableCell>
-                        <TableCell className="text-xs font-mono text-sky-300">{p.reference_id || "—"}</TableCell>
-                        <TableCell className="text-xs text-gray-400">{p.notes || "—"}</TableCell>
-                        <TableCell className="text-right text-sm font-bold text-emerald-400 tabular-nums">
+                      <TableRow key={p.id} className="border-border hover:bg-muted">
+                        <TableCell className="text-xs text-foreground/80">{formatDateShort(p.paid_at)}</TableCell>
+                        <TableCell className="text-xs text-foreground/80">{p.payment_method}</TableCell>
+                        <TableCell className="text-xs font-mono text-primary">{p.reference_id || "—"}</TableCell>
+                        <TableCell className="text-xs text-muted-foreground">{p.notes || "—"}</TableCell>
+                        <TableCell className="text-right text-sm font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
                           {formatINR(p.amount_inr)}
                         </TableCell>
                       </TableRow>
@@ -1278,17 +1229,10 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
         /* ================= VIEW 1: ALL CAMPUS AMBASSADORS ================= */
         <>
           {/* Top Banner with Separate Ambassador Portal Link */}
-          <div className="rounded-2xl bg-gradient-to-r from-emerald-500/10 via-sky-500/10 to-zinc-900 border border-emerald-500/20 p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <Award className="w-5 h-5 text-emerald-400" />
-                <h3 className="text-lg font-bold text-white">Campus Ambassador Program</h3>
-                <Badge className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px]">
-                  Commission Tracking Active
-                </Badge>
-              </div>
-              <p className="text-xs text-gray-400 max-w-2xl">
-                Onboard college ambassadors, issue unique referral links, track signups and paid upgrades, and manage commission payouts. Ambassadors can log into their separate portal to monitor their own progress.
+          <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
+            <div>
+              <p className="text-sm text-muted-foreground max-w-xl">
+                Students who promote Voke at their college. They can follow their own numbers in the ambassador portal.
               </p>
             </div>
             <div className="flex items-center gap-2.5 flex-wrap shrink-0">
@@ -1296,17 +1240,17 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                 variant="outline"
                 size="sm"
                 onClick={() => handleCopy(portalLoginUrl, "Ambassador Portal URL")}
-                className="border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-xs"
+                className="text-xs"
               >
                 {copiedKey === portalLoginUrl ? (
                   <>
                     <Check className="w-3.5 h-3.5 mr-1.5" />
-                    Copied Portal URL
+                    Copied
                   </>
                 ) : (
                   <>
                     <LinkIcon className="w-3.5 h-3.5 mr-1.5" />
-                    Copy Ambassador Portal Link
+                    Copy portal link
                   </>
                 )}
               </Button>
@@ -1314,127 +1258,49 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                 variant="outline"
                 size="sm"
                 onClick={() => window.open("/ambassador/auth", "_blank")}
-                className="border-white/10 bg-white/5 hover:bg-white/10 text-gray-200 text-xs"
+                className="border-border bg-muted/50 hover:bg-muted text-foreground text-xs"
               >
                 <ExternalLink className="w-3.5 h-3.5 mr-1.5" />
-                Open Portal
+                Open portal
               </Button>
               <Button
                 size="sm"
                 onClick={openCreateModal}
-                className="bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold shadow-lg shadow-sky-600/20"
+                className="bg-primary hover:bg-primary text-primary-foreground text-xs font-semibold  "
               >
                 <Plus className="w-4 h-4 mr-1.5" />
-                Add Ambassador
+                Add ambassador
               </Button>
             </div>
           </div>
 
           {/* KPI Strip */}
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-            <Card className="bg-zinc-900/60 border-white/10">
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between text-gray-400 text-xs mb-1">
-                  <span>Ambassadors</span>
-                  <Award className="w-4 h-4 text-sky-400" />
-                </div>
-                <p className="text-2xl font-bold text-white tabular-nums">{summary.totalAmbassadors}</p>
-                <p className="text-[11px] text-emerald-400 mt-0.5">{summary.activeCount} active</p>
-              </CardContent>
-            </Card>
-
-            <Card className="bg-zinc-900/60 border-white/10">
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between text-gray-400 text-xs mb-1">
-                  <span>Link Clicks</span>
-                  <MousePointerClick className="w-4 h-4 text-blue-400" />
-                </div>
-                <p className="text-2xl font-bold text-white tabular-nums">
-                  {summary.totalClicks.toLocaleString()}
-                </p>
-                <p className="text-[11px] text-gray-500 mt-0.5">Unique sessions</p>
-              </CardContent>
-            </Card>
-
-            <Card className="bg-zinc-900/60 border-white/10">
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between text-gray-400 text-xs mb-1">
-                  <span>Signups</span>
-                  <Users className="w-4 h-4 text-indigo-400" />
-                </div>
-                <p className="text-2xl font-bold text-white tabular-nums">
-                  {summary.totalSignups.toLocaleString()}
-                </p>
-                <p className="text-[11px] text-gray-500 mt-0.5">Referred students</p>
-              </CardContent>
-            </Card>
-
-            <Card className="bg-zinc-900/60 border-white/10">
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between text-gray-400 text-xs mb-1">
-                  <span>Paid Users</span>
-                  <UserCheck className="w-4 h-4 text-emerald-400" />
-                </div>
-                <p className="text-2xl font-bold text-emerald-400 tabular-nums">
-                  {summary.totalPaidUsers.toLocaleString()}
-                </p>
-                <p className="text-[11px] text-gray-500 mt-0.5">
-                  {summary.totalSignups > 0
-                    ? `${((summary.totalPaidUsers / summary.totalSignups) * 100).toFixed(1)}% signup→paid`
-                    : "0% conversion"}
-                </p>
-              </CardContent>
-            </Card>
-
-            <Card className="bg-zinc-900/60 border-white/10">
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between text-gray-400 text-xs mb-1">
-                  <span>Revenue Driven</span>
-                  <IndianRupee className="w-4 h-4 text-amber-400" />
-                </div>
-                <p className="text-2xl font-bold text-white tabular-nums">
-                  {formatINR(summary.totalRevenue)}
-                </p>
-                <p className="text-[11px] text-gray-500 mt-0.5">From paid referrals</p>
-              </CardContent>
-            </Card>
-
-            <Card className="bg-zinc-900/60 border-white/10">
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between text-gray-400 text-xs mb-1">
-                  <span>Pending Payouts</span>
-                  <Wallet className="w-4 h-4 text-rose-400" />
-                </div>
-                <p className="text-2xl font-bold text-rose-400 tabular-nums">
-                  {formatINR(summary.totalPending)}
-                </p>
-                <p className="text-[11px] text-gray-500 mt-0.5">
-                  {formatINR(summary.totalCommission)} total earned
-                </p>
-              </CardContent>
-            </Card>
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
+            <AdminStat label="Ambassadors" value={summary.totalAmbassadors} note={`${summary.activeCount} active`} icon={Award} tone="green" />
+            <AdminStat label="Link clicks" value={summary.totalClicks.toLocaleString()} note="Unique visits" icon={MousePointerClick} tone="blue" />
+            <AdminStat label="Sign-ups" value={summary.totalSignups.toLocaleString()} note="Referred students" icon={Users} tone="purple" />
+            <AdminStat
+              label="Paid users"
+              value={summary.totalPaidUsers.toLocaleString()}
+              note={`${summary.totalSignups > 0 ? ((summary.totalPaidUsers / summary.totalSignups) * 100).toFixed(1) : 0}% of sign-ups`}
+              icon={UserCheck}
+              tone="green"
+            />
+            <AdminStat label="Revenue" value={formatINR(summary.totalRevenue)} note="From paid referrals" icon={IndianRupee} tone="amber" />
+            <AdminStat label="Pending payouts" value={formatINR(summary.totalPending)} note={`${formatINR(summary.totalCommission)} earned in total`} icon={Wallet} tone="rose" />
           </div>
 
           {/* Toolbar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 flex-wrap">
-              <div className="relative">
-                <Search className="w-4 h-4 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                <Input
-                  placeholder="Search name, college, code..."
-                  value={localSearch}
-                  onChange={(e) => setLocalSearch(e.target.value)}
-                  className="pl-9 w-64 bg-zinc-900 border-white/10 text-xs h-9 rounded-xl"
-                />
-              </div>
               <Select
                 value={statusFilter}
                 onValueChange={(v) => setStatusFilter(v as "all" | "active" | "paused")}
               >
-                <SelectTrigger className="w-36 bg-zinc-900 border-white/10 text-xs h-9 rounded-xl">
+                <SelectTrigger className="w-36 bg-card border-border text-xs h-9 rounded-lg">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent className="bg-zinc-900 border-white/10 text-white">
+                <SelectContent className="bg-card border-border text-foreground">
                   <SelectItem value="all">All Status</SelectItem>
                   <SelectItem value="active">Active Only</SelectItem>
                   <SelectItem value="paused">Paused Only</SelectItem>
@@ -1451,7 +1317,7 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                   onRefresh?.();
                 }}
                 disabled={loadingData || isLoading}
-                className="border-white/10 bg-white/5 hover:bg-white/10 text-gray-300 text-xs h-9"
+                className="border-border bg-muted/50 hover:bg-muted text-foreground/80 text-xs h-9"
               >
                 <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loadingData || isLoading ? "animate-spin" : ""}`} />
                 Sync
@@ -1461,7 +1327,7 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                 size="sm"
                 onClick={handleExportCsv}
                 disabled={filteredList.length === 0}
-                className="border-white/10 bg-white/5 hover:bg-white/10 text-gray-300 text-xs h-9"
+                className="border-border bg-muted/50 hover:bg-muted text-foreground/80 text-xs h-9"
               >
                 <Download className="w-3.5 h-3.5 mr-1.5" />
                 Export CSV
@@ -1470,53 +1336,49 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
           </div>
 
           {/* Ambassadors Table */}
-          <Card className="bg-zinc-900/60 border-white/10 text-white overflow-hidden">
+          <Card className="bg-card border-border text-foreground overflow-hidden">
             <CardContent className="p-0">
               <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>
-                    <TableRow className="border-white/10 hover:bg-transparent">
-                      <TableHead className="text-gray-400">Ambassador & College</TableHead>
-                      <TableHead className="text-gray-400">Code</TableHead>
-                      <TableHead className="text-center text-gray-400">Commission</TableHead>
-                      <TableHead className="text-center text-gray-400">Status</TableHead>
-                      <TableHead className="text-right text-gray-400">Clicks</TableHead>
-                      <TableHead className="text-right text-gray-400">Signups</TableHead>
-                      <TableHead className="text-right text-gray-400">Paid Users</TableHead>
-                      <TableHead className="text-center text-gray-400">Events</TableHead>
-                      <TableHead className="text-center text-gray-400">Deals</TableHead>
-                      <TableHead className="text-right text-gray-400">Earned</TableHead>
-                      <TableHead className="text-right text-gray-400">Pending</TableHead>
-                      <TableHead className="text-center text-gray-400">Link</TableHead>
-                      <TableHead className="text-right text-gray-400">Manage</TableHead>
+                    <TableRow className="border-border hover:bg-transparent">
+                      <TableHead className="pl-6">Ambassador</TableHead>
+                      <TableHead>Code</TableHead>
+                      <TableHead className="text-right">Clicks</TableHead>
+                      <TableHead className="text-right">Sign-ups</TableHead>
+                      <TableHead className="text-right">Paid</TableHead>
+                      <TableHead className="text-right">Events</TableHead>
+                      <TableHead className="text-right">Colleges</TableHead>
+                      <TableHead className="text-right">Earned</TableHead>
+                      <TableHead className="pr-6"><span className="sr-only">Actions</span></TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {loadingData ? (
                       <TableRow>
-                        <TableCell colSpan={13} className="text-center py-10 text-gray-400 text-sm">
+                        <TableCell colSpan={9} className="text-center py-10 text-muted-foreground text-sm">
                           Loading campus ambassadors...
                         </TableCell>
                       </TableRow>
                     ) : filteredList.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={13} className="text-center py-12">
+                        <TableCell colSpan={9} className="text-center py-12">
                           <div className="flex flex-col items-center gap-3">
-                            <div className="w-12 h-12 rounded-2xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400">
+                            <div className="w-12 h-12 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center text-primary">
                               <GraduationCap className="w-6 h-6" />
                             </div>
                             <div className="space-y-1">
-                              <p className="text-sm font-semibold text-white">
+                              <p className="text-sm font-semibold text-foreground">
                                 No Campus Ambassadors Added Yet
                               </p>
-                              <p className="text-xs text-gray-400 max-w-sm">
+                              <p className="text-xs text-muted-foreground max-w-sm">
                                 Add your college ambassadors to generate referral links, set commissions, and give them access to their standalone portal.
                               </p>
                             </div>
                             <Button
                               size="sm"
                               onClick={openCreateModal}
-                              className="bg-sky-600 hover:bg-sky-500 text-white text-xs mt-1"
+                              className="bg-primary hover:bg-primary text-primary-foreground text-xs mt-1"
                             >
                               <Plus className="w-3.5 h-3.5 mr-1.5" />
                               Add First Campus Ambassador
@@ -1531,146 +1393,54 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                         return (
                           <TableRow
                             key={a.id}
-                            className="border-white/10 hover:bg-white/5 cursor-pointer transition-colors"
+                            className="border-border hover:bg-muted cursor-pointer transition-colors"
                             onClick={() => setSelectedId(a.id)}
                           >
-                            <TableCell>
-                              <div>
-                                <p className="font-semibold text-sm text-white">{a.name}</p>
-                                <p className="text-xs text-sky-400 flex items-center gap-1 mt-0.5">
-                                  <GraduationCap className="w-3 h-3" />
-                                  {a.college_name}
-                                </p>
-                                <p className="text-[11px] text-gray-500">{a.email}</p>
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              <div className="space-y-1">
-                                <code className="text-xs font-mono bg-white/5 border border-white/10 px-2 py-0.5 rounded text-sky-300 block w-fit">
-                                  {a.referral_code}
-                                </code>
-                                {a.coupon_code && (
-                                  <span className="text-[10px] font-mono text-emerald-400 block">
-                                    Coupon: {a.coupon_code} ({a.coupon_discount_percent || 15}%)
-                                  </span>
-                                )}
-                              </div>
-                            </TableCell>
-                            <TableCell className="text-center">
-                              <Badge variant="outline" className="border-amber-500/30 text-amber-300 text-[11px]">
-                                {a.commission_type === "flat"
-                                  ? `₹${a.commission_value}/paid`
-                                  : `${a.commission_value}%`}
-                              </Badge>
-                            </TableCell>
-                            <TableCell className="text-center">
-                              {a.status === "active" ? (
-                                <Badge className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px]">
-                                  <CheckCircle2 className="w-3 h-3 mr-1" />
-                                  Active
-                                </Badge>
-                              ) : (
-                                <Badge variant="outline" className="bg-amber-500/10 text-amber-300 border-amber-500/30 text-[10px]">
-                                  <PauseCircle className="w-3 h-3 mr-1" />
-                                  Paused
-                                </Badge>
-                              )}
-                            </TableCell>
-                            <TableCell className="text-right font-medium text-gray-300 tabular-nums">
-                              {item.clicks.toLocaleString()}
-                            </TableCell>
-                            <TableCell className="text-right font-semibold text-sky-400 tabular-nums">
-                              {item.signups.toLocaleString()}
-                            </TableCell>
-                            <TableCell className="text-right font-bold text-emerald-400 tabular-nums">
-                              {item.paidCount.toLocaleString()}
-                            </TableCell>
-                            <TableCell className="text-center tabular-nums">
-                              {item.eventProofs.length > 0 ? (
-                                <div className="flex flex-col items-center gap-0.5">
-                                  <span className="text-xs font-semibold text-gray-200">
-                                    {item.eventProofs.length}
-                                  </span>
-                                  {item.eventProofs.some((p) => p.status === "pending") && (
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                                      Pending
-                                    </span>
-                                  )}
-                                </div>
-                              ) : (
-                                <span className="text-xs text-gray-500">0</span>
-                              )}
-                            </TableCell>
-                            <TableCell className="text-center tabular-nums">
-                              {item.collegeDeals.length > 0 ? (
-                                <div className="flex flex-col items-center gap-0.5">
-                                  <span className="text-xs font-semibold text-gray-200">
-                                    {item.collegeDeals.length}
-                                  </span>
-                                  {item.collegeDeals.some((d) => d.status === "deal_cracked") ? (
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                                      Cracked
-                                    </span>
-                                  ) : item.collegeDeals.some((d) => d.status === "submitted") ? (
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30">
-                                      New Lead
-                                    </span>
-                                  ) : null}
-                                </div>
-                              ) : (
-                                <span className="text-xs text-gray-500">0</span>
-                              )}
-                            </TableCell>
-                            <TableCell className="text-right font-semibold text-amber-400 tabular-nums">
-                              {formatINR(item.totalCommissionInr)}
-                            </TableCell>
-                            <TableCell className="text-right font-semibold tabular-nums">
-                              <div className="flex flex-col items-end gap-0.5">
-                                <span className={item.pendingPayoutInr > 0 ? "text-rose-400" : "text-gray-500"}>
-                                  {formatINR(item.pendingPayoutInr)}
+                            <TableCell className="pl-6">
+                              <div className="flex items-center gap-3">
+                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-voke-100 text-sm font-semibold uppercase text-voke-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                                  {a.name[0]}
                                 </span>
-                                {item.openPayoutRequest && (
-                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30">
-                                    Requested
-                                  </span>
-                                )}
+                                <div>
+                                  <button type="button" onClick={() => setSelectedId(a.id)} className="text-left text-sm font-semibold hover:underline">{a.name}</button>
+                                  <p className="text-xs text-muted-foreground">
+                                    {a.college_name}
+                                    {a.status !== "active" && <span className="ml-1.5 font-semibold text-amber-700 dark:text-amber-400">Paused</span>}
+                                  </p>
+                                </div>
                               </div>
                             </TableCell>
-                            <TableCell
-                              className="text-center"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={() => handleCopy(refLink, `Link for ${a.name}`)}
-                                className="h-7 px-2.5 text-[11px] border-white/10 bg-white/5 hover:bg-white/10 text-gray-200"
-                              >
-                                {copiedKey === refLink ? (
-                                  <>
-                                    <Check className="w-3 h-3 mr-1 text-emerald-400" />
-                                    Copied
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy className="w-3 h-3 mr-1" />
-                                    Copy
-                                  </>
-                                )}
-                              </Button>
+                            <TableCell>
+                              <p className="text-sm font-medium">{a.referral_code}</p>
+                              <p className="text-xs text-muted-foreground">
+                                {a.commission_type === "flat" ? `₹${a.commission_value} per paid user` : `Earns ${a.commission_value}%`}
+                              </p>
                             </TableCell>
-                            <TableCell
-                              className="text-right"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setSelectedId(a.id)}
-                                className="h-8 px-2.5 text-xs text-sky-400 hover:text-sky-300 hover:bg-sky-500/10"
-                              >
-                                Details
-                                <ArrowUpRight className="w-3.5 h-3.5 ml-1" />
+                            <TableCell className="text-right text-sm tabular-nums">{item.clicks.toLocaleString("en-IN")}</TableCell>
+                            <TableCell className="text-right text-sm font-semibold tabular-nums">{item.signups.toLocaleString("en-IN")}</TableCell>
+                            <TableCell className="text-right text-sm font-semibold tabular-nums">{item.paidCount.toLocaleString("en-IN")}</TableCell>
+                            <TableCell className="text-right text-sm tabular-nums">
+                              {item.eventProofs.length}
+                              {item.eventProofs.some((p) => p.status === "pending") && <span className="block text-xs font-medium text-amber-700 dark:text-amber-400">To review</span>}
+                            </TableCell>
+                            <TableCell className="text-right text-sm tabular-nums">
+                              {item.collegeDeals.length}
+                              {item.collegeDeals.some((d) => d.status === "deal_cracked")
+                                ? <span className="block text-xs font-medium text-emerald-700 dark:text-emerald-400">Signed</span>
+                                : item.collegeDeals.some((d) => d.status === "submitted") && <span className="block whitespace-nowrap text-xs font-medium text-blue-700 dark:text-blue-400">New lead</span>}
+                            </TableCell>
+                            <TableCell className="text-right text-sm font-semibold tabular-nums">
+                              {formatINR(item.totalCommissionInr)}
+                              {item.pendingPayoutInr > 0 && (
+                                <span className="block whitespace-nowrap text-xs font-medium text-red-700 dark:text-red-400">
+                                  {formatINR(item.pendingPayoutInr)} {item.openPayoutRequest ? "requested" : "to pay"}
+                                </span>
+                              )}
+                            </TableCell>
+                            <TableCell className="pr-6 text-right" onClick={(e) => e.stopPropagation()}>
+                              <Button variant="outline" size="sm" className="whitespace-nowrap bg-card" onClick={() => handleCopy(refLink, `Link for ${a.name}`)}>
+                                {copiedKey === refLink ? <Check className="mr-1.5 h-3.5 w-3.5" /> : <Copy className="mr-1.5 h-3.5 w-3.5" />}
+                                {copiedKey === refLink ? "Copied" : "Copy link"}
                               </Button>
                             </TableCell>
                           </TableRow>
@@ -1687,21 +1457,21 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
 
       {/* ================= MODAL: ADD / EDIT CAMPUS AMBASSADOR ================= */}
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
-        <DialogContent className="max-w-lg bg-zinc-950 border border-white/10 text-white rounded-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-lg bg-card border border-border text-foreground rounded-xl max-h-[90vh] overflow-y-auto">
           <form onSubmit={handleSaveAmbassador} className="space-y-4">
             <DialogHeader>
-              <DialogTitle className="text-lg font-bold text-white">
+              <DialogTitle className="text-lg font-bold text-foreground">
                 {editingAmbassador ? "Edit Campus Ambassador" : "Onboard Campus Ambassador"}
               </DialogTitle>
-              <DialogDescription className="text-xs text-gray-400">
+              <DialogDescription className="text-xs text-muted-foreground">
                 Create credentials and referral tracking for a college ambassador. They can sign in at{" "}
-                <span className="font-mono text-sky-300">/ambassador/auth</span>.
+                <span className="font-mono text-primary">/ambassador/auth</span>.
               </DialogDescription>
             </DialogHeader>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label className="text-xs text-gray-300">Full Name *</Label>
+                <Label className="text-xs text-foreground/80">Full Name *</Label>
                 <Input
                   placeholder="e.g. Arjun Mehta"
                   value={formName}
@@ -1716,11 +1486,11 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                     }
                   }}
                   required
-                  className="bg-black/40 border-white/10 text-xs h-9 rounded-xl"
+                  className="bg-muted/50 border-border text-xs h-9 rounded-lg"
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs text-gray-300">College / Campus *</Label>
+                <Label className="text-xs text-foreground/80">College / Campus *</Label>
                 <Input
                   placeholder="e.g. IIT Delhi / DTU"
                   value={formCollege}
@@ -1732,37 +1502,37 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                     }
                   }}
                   required
-                  className="bg-black/40 border-white/10 text-xs h-9 rounded-xl"
+                  className="bg-muted/50 border-border text-xs h-9 rounded-lg"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label className="text-xs text-gray-300">Ambassador Email *</Label>
+                <Label className="text-xs text-foreground/80">Ambassador Email *</Label>
                 <Input
                   type="email"
                   placeholder="arjun@iitd.ac.in"
                   value={formEmail}
                   onChange={(e) => setFormEmail(e.target.value)}
                   required
-                  className="bg-black/40 border-white/10 text-xs h-9 rounded-xl"
+                  className="bg-muted/50 border-border text-xs h-9 rounded-lg"
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs text-gray-300">Phone / WhatsApp</Label>
+                <Label className="text-xs text-foreground/80">Phone / WhatsApp</Label>
                 <Input
                   placeholder="+91 98XXXXXXXX"
                   value={formPhone}
                   onChange={(e) => setFormPhone(e.target.value)}
-                  className="bg-black/40 border-white/10 text-xs h-9 rounded-xl"
+                  className="bg-muted/50 border-border text-xs h-9 rounded-lg"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label className="text-xs text-gray-300">Referral Code *</Label>
+                <Label className="text-xs text-foreground/80">Referral Code *</Label>
                 <Input
                   placeholder="arjun_iitd"
                   value={formCode}
@@ -1771,12 +1541,12 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                     setFormCode(sanitizeReferralCode(e.target.value));
                   }}
                   required
-                  className="bg-black/40 border-white/10 text-xs font-mono h-9 rounded-xl"
+                  className="bg-muted/50 border-border text-xs font-mono h-9 rounded-lg"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <Label className="text-xs text-gray-300">
+                <Label className="text-xs text-foreground/80">
                   {editingAmbassador ? "New Portal Password (optional)" : "Portal Password *"}
                 </Label>
                 <div className="relative">
@@ -1786,12 +1556,12 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                     value={formPassword}
                     onChange={(e) => setFormPassword(e.target.value)}
                     required={!editingAmbassador}
-                    className="bg-black/40 border-white/10 text-xs h-9 pr-9 rounded-xl"
+                    className="bg-muted/50 border-border text-xs h-9 pr-9 rounded-lg"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((p) => !p)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                   >
                     {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                   </button>
@@ -1801,22 +1571,22 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1.5">
-                <Label className="text-xs text-gray-300">Commission Type</Label>
+                <Label className="text-xs text-foreground/80">Commission Type</Label>
                 <Select
                   value={formCommissionType}
                   onValueChange={(v) => setFormCommissionType(v as "percentage" | "flat")}
                 >
-                  <SelectTrigger className="bg-black/40 border-white/10 text-xs h-9 rounded-xl">
+                  <SelectTrigger className="bg-muted/50 border-border text-xs h-9 rounded-lg">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent className="bg-zinc-900 border-white/10 text-white">
+                  <SelectContent className="bg-card border-border text-foreground">
                     <SelectItem value="percentage">% of Paid Plan</SelectItem>
                     <SelectItem value="flat">Flat ₹ / Paid User</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs text-gray-300">
+                <Label className="text-xs text-foreground/80">
                   {formCommissionType === "flat" ? "Amount (₹)" : "Rate (%)"}
                 </Label>
                 <Input
@@ -1826,19 +1596,19 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                   value={formCommissionValue}
                   onChange={(e) => setFormCommissionValue(e.target.value)}
                   required
-                  className="bg-black/40 border-white/10 text-xs h-9 rounded-xl"
+                  className="bg-muted/50 border-border text-xs h-9 rounded-lg"
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs text-gray-300">Status</Label>
+                <Label className="text-xs text-foreground/80">Status</Label>
                 <Select
                   value={formStatus}
                   onValueChange={(v) => setFormStatus(v as "active" | "paused")}
                 >
-                  <SelectTrigger className="bg-black/40 border-white/10 text-xs h-9 rounded-xl">
+                  <SelectTrigger className="bg-muted/50 border-border text-xs h-9 rounded-lg">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent className="bg-zinc-900 border-white/10 text-white">
+                  <SelectContent className="bg-card border-border text-foreground">
                     <SelectItem value="active">Active</SelectItem>
                     <SelectItem value="paused">Paused</SelectItem>
                   </SelectContent>
@@ -1848,7 +1618,7 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label className="text-xs text-gray-300">Student Coupon Code</Label>
+                <Label className="text-xs text-foreground/80">Student Coupon Code</Label>
                 <Input
                   placeholder="ARJUN15"
                   value={formCouponCode}
@@ -1856,50 +1626,50 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                     setFormCouponManuallyEdited(true);
                     setFormCouponCode(sanitizeCouponCode(e.target.value));
                   }}
-                  className="bg-black/40 border-white/10 text-xs font-mono uppercase h-9 rounded-xl"
+                  className="bg-muted/50 border-border text-xs font-mono uppercase h-9 rounded-lg"
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs text-gray-300">Student Discount (%)</Label>
+                <Label className="text-xs text-foreground/80">Student Discount (%)</Label>
                 <Input
                   type="number"
                   min={0}
                   max={50}
                   value={formCouponDiscount}
                   onChange={(e) => setFormCouponDiscount(e.target.value)}
-                  className="bg-black/40 border-white/10 text-xs h-9 rounded-xl"
+                  className="bg-muted/50 border-border text-xs h-9 rounded-lg"
                 />
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs text-gray-300">UPI ID (Optional — ambassador can also set this)</Label>
+              <Label className="text-xs text-foreground/80">UPI ID (Optional — ambassador can also set this)</Label>
               <Input
                 placeholder="arjun@okicici"
                 value={formUpiId}
                 onChange={(e) => setFormUpiId(e.target.value)}
-                className="bg-black/40 border-white/10 text-xs h-9 rounded-xl"
+                className="bg-muted/50 border-border text-xs h-9 rounded-lg"
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs text-gray-300">Internal Notes</Label>
+              <Label className="text-xs text-foreground/80">Internal Notes</Label>
               <Textarea
                 placeholder="e.g. Semester outreach lead for CSE 3rd year batch"
                 value={formNotes}
                 onChange={(e) => setFormNotes(e.target.value)}
-                className="bg-black/40 border-white/10 text-xs rounded-xl resize-none h-16"
+                className="bg-muted/50 border-border text-xs rounded-lg resize-none h-16"
               />
             </div>
 
-            <div className="bg-black/60 border border-sky-500/30 rounded-xl p-3 space-y-1.5">
+            <div className="bg-muted/50 border border-primary/30 rounded-lg p-3 space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-sky-400 uppercase tracking-wider flex items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-primary uppercase tracking-wider flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5" />
                   Ambassador Referral Link Preview
                 </span>
               </div>
-              <p className="text-xs font-mono text-gray-200 break-all select-all">
+              <p className="text-xs font-mono text-foreground break-all select-all">
                 {liveModalReferralLink}
               </p>
             </div>
@@ -1909,14 +1679,14 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                 type="button"
                 variant="outline"
                 onClick={() => setFormOpen(false)}
-                className="border-white/10 bg-white/5 text-gray-300 text-xs"
+                className="border-border bg-muted/50 text-foreground/80 text-xs"
               >
                 Cancel
               </Button>
               <Button
                 type="submit"
                 disabled={submittingForm}
-                className="bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold"
+                className="bg-primary hover:bg-primary text-primary-foreground text-xs font-semibold"
               >
                 {submittingForm
                   ? "Saving..."
@@ -1931,46 +1701,46 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
 
       {/* ================= MODAL: RECORD PAID CONVERSION ================= */}
       <Dialog open={conversionModalOpen} onOpenChange={setConversionModalOpen}>
-        <DialogContent className="max-w-md bg-zinc-950 border border-white/10 text-white rounded-2xl">
+        <DialogContent className="max-w-md bg-card border border-border text-foreground rounded-xl">
           <form onSubmit={handleRecordManualConversion} className="space-y-4">
             <DialogHeader>
-              <DialogTitle className="text-base font-bold text-white">
+              <DialogTitle className="text-base font-bold text-foreground">
                 Record Paid User Conversion
               </DialogTitle>
-              <DialogDescription className="text-xs text-gray-400">
+              <DialogDescription className="text-xs text-muted-foreground">
                 Credit {selectedItem?.ambassador.name} for a referred student who upgraded to a paid plan.
               </DialogDescription>
             </DialogHeader>
 
             <div className="space-y-1.5">
-              <Label className="text-xs text-gray-300">Student Email *</Label>
+              <Label className="text-xs text-foreground/80">Student Email *</Label>
               <Input
                 type="email"
                 placeholder="student@college.edu"
                 value={convEmail}
                 onChange={(e) => setConvEmail(e.target.value)}
                 required
-                className="bg-black/40 border-white/10 text-xs h-9 rounded-xl"
+                className="bg-muted/50 border-border text-xs h-9 rounded-lg"
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs text-gray-300">Student Name</Label>
+              <Label className="text-xs text-foreground/80">Student Name</Label>
               <Input
                 placeholder="Optional (auto-matched if registered)"
                 value={convName}
                 onChange={(e) => setConvName(e.target.value)}
-                className="bg-black/40 border-white/10 text-xs h-9 rounded-xl"
+                className="bg-muted/50 border-border text-xs h-9 rounded-lg"
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs text-gray-300">Plan Purchased</Label>
+              <Label className="text-xs text-foreground/80">Plan Purchased</Label>
               <Select value={convPreset} onValueChange={setConvPreset}>
-                <SelectTrigger className="bg-black/40 border-white/10 text-xs h-9 rounded-xl">
+                <SelectTrigger className="bg-muted/50 border-border text-xs h-9 rounded-lg">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent className="bg-zinc-900 border-white/10 text-white">
+                <SelectContent className="bg-card border-border text-foreground">
                   {Object.entries(PLAN_PRESETS).map(([key, item]) => (
                     <SelectItem key={key} value={key}>
                       {item.label}
@@ -1982,32 +1752,32 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
 
             {convPreset === "custom" && (
               <div className="space-y-1.5">
-                <Label className="text-xs text-gray-300">Amount Paid (₹)</Label>
+                <Label className="text-xs text-foreground/80">Amount Paid (₹)</Label>
                 <Input
                   type="number"
                   min={1}
                   value={convCustomAmount}
                   onChange={(e) => setConvCustomAmount(e.target.value)}
                   required
-                  className="bg-black/40 border-white/10 text-xs h-9 rounded-xl"
+                  className="bg-muted/50 border-border text-xs h-9 rounded-lg"
                 />
               </div>
             )}
 
             <div className="space-y-1.5">
-              <Label className="text-xs text-gray-300">Razorpay / Payment ID (Optional)</Label>
+              <Label className="text-xs text-foreground/80">Razorpay / Payment ID (Optional)</Label>
               <Input
                 placeholder="pay_..."
                 value={convPaymentId}
                 onChange={(e) => setConvPaymentId(e.target.value)}
-                className="bg-black/40 border-white/10 text-xs font-mono h-9 rounded-xl"
+                className="bg-muted/50 border-border text-xs font-mono h-9 rounded-lg"
               />
             </div>
 
             {selectedItem && (
-              <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/20 p-3 flex items-center justify-between text-xs">
-                <span className="text-gray-300">Calculated Commission:</span>
-                <span className="font-bold text-emerald-400 text-sm">
+              <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/20 p-3 flex items-center justify-between text-xs">
+                <span className="text-foreground/80">Calculated Commission:</span>
+                <span className="font-bold text-emerald-700 dark:text-emerald-400 text-sm">
                   {formatINR(
                     computeAmbassadorCommission(
                       selectedItem.ambassador,
@@ -2025,14 +1795,14 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                 type="button"
                 variant="outline"
                 onClick={() => setConversionModalOpen(false)}
-                className="border-white/10 bg-white/5 text-gray-300 text-xs"
+                className="border-border bg-muted/50 text-foreground/80 text-xs"
               >
                 Cancel
               </Button>
               <Button
                 type="submit"
                 disabled={savingConversion}
-                className="bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold"
+                className="bg-primary hover:bg-primary text-primary-foreground text-xs font-semibold"
               >
                 {savingConversion ? "Saving..." : "Credit Conversion"}
               </Button>
@@ -2043,13 +1813,13 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
 
       {/* ================= MODAL: RECORD PAYOUT ================= */}
       <Dialog open={payoutModalOpen} onOpenChange={setPayoutModalOpen}>
-        <DialogContent className="max-w-md bg-zinc-950 border border-white/10 text-white rounded-2xl">
+        <DialogContent className="max-w-md bg-card border border-border text-foreground rounded-xl">
           <form onSubmit={handleRecordPayout} className="space-y-4">
             <DialogHeader>
-              <DialogTitle className="text-base font-bold text-white">
+              <DialogTitle className="text-base font-bold text-foreground">
                 Log Commission Payout
               </DialogTitle>
-              <DialogDescription className="text-xs text-gray-400">
+              <DialogDescription className="text-xs text-muted-foreground">
                 Record a commission payment to {selectedItem?.ambassador.name}.
                 {selectedItem?.ambassador.upi_id
                   ? ` UPI: ${selectedItem.ambassador.upi_id}`
@@ -2059,23 +1829,23 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label className="text-xs text-gray-300">Amount Paid (₹) *</Label>
+                <Label className="text-xs text-foreground/80">Amount Paid (₹) *</Label>
                 <Input
                   type="number"
                   min={1}
                   value={payoutAmount}
                   onChange={(e) => setPayoutAmount(e.target.value)}
                   required
-                  className="bg-black/40 border-white/10 text-xs h-9 rounded-xl"
+                  className="bg-muted/50 border-border text-xs h-9 rounded-lg"
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs text-gray-300">Method</Label>
+                <Label className="text-xs text-foreground/80">Method</Label>
                 <Select value={payoutMethod} onValueChange={setPayoutMethod}>
-                  <SelectTrigger className="bg-black/40 border-white/10 text-xs h-9 rounded-xl">
+                  <SelectTrigger className="bg-muted/50 border-border text-xs h-9 rounded-lg">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent className="bg-zinc-900 border-white/10 text-white">
+                  <SelectContent className="bg-card border-border text-foreground">
                     <SelectItem value="UPI">UPI</SelectItem>
                     <SelectItem value="Bank Transfer">Bank Transfer</SelectItem>
                     <SelectItem value="Other">Other</SelectItem>
@@ -2085,22 +1855,22 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs text-gray-300">UTR / Transaction Reference</Label>
+              <Label className="text-xs text-foreground/80">UTR / Transaction Reference</Label>
               <Input
                 placeholder="e.g. 432198765432"
                 value={payoutRefId}
                 onChange={(e) => setPayoutRefId(e.target.value)}
-                className="bg-black/40 border-white/10 text-xs font-mono h-9 rounded-xl"
+                className="bg-muted/50 border-border text-xs font-mono h-9 rounded-lg"
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs text-gray-300">Notes (Optional)</Label>
+              <Label className="text-xs text-foreground/80">Notes (Optional)</Label>
               <Input
                 placeholder="December batch settlement"
                 value={payoutNotes}
                 onChange={(e) => setPayoutNotes(e.target.value)}
-                className="bg-black/40 border-white/10 text-xs h-9 rounded-xl"
+                className="bg-muted/50 border-border text-xs h-9 rounded-lg"
               />
             </div>
 
@@ -2109,14 +1879,14 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                 type="button"
                 variant="outline"
                 onClick={() => setPayoutModalOpen(false)}
-                className="border-white/10 bg-white/5 text-gray-300 text-xs"
+                className="border-border bg-muted/50 text-foreground/80 text-xs"
               >
                 Cancel
               </Button>
               <Button
                 type="submit"
                 disabled={savingPayout}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
+                className="bg-primary hover:bg-primary text-primary-foreground text-xs font-semibold"
               >
                 {savingPayout ? "Recording..." : "Mark Paid"}
               </Button>
@@ -2130,14 +1900,14 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
         open={Boolean(ambassadorToDelete)}
         onOpenChange={(open) => !open && setAmbassadorToDelete(null)}
       >
-        <DialogContent className="max-w-sm bg-zinc-950 border border-white/10 text-white rounded-2xl">
+        <DialogContent className="max-w-sm bg-card border border-border text-foreground rounded-xl">
           <DialogHeader>
-            <DialogTitle className="text-base font-bold text-white">
+            <DialogTitle className="text-base font-bold text-foreground">
               Remove Campus Ambassador?
             </DialogTitle>
-            <DialogDescription className="text-xs text-gray-400">
+            <DialogDescription className="text-xs text-muted-foreground">
               Are you sure you want to remove{" "}
-              <span className="text-white font-semibold">{ambassadorToDelete?.name}</span> (
+              <span className="text-foreground font-semibold">{ambassadorToDelete?.name}</span> (
               <span className="font-mono">{ambassadorToDelete?.referral_code}</span>)? Their portal login will stop working.
             </DialogDescription>
           </DialogHeader>
@@ -2145,7 +1915,7 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
             <Button
               variant="outline"
               onClick={() => setAmbassadorToDelete(null)}
-              className="border-white/10 bg-white/5 text-gray-300 text-xs"
+              className="border-border bg-muted/50 text-foreground/80 text-xs"
             >
               Cancel
             </Button>
@@ -2166,21 +1936,21 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
         open={Boolean(reviewProofModal)}
         onOpenChange={(open) => !open && setReviewProofModal(null)}
       >
-        <DialogContent className="max-w-md bg-zinc-950 border border-white/10 text-white rounded-2xl">
+        <DialogContent className="max-w-md bg-card border border-border text-foreground rounded-xl">
           <form onSubmit={handleConfirmReviewProof} className="space-y-4">
             <DialogHeader>
-              <DialogTitle className="text-base font-bold text-white">
+              <DialogTitle className="text-base font-bold text-foreground">
                 {reviewProofModal?.action === "verified"
                   ? "Verify Event Proof"
                   : "Flag Event Proof (Needs Info)"}
               </DialogTitle>
-              <DialogDescription className="text-xs text-gray-400">
+              <DialogDescription className="text-xs text-muted-foreground">
                 {reviewProofModal?.proof.title}
               </DialogDescription>
             </DialogHeader>
 
             <div className="space-y-1.5">
-              <Label className="text-xs text-gray-300">
+              <Label className="text-xs text-foreground/80">
                 Review Note for Ambassador (Optional)
               </Label>
               <Textarea
@@ -2191,7 +1961,7 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                 }
                 value={reviewNoteInput}
                 onChange={(e) => setReviewNoteInput(e.target.value)}
-                className="bg-black/40 border-white/10 text-xs rounded-xl resize-none h-20"
+                className="bg-muted/50 border-border text-xs rounded-lg resize-none h-20"
               />
             </div>
 
@@ -2200,7 +1970,7 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                 type="button"
                 variant="outline"
                 onClick={() => setReviewProofModal(null)}
-                className="border-white/10 bg-white/5 text-gray-300 text-xs"
+                className="border-border bg-muted/50 text-foreground/80 text-xs"
               >
                 Cancel
               </Button>
@@ -2209,7 +1979,7 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                 disabled={Boolean(reviewingProofId)}
                 className={
                   reviewProofModal?.action === "verified"
-                    ? "bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
+                    ? "bg-primary hover:bg-primary text-primary-foreground text-xs font-semibold"
                     : "bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold"
                 }
               >
@@ -2226,27 +1996,27 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
 
       {/* Update College Deal Modal */}
       <Dialog open={Boolean(dealModal)} onOpenChange={(open) => !open && setDealModal(null)}>
-        <DialogContent className="max-w-md bg-zinc-950 border border-white/10 text-white rounded-2xl">
+        <DialogContent className="max-w-md bg-card border border-border text-foreground rounded-xl">
           <form onSubmit={handleSaveCollegeDeal} className="space-y-4">
             <DialogHeader>
-              <DialogTitle className="text-base font-bold text-white">
+              <DialogTitle className="text-base font-bold text-foreground">
                 Update College Deal Status
               </DialogTitle>
-              <DialogDescription className="text-xs text-gray-400">
+              <DialogDescription className="text-xs text-muted-foreground">
                 {dealModal?.college_name} · Contact: {dealModal?.contact_name} ({dealModal?.contact_role})
               </DialogDescription>
             </DialogHeader>
 
             <div className="space-y-1.5">
-              <Label className="text-xs text-gray-300">Deal Stage</Label>
+              <Label className="text-xs text-foreground/80">Deal Stage</Label>
               <Select
                 value={dealStatusInput}
                 onValueChange={(v) => setDealStatusInput(v as AmbassadorCollegeDeal["status"])}
               >
-                <SelectTrigger className="bg-black/40 border-white/10 text-xs">
+                <SelectTrigger className="bg-muted/50 border-border text-xs">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent className="bg-zinc-900 border-white/10 text-white">
+                <SelectContent className="bg-card border-border text-foreground">
                   <SelectItem value="submitted">Submitted (New Lead)</SelectItem>
                   <SelectItem value="in_discussion">In Discussion / Demo Scheduled</SelectItem>
                   <SelectItem value="deal_cracked">Deal Cracked (Credits Commission)</SelectItem>
@@ -2257,36 +2027,36 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label className="text-xs text-gray-300">College Deal Value (₹)</Label>
+                <Label className="text-xs text-foreground/80">College Deal Value (₹)</Label>
                 <Input
                   type="number"
                   min={0}
                   placeholder="e.g. 50000"
                   value={dealValueInput}
                   onChange={(e) => setDealValueInput(e.target.value)}
-                  className="bg-black/40 border-white/10 text-xs"
+                  className="bg-muted/50 border-border text-xs"
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs text-gray-300">Ambassador Commission (₹)</Label>
+                <Label className="text-xs text-foreground/80">Ambassador Commission (₹)</Label>
                 <Input
                   type="number"
                   min={0}
                   placeholder="e.g. 5000"
                   value={dealCommissionInput}
                   onChange={(e) => setDealCommissionInput(e.target.value)}
-                  className="bg-black/40 border-white/10 text-xs"
+                  className="bg-muted/50 border-border text-xs"
                 />
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs text-gray-300">Update Note for Ambassador (Optional)</Label>
+              <Label className="text-xs text-foreground/80">Update Note for Ambassador (Optional)</Label>
               <Textarea
                 placeholder="e.g. Demo completed with placement cell, MOU signed for 500 seats."
                 value={dealAdminNoteInput}
                 onChange={(e) => setDealAdminNoteInput(e.target.value)}
-                className="bg-black/40 border-white/10 text-xs rounded-xl resize-none h-20"
+                className="bg-muted/50 border-border text-xs rounded-lg resize-none h-20"
               />
             </div>
 
@@ -2295,14 +2065,14 @@ export const CampusAmbassadorsTab: React.FC<CampusAmbassadorsTabProps> = ({
                 type="button"
                 variant="outline"
                 onClick={() => setDealModal(null)}
-                className="border-white/10 bg-white/5 text-gray-300 text-xs"
+                className="border-border bg-muted/50 text-foreground/80 text-xs"
               >
                 Cancel
               </Button>
               <Button
                 type="submit"
                 disabled={savingDeal}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold"
+                className="bg-primary hover:bg-primary text-primary-foreground text-xs font-semibold"
               >
                 {savingDeal ? "Saving..." : "Save Deal Update"}
               </Button>

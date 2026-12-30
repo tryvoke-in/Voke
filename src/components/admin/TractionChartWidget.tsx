@@ -1,11 +1,9 @@
 import React, { useMemo } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { 
   AreaChart, Area, XAxis, YAxis, CartesianGrid, 
   Tooltip, ResponsiveContainer 
 } from 'recharts';
-import { TrendingUp, Users, Activity, Mail } from 'lucide-react';
 
 import { getISTDateKey } from "@/services/adminInterviewStatsService";
 
@@ -182,24 +180,18 @@ export const TractionChartWidget: React.FC<TractionChartWidgetProps> = ({
     if (active && payload && payload.length) {
       const data = payload[0].payload;
       return (
-        <div className="bg-slate-950/95 border border-white/15 rounded-xl p-3.5 shadow-2xl backdrop-blur-md min-w-[180px]">
-          <p className="text-xs font-semibold text-gray-300 mb-2 border-b border-white/10 pb-1">
+        <div className="bg-card border border-border rounded-lg p-3.5   min-w-[180px]">
+          <p className="text-xs font-semibold text-foreground/80 mb-2 border-b border-border pb-1">
             {data.fullDate || label}
           </p>
-          <div className="space-y-1.5 text-xs">
-            <div className="flex justify-between items-center text-sky-400 font-medium">
-              <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-sky-500 inline-block" />
-                Total Users:
-              </span>
-              <span className="font-bold text-white">{data.users}</span>
+          <div className="space-y-1.5 text-xs text-muted-foreground">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-blue-600" />Students</span>
+              <span className="font-bold text-foreground">{data.users}</span>
             </div>
-            <div className="flex justify-between items-center text-emerald-400 font-medium">
-              <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
-                Interviews:
-              </span>
-              <span className="font-bold text-white">{data.interviews}</span>
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#0F6B38]" />Interviews</span>
+              <span className="font-bold text-foreground">{data.interviews}</span>
             </div>
           </div>
         </div>
@@ -209,56 +201,45 @@ export const TractionChartWidget: React.FC<TractionChartWidgetProps> = ({
   };
 
   return (
-    <Card className="bg-zinc-900/60 border-white/10 text-white shadow-xl overflow-hidden rounded-2xl">
-      <CardHeader className="pb-4 border-b border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <Card className="bg-card border-border text-foreground  h-full overflow-hidden rounded-xl">
+      <CardHeader className="pb-2 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <CardTitle className="text-xl font-bold text-white flex items-center gap-2 tracking-tight">
-            <TrendingUp className="w-5 h-5 text-sky-400" />
-            User Growth & Activity
+          <CardTitle className="text-base font-bold text-foreground">
+            Growth
           </CardTitle>
-          <p className="text-xs text-gray-400 mt-1">
-            All-time cumulative traction timeline
+          <p className="text-xs text-muted-foreground mt-1">
+            Running totals since launch
           </p>
         </div>
 
-        {/* Clean Header Legend & Totals */}
-        <div className="flex items-center gap-4 text-xs">
-          <div className="flex items-center gap-1.5 bg-sky-500/10 border border-sky-500/20 px-3 py-1.5 rounded-lg text-sky-300">
-            <Users className="w-3.5 h-3.5 text-sky-400" />
-            <span className="font-medium">Users:</span>
-            <span className="font-bold text-white">{chartDataResult.totalUsers}</span>
-          </div>
-
-          <div className="flex items-center gap-1.5 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1.5 rounded-lg text-emerald-300">
-            <Activity className="w-3.5 h-3.5 text-emerald-400" />
-            <span className="font-medium">Interviews:</span>
-            <span className="font-bold text-white">{chartDataResult.totalInterviews}</span>
-          </div>
+        <div className="flex items-center gap-5 text-sm text-muted-foreground">
+          <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-blue-600" />Students</span>
+          <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-[#0F6B38]" />Interviews</span>
         </div>
       </CardHeader>
 
       <CardContent className="pt-6 pb-4">
-        <div className="h-[360px] w-full">
+        <div className="h-[300px] w-full">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={chartDataResult.points} margin={{ top: 15, right: 15, left: -15, bottom: 0 }}>
               <defs>
                 <linearGradient id="colorUsersGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#8b5cf6" stopOpacity={0.45}/>
-                  <stop offset="95%" stopColor="#8b5cf6" stopOpacity={0.02}/>
+                  <stop offset="5%" stopColor="#2563eb" stopOpacity={0.14}/>
+                  <stop offset="95%" stopColor="#2563eb" stopOpacity={0.02}/>
                 </linearGradient>
                 <linearGradient id="colorInterviewsGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#10b981" stopOpacity={0.35}/>
-                  <stop offset="95%" stopColor="#10b981" stopOpacity={0.01}/>
+                  <stop offset="5%" stopColor="#0F6B38" stopOpacity={0.18}/>
+                  <stop offset="95%" stopColor="#0F6B38" stopOpacity={0.01}/>
                 </linearGradient>
               </defs>
 
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" vertical={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
               <XAxis 
                 dataKey="label" 
                 stroke="#9ca3af" 
                 fontSize={12} 
                 tickLine={false} 
-                axisLine={{ stroke: 'rgba(255,255,255,0.1)' }} 
+                axisLine={{ stroke: 'hsl(var(--border))' }} 
               />
               <YAxis 
                 stroke="#9ca3af" 
@@ -272,21 +253,21 @@ export const TractionChartWidget: React.FC<TractionChartWidgetProps> = ({
                 type="monotone" 
                 dataKey="users" 
                 name="Total Users" 
-                stroke="#8b5cf6" 
-                strokeWidth={3} 
+                stroke="#2563eb" 
+                strokeWidth={2.5} 
                 fillOpacity={1} 
                 fill="url(#colorUsersGrad)" 
-                activeDot={{ r: 6, stroke: '#8b5cf6', strokeWidth: 2, fill: '#ffffff' }}
+                activeDot={{ r: 6, stroke: '#2563eb', strokeWidth: 2, fill: '#ffffff' }}
               />
               <Area 
                 type="monotone" 
                 dataKey="interviews" 
                 name="Interviews Conducted" 
-                stroke="#10b981" 
+                stroke="#0F6B38" 
                 strokeWidth={2.5} 
                 fillOpacity={1} 
                 fill="url(#colorInterviewsGrad)"
-                activeDot={{ r: 5, stroke: '#10b981', strokeWidth: 2, fill: '#ffffff' }} 
+                activeDot={{ r: 5, stroke: '#0F6B38', strokeWidth: 2, fill: '#ffffff' }} 
               />
             </AreaChart>
           </ResponsiveContainer>
