@@ -145,6 +145,7 @@ export default function CollegeAssessmentSession() {
   const [resumeText, setResumeText] = useState("");
   const resumeTextRef = useRef("");
   const [isReadingResume, setIsReadingResume] = useState(false);
+  const [isCheckingProfileResume, setIsCheckingProfileResume] = useState(false);
   const readResume = async (file: File) => {
     setIsReadingResume(true);
     try {
@@ -578,6 +579,7 @@ export default function CollegeAssessmentSession() {
           const { data } = await supabase.from("profiles").select("resume_url").eq("id", resolvedUser.id).maybeSingle();
           const url = (data as { resume_url?: string } | null)?.resume_url;
           if (!url) return;
+          setIsCheckingProfileResume(true);
           const file = await (await fetch(url)).blob();
           const text = (await extractResumeText(new File([file], "resume.pdf", { type: "application/pdf" }))).trim();
           if (resumeTextRef.current) return; // one they just added wins
@@ -585,6 +587,8 @@ export default function CollegeAssessmentSession() {
           setResumeText(text);
         } catch (err) {
           console.warn("Could not read the profile resume:", err);
+        } finally {
+          setIsCheckingProfileResume(false);
         }
       })();
 
@@ -1580,14 +1584,15 @@ HOW TO INTERVIEW LIKE THE PRO MODULE:
               {!isConnected ? (
                 <div className="flex flex-col items-center gap-3">
                 {isAiLedTrack && (
-                  <label className="flex w-full max-w-md cursor-pointer items-center gap-3 rounded-2xl border border-dashed border-[#0F6B38]/40 bg-card px-4 py-3 text-left transition-colors hover:bg-[#0F6B38]/5">
-                    {isReadingResume ? <Loader2 className="h-5 w-5 shrink-0 animate-spin text-[#0F6B38]" /> : <FileText className="h-5 w-5 shrink-0 text-[#0F6B38]" />}
+                  <label className={`flex w-full max-w-md cursor-pointer items-center gap-3 rounded-2xl border border-[#0F6B38]/40 px-4 py-3 text-left transition-colors ${resumeText && !isReadingResume ? "border-[#0F6B38] bg-[#0F6B38]/10 dark:border-emerald-500" : "border-dashed bg-card hover:bg-[#0F6B38]/5"}`}>
+                    {isReadingResume || (isCheckingProfileResume && !resumeText) ? <Loader2 className="h-5 w-5 shrink-0 animate-spin text-[#0F6B38]" /> : resumeText ? <CheckCircle2 className="h-8 w-8 shrink-0 fill-[#0F6B38] text-white" /> : <FileText className="h-5 w-5 shrink-0 text-[#0F6B38]" />}
                     <span className="min-w-0">
-                      <span className="block text-sm font-semibold text-foreground">
-                        {isReadingResume ? "Reading your resume..." : resumeText ? "Resume added. Choose a file to replace it" : "Add your resume (PDF)"}
+                      <span className={`block text-sm font-semibold ${resumeText && !isReadingResume ? "text-[#0F6B38] dark:text-emerald-400" : "text-foreground"}`}>
+                        {isReadingResume ? "Reading your resume..." : resumeText ? "Resume already uploaded" : isCheckingProfileResume ? "Getting your saved resume..." : "Add your resume (PDF)"}
                       </span>
-                      <span className="block text-xs text-muted-foreground">{isJobTrack ? "Needed to start. It is compared with the job and counts for 20% of your score." : "The interviewer will ask about your projects, skills and achievements."}</span>
+                      <span className="block text-xs text-muted-foreground">{resumeText && !isReadingResume ? "You don't need to add it again." : isJobTrack ? "Needed to start. It is compared with the job and counts for 20% of your score." : "The interviewer will ask about your projects, skills and achievements."}</span>
                     </span>
+                    {resumeText && !isReadingResume && <span className="ml-auto shrink-0 rounded-full border border-[#0F6B38]/40 bg-card px-3 py-1 text-xs font-semibold text-foreground">Replace</span>}
                     <input
                       type="file"
                       accept="application/pdf"
