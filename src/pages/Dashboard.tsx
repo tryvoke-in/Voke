@@ -729,7 +729,6 @@ const Dashboard = () => {
               {/* Left Column - Main Feed */}
               <div className="lg:col-span-8 space-y-8">
                 <CodingProfilesDialog profile={profile} onUpdate={() => loadData(true)} />
-                <MyInterviewsCard />
 
                 {/* Hero Section */}
                 <motion.div
@@ -1053,7 +1052,8 @@ const Dashboard = () => {
             </div>
 
             {/* Upcoming Interview Schedule & Events */}
-            <div className="mt-8">
+            <div className="mt-8 space-y-8">
+              <MyInterviewsCard />
               <InterviewCalendarWidget userEmail={profile?.email} />
             </div>
           </main>
