@@ -1029,6 +1029,7 @@ const Dashboard = () => {
 
               {/* Right Column - Sidebar Widgets */}
               <div className="lg:col-span-4 space-y-8">
+                <MyInterviewsCard mode="upcoming" />
                 {/* Progress Panel Widget */}
                 <ProgressPanel allSessions={allSessions} />
 
@@ -1053,7 +1054,7 @@ const Dashboard = () => {
 
             {/* Upcoming Interview Schedule & Events */}
             <div className="mt-8 space-y-8">
-              <MyInterviewsCard />
+              <MyInterviewsCard mode="all" />
               <InterviewCalendarWidget userEmail={profile?.email} />
             </div>
           </main>

@@ -11,8 +11,8 @@ const STATES = {
   feedback: "Your feedback is ready",
 };
 
-/** Tells a signed-in person about their real-interviewer interviews. Shows nothing if there are none. */
-export default function MyInterviewsCard() {
+/** "upcoming" shows only interviews not yet finished (top of the dashboard); "all" shows everything (bottom section). Shows nothing if there are none. */
+export default function MyInterviewsCard({ mode = "all" }: { mode?: "upcoming" | "all" }) {
   const [data, setData] = useState<MyInterviews | null>(null);
 
   useEffect(() => {
@@ -23,12 +23,13 @@ export default function MyInterviewsCard() {
   }, []);
 
   const panels = data?.asInterviewer.filter((p) => p.upcoming > 0) || [];
-  if (!data || (!data.asCandidate.length && !panels.length)) return null;
+  const candidates = (data?.asCandidate || []).filter((i) => mode === "all" || !["pending", "feedback"].includes(i.state));
+  if (!data || (!candidates.length && !panels.length)) return null;
 
   return (
     <section className="space-y-3 rounded-2xl border bg-card p-5" aria-label="My interviews">
       <h2 className="font-semibold">My interviews</h2>
-      {data.asCandidate.map((i) => (
+      {candidates.map((i) => (
         <div key={i.slotId} className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
           <div>
             <p className="font-medium">{i.role} · {i.collegeName}</p>
