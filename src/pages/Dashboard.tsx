@@ -24,7 +24,6 @@ import { UpgradeButton } from "@/components/UpgradeButton";
 import { Sidebar } from "@/components/Sidebar";
 import { DailyQuestionWidget } from "@/components/dashboard/DailyQuestionWidget";
 import { WeeklyGoals } from "@/components/dashboard/WeeklyGoals";
-import { InterviewCalendarWidget } from "@/components/dashboard/InterviewCalendarWidget";
 import { CompactAICoach } from "@/components/dashboard/CompactAICoach";
 import { collegeService, asSessionRow } from "@/services/collegeService";
 
@@ -1052,10 +1051,6 @@ const Dashboard = () => {
               />
             </div>
 
-            {/* Upcoming Interview Schedule & Events */}
-            <div className="mt-8">
-              <InterviewCalendarWidget userEmail={profile?.email} />
-            </div>
           </main>
 
           <Footer />
