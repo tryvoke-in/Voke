@@ -13,7 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
-  Plus, Download, Search, ArrowUpRight, RefreshCw, UserPlus, Copy, Trash2, Edit3, Users, Target, Mic, TrendingUp, CalendarClock, Bot, Video
+  Plus, Download, Search, ArrowUpRight, RefreshCw, UserPlus, Copy, Trash2, Edit3, Users, Target, Mic, TrendingUp, CalendarClock
 } from "lucide-react";
 import {
   College, CollegeStudent, CollegeScheduledDrive, CollegeAnalytics,
@@ -71,8 +71,6 @@ const TONE = {
 };
 
 const CollegeAdminDashboard = () => {
-  const [interviewKind, setInterviewKind] = useState<"ai" | "human">("ai");
-  const [humanCounts, setHumanCounts] = useState({ total: 0, waiting: 0 });
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -839,77 +837,47 @@ const CollegeAdminDashboard = () => {
         </section>
       )}
 
-      {/* Interviews: one Schedule button, then AI and real-interviewer lists on their own tabs */}
-      {activeTab === "drives" && (
-        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div role="group" aria-label="Interview type" className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/60 p-1 sm:flex">
-            {([
-              { id: "ai", label: "AI Interviews", Icon: Bot, count: drives.length, waiting: 0 },
-              { id: "human", label: "Real Interviewer", Icon: Video, count: humanCounts.total, waiting: humanCounts.waiting }
-            ] as const).map(({ id, label, Icon, count, waiting }) => (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={interviewKind === id}
-                onClick={() => setInterviewKind(id)}
-                className={`flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-4 ${
-                  interviewKind === id ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                <Icon className={`hidden h-4 w-4 min-[420px]:block ${interviewKind === id ? (id === "ai" ? "text-voke-600 dark:text-voke-300" : "text-sky-700 dark:text-sky-300") : ""}`} />
-                {label}
-                <span className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${waiting ? TONE.warn : TONE.neutral}`} title={waiting ? `${waiting} to confirm` : undefined}>
-                  {count}{waiting > 0 && <span className="sr-only">, {waiting} to confirm</span>}
-                </span>
-              </button>
-            ))}
-          </div>
-          <Button
-            onClick={() => {
-              setEditingDrive(null);
-              setPreSelectedEmailsForSchedule([]);
-              setScheduleModalOpen(true);
-            }}
-            className="h-11 shrink-0 rounded-xl px-5 font-semibold"
-          >
-            <Plus />
-            Schedule Interview
-          </Button>
-        </div>
-      )}
-
-      {activeTab === "drives" && (
-        <HumanInterviewList key={String(scheduleModalOpen)} hidden={interviewKind !== "human"} onCounts={setHumanCounts} />
-      )}
+      {activeTab === "drives" && <HumanInterviewList key={String(scheduleModalOpen)} />}
 
       {/* Scheduled placement drives */}
-      {activeTab === "drives" && interviewKind === "ai" && (
-        <section className="mt-5">
-          <h2 className="text-base font-semibold">AI Interviews</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            The AI interviews each student and scores them. Students can start any time in the window.
-          </p>
+      {activeTab === "drives" && (
+        <section className="mt-6 overflow-hidden rounded-xl border border-border bg-card shadow-[0_1px_2px_rgba(40,33,26,0.03)]">
+          <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between md:p-5">
+            <div>
+              <h2 className="text-base font-semibold">Campus Mock Placement Drives</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Custom mock interview assessments assigned to students by your college training & placement cell.
+              </p>
+            </div>
+            <Button
+              onClick={() => {
+                setEditingDrive(null);
+                setPreSelectedEmailsForSchedule([]);
+                setScheduleModalOpen(true);
+              }}
+              className="shrink-0 self-start rounded-xl font-semibold sm:self-auto"
+            >
+              <Plus />
+              Schedule Interview
+            </Button>
+          </div>
 
           {drives.length === 0 ? (
-            <div className="mt-4 rounded-2xl border border-dashed border-border bg-card px-6 py-16 text-center">
-              <h3 className="text-base font-semibold">No AI Interviews Yet</h3>
+            <div className="border-t border-border px-6 py-16 text-center">
+              <h3 className="text-base font-semibold">No Placement Drives Scheduled Yet</h3>
               <p className="mx-auto mt-2 max-w-sm text-sm text-muted-foreground">
-                Click Schedule Interview to set up the first one for your students.
+                Schedule customized mock interviews and placement drives for your college students.
               </p>
             </div>
           ) : (
-            <ul className="mt-4 space-y-3">
+            <ul className="divide-y divide-border border-t border-border">
               {drives.map(drive => (
                 <li
                   key={drive.id}
                   onClick={() => navigate(`/college/drive/${drive.id}`)}
-                  className="group grid cursor-pointer gap-5 rounded-2xl border border-border bg-card shadow-[0_1px_2px_rgba(40,33,26,0.03)] transition-all duration-200 hover:border-primary/30 hover:shadow-md p-4 md:p-5 xl:grid-cols-[minmax(0,1fr)_280px_auto] xl:items-center xl:gap-8"
+                  className="group grid cursor-pointer gap-5 p-4 transition-colors hover:bg-muted/40 md:p-5 xl:grid-cols-[minmax(0,1fr)_280px_auto] xl:items-center xl:gap-8"
                 >
-                  <div className="flex min-w-0 gap-4">
-                    <span className={`hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl sm:flex ${TONE.good}`}>
-                      <Bot className="h-5 w-5" />
-                    </span>
-                    <div className="min-w-0">
+                  <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <button
                         type="button"
@@ -937,7 +905,6 @@ const CollegeAdminDashboard = () => {
                         Benchmarked against: <span className="text-foreground">{drive.targetCompanies.join(", ")}</span>
                       </p>
                     )}
-                    </div>
                   </div>
 
                   <div>
