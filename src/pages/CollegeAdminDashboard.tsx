@@ -864,17 +864,6 @@ const CollegeAdminDashboard = () => {
               </button>
             ))}
           </div>
-          <Button
-            onClick={() => {
-              setEditingDrive(null);
-              setPreSelectedEmailsForSchedule([]);
-              setScheduleModalOpen(true);
-            }}
-            className="h-11 shrink-0 rounded-xl px-5 font-semibold"
-          >
-            <Plus />
-            Schedule Interview
-          </Button>
         </div>
       )}
 
