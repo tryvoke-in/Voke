@@ -12,7 +12,7 @@ const copy = async (text: string, done: string) => {
 };
 
 /** The public link for an opening, and a post to share it with. */
-export const SharePanel: React.FC<{ job: HireJob; busy: boolean; onPublish: () => void }> = ({ job, busy, onPublish }) => {
+export const SharePanel: React.FC<{ job: HireJob; busy: boolean; refCode: string; onPublish: () => void }> = ({ job, busy, refCode, onPublish }) => {
   const details = fromJob(job);
   const [post, setPost] = useState(`${job.company_name} is hiring: ${job.title}\n${summary(details)}`);
   const [drafting, setDrafting] = useState(false);
@@ -33,7 +33,9 @@ export const SharePanel: React.FC<{ job: HireJob; busy: boolean; onPublish: () =
   }
 
   const url = publicJobUrl(job.title, job.public_id);
-  const full = `${post.trim()}\n\nApply: ${url}`;
+  // The tag on each link is how the workspace knows where an applicant came from.
+  const from = (source: string) => `${url}?src=${source}`;
+  const full = (source: string) => `${post.trim()}\n\nApply: ${from(source)}`;
 
   const draft = async () => {
     setDrafting(true);
@@ -62,6 +64,12 @@ export const SharePanel: React.FC<{ job: HireJob; busy: boolean; onPublish: () =
           <button type="button" onClick={() => copy(url, "Link copied")} className={SHARE}><Copy className="h-4 w-4" />Copy</button>
           <button type="button" onClick={() => open(url)} className={SHARE}><ExternalLink className="h-4 w-4" />Open</button>
         </div>
+        <h3 className="mt-5 text-sm font-semibold">Your referral link</h3>
+        <p className="mt-0.5 text-sm text-zinc-600">People who apply through it show up as referred by you. Every teammate has their own.</p>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <p className="min-w-0 flex-1 basis-64 break-all rounded-xl bg-zinc-50 px-3.5 py-2.5 text-sm">{from(`ref-${refCode}`)}</p>
+          <button type="button" onClick={() => copy(from(`ref-${refCode}`), "Referral link copied")} className={SHARE}><Copy className="h-4 w-4" />Copy</button>
+        </div>
       </section>
 
       <section className="rounded-2xl border border-zinc-200 bg-white p-5 sm:p-6">
@@ -76,12 +84,12 @@ export const SharePanel: React.FC<{ job: HireJob; busy: boolean; onPublish: () =
         <p className="mt-1.5 text-xs text-zinc-500">The apply link is added at the end. LinkedIn doesn't accept text from other sites, so we copy the post for you to paste.</p>
         <div className="mt-4 flex flex-wrap gap-2">
           <button type="button" className={SHARE} onClick={() => {
-            void copy(full, "Post copied. Paste it into LinkedIn.");
-            open(`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`);
+            void copy(full("linkedin"), "Post copied. Paste it into LinkedIn.");
+            open(`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(from("linkedin"))}`);
           }}><Linkedin className="h-4 w-4" />LinkedIn</button>
-          <button type="button" className={SHARE} onClick={() => open(`https://wa.me/?text=${encodeURIComponent(full)}`)}><MessageCircle className="h-4 w-4" />WhatsApp</button>
-          <a className={SHARE} href={`mailto:?subject=${encodeURIComponent(`${job.title} at ${job.company_name}`)}&body=${encodeURIComponent(full)}`}><Mail className="h-4 w-4" />Email</a>
-          <button type="button" className={SHARE} onClick={() => copy(full, "Post copied")}><Copy className="h-4 w-4" />Copy post</button>
+          <button type="button" className={SHARE} onClick={() => open(`https://wa.me/?text=${encodeURIComponent(full("whatsapp"))}`)}><MessageCircle className="h-4 w-4" />WhatsApp</button>
+          <a className={SHARE} href={`mailto:?subject=${encodeURIComponent(`${job.title} at ${job.company_name}`)}&body=${encodeURIComponent(full("email"))}`}><Mail className="h-4 w-4" />Email</a>
+          <button type="button" className={SHARE} onClick={() => copy(full("post"), "Post copied")}><Copy className="h-4 w-4" />Copy post</button>
         </div>
       </section>
     </div>

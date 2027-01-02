@@ -6,6 +6,7 @@ import { useHireAccount } from "@/components/hire/dashboard/HireLayout";
 import { WorkspaceSEO } from "@/components/hire/dashboard/WorkspaceSEO";
 import { ApplicantsPanel } from "@/components/hire/dashboard/ApplicantsPanel";
 import { JobMarkdown } from "@/components/hire/dashboard/JobMarkdown";
+import { ScreeningSettings } from "@/components/hire/dashboard/ScreeningSettings";
 import { SharePanel } from "@/components/hire/dashboard/SharePanel";
 import { JobForm } from "@/components/hire/dashboard/JobForm";
 import { JobFormValues, fromJob, startDateLabel, summary, toInput, validate } from "@/components/hire/dashboard/jobFormModel";
@@ -16,10 +17,11 @@ const STATUSES: { value: JobStatus; label: string }[] = [
 ];
 
 const TABS = [
-  { value: "details", label: "Details" }, { value: "applicants", label: "Applicants" }, { value: "share", label: "Share" },
+  { value: "details", label: "Details" }, { value: "applicants", label: "Candidates" }, { value: "share", label: "Share" },
 ] as const;
 
-const Detail: React.FC<{ companyName: string }> = ({ companyName }) => {
+const Detail: React.FC = () => {
+  const { companyName, canRecruit, me } = useHireAccount();
   const { jobId = "" } = useParams();
   const navigate = useNavigate();
   const [job, setJob] = useState<HireJob | null | undefined>(undefined);
@@ -84,7 +86,7 @@ const Detail: React.FC<{ companyName: string }> = ({ companyName }) => {
   ].filter((f) => f.value);
 
   return (
-    <div className={`mx-auto px-5 pb-16 pt-6 sm:px-8 ${editing ? "max-w-[1120px]" : "max-w-4xl"}`}>
+    <div className={`mx-auto px-5 pb-16 pt-6 sm:px-8 ${editing || tab === "applicants" ? "max-w-[1120px]" : "max-w-4xl"}`}>
       <button type="button" onClick={() => navigate("/hire/workspace")} className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-zinc-600 hover:text-zinc-900">
         <ArrowLeft className="h-4 w-4" />All jobs
       </button>
@@ -96,11 +98,11 @@ const Detail: React.FC<{ companyName: string }> = ({ companyName }) => {
         </div>
         <div className="flex items-center gap-2">
           <label className="sr-only" htmlFor="job-status">Status</label>
-          <select id="job-status" value={job.status} disabled={busy} onChange={(e) => changeStatus(e.target.value as JobStatus)}
+          <select id="job-status" value={job.status} disabled={busy || !canRecruit} onChange={(e) => changeStatus(e.target.value as JobStatus)}
             className="h-10 rounded-xl border border-zinc-300 bg-white px-3 text-sm font-medium focus:border-[#0F6B38] focus:outline-none focus:ring-2 focus:ring-emerald-500/30">
             {STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
           </select>
-          {!editing && (
+          {!editing && canRecruit && (
             <button type="button" onClick={() => { setForm(fromJob(job)); setEditing(true); setParams({}, { replace: true }); }}
               className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-3.5 text-sm font-semibold hover:bg-zinc-50">
               <Pencil className="h-4 w-4" />Edit
@@ -133,9 +135,9 @@ const Detail: React.FC<{ companyName: string }> = ({ companyName }) => {
           </div>
         </div>
       ) : tab === "applicants" ? (
-        <ApplicantsPanel jobId={job.id} emptyHint="Share the job page and applications will show up here." actionLabel="Share this opening" onAction={() => setParams({ tab: "share" }, { replace: true })} />
+        <>{canRecruit && <ScreeningSettings job={job} onSaved={setJob} />}<ApplicantsPanel jobId={job.id} emptyHint="Share the job page and applications will show up here." actionLabel="Share this opening" onAction={() => setParams({ tab: "share" }, { replace: true })} /></>
       ) : tab === "share" ? (
-        <SharePanel job={job} busy={busy} onPublish={() => changeStatus("open")} />
+        <SharePanel job={job} busy={busy} refCode={me.ref_code} onPublish={() => changeStatus("open")} />
       ) : (
         <div className="mt-6 space-y-6">
           {(facts.length > 0 || details.skills.length > 0) && (
@@ -162,11 +164,11 @@ const Detail: React.FC<{ companyName: string }> = ({ companyName }) => {
             {job.must_haves.length ? <ul className="mt-3 list-disc space-y-1.5 pl-5 text-sm">{job.must_haves.map((m, i) => <li key={i}>{m}</li>)}</ul>
               : <p className="mt-3 text-sm text-zinc-500">None added.</p>}
           </section>
-          <div className="flex justify-end">
+          {canRecruit && <div className="flex justify-end">
             <button type="button" onClick={remove} disabled={busy} className="inline-flex items-center gap-1.5 text-sm font-medium text-rose-700 hover:underline">
               <Trash2 className="h-4 w-4" />Delete opening
             </button>
-          </div>
+          </div>}
         </div>
       )}
     </div>
@@ -174,9 +176,8 @@ const Detail: React.FC<{ companyName: string }> = ({ companyName }) => {
 };
 
 const HireJobDetail: React.FC = () => {
-  const { companyName } = useHireAccount();
   const { jobId } = useParams();
-  return <><WorkspaceSEO title="Job" /><Detail key={jobId} companyName={companyName} /></>;
+  return <><WorkspaceSEO title="Job" /><Detail key={jobId} /></>;
 };
 
 export default HireJobDetail;

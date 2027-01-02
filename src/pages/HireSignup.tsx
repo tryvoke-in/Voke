@@ -18,6 +18,9 @@ type Mode = "signup" | "signin";
 const HireSignup: React.FC = () => {
   const navigate = useNavigate();
   const [params] = useSearchParams();
+  // Invited colleagues come back to their invite. Only that page: never send people to an address from the link.
+  const invite = /^[0-9a-f-]{36}$/.exec(params.get("invite") ?? "")?.[0];
+  const next = invite ? `/hire/join/${invite}` : "/hire/workspace";
   const [mode, setMode] = useState<Mode>(params.get("mode") === "signin" ? "signin" : "signup");
   const [form, setForm] = useState({ name: "", company: "", email: "", password: "" });
   const [showPassword, setShowPassword] = useState(false);
@@ -50,8 +53,8 @@ const HireSignup: React.FC = () => {
           email,
           password: form.password,
           options: {
-            emailRedirectTo: `${window.location.origin}/hire/workspace`,
-            data: { account_type: "company", full_name: form.name.trim(), company_name: form.company.trim() },
+            emailRedirectTo: `${window.location.origin}${next}`,
+            data: { account_type: "company", full_name: form.name.trim(), ...(invite ? {} : { company_name: form.company.trim() }) },
           },
         });
         if (err) throw err;
@@ -66,7 +69,7 @@ const HireSignup: React.FC = () => {
         const { error: err } = await supabase.auth.signInWithPassword({ email, password: form.password });
         if (err) throw err;
       }
-      navigate("/hire/workspace", { replace: true });
+      navigate(next, { replace: true });
     } catch (err: any) {
       setError(err?.message || "Something went wrong. Please try again.");
     } finally {
@@ -78,12 +81,12 @@ const HireSignup: React.FC = () => {
     setError(null);
     const { error: err } = await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: `${window.location.origin}/hire/workspace` },
+      options: { redirectTo: `${window.location.origin}${next}` },
     });
     if (err) setError(err.message);
   };
 
-  const heading = mode === "signup" ? "Create your company account" : "Sign in to Voke for Companies";
+  const heading = mode === "signup" ? (invite ? "Create your account to join the team" : "Create your company account") : "Sign in to Voke for Companies";
 
   return (
     <div className="min-h-screen bg-[#f8faf9] font-sans text-zinc-900 antialiased">
@@ -135,7 +138,7 @@ const HireSignup: React.FC = () => {
                 {signedInAs && (
                   <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm">
                     You're signed in as <b>{signedInAs}</b>.{" "}
-                    <Link to="/hire/workspace" className="font-semibold text-[#0F6B38] underline underline-offset-2">Continue to your workspace</Link>
+                    <Link to={next} className="font-semibold text-[#0F6B38] underline underline-offset-2">Continue to your workspace</Link>
                   </div>
                 )}
 
@@ -160,9 +163,9 @@ const HireSignup: React.FC = () => {
                       <label className="block text-sm font-medium" htmlFor="su-name">Your name
                         <input id="su-name" required maxLength={120} autoComplete="name" value={form.name} onChange={set("name")} className={FIELD} />
                       </label>
-                      <label className="block text-sm font-medium" htmlFor="su-company">Company
+                      {!invite && <label className="block text-sm font-medium" htmlFor="su-company">Company
                         <input id="su-company" required maxLength={160} autoComplete="organization" value={form.company} onChange={set("company")} className={FIELD} />
-                      </label>
+                      </label>}
                     </>
                   )}
                   <label className="block text-sm font-medium" htmlFor="su-email">Work email

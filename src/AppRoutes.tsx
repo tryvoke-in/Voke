@@ -65,6 +65,13 @@ const HireWorkspace = lazy(() => import("./pages/HireWorkspace"));
 const HireLayout = lazy(() => import("./components/hire/dashboard/HireLayout"));
 const HireApplicants = lazy(() => import("./pages/HireApplicants"));
 const HireSettings = lazy(() => import("./pages/HireSettings"));
+const HireHome = lazy(() => import("./pages/HireHome"));
+const HireTeam = lazy(() => import("./pages/HireTeam"));
+const HireCandidate = lazy(() => import("./pages/HireCandidate"));
+const HireJoin = lazy(() => import("./pages/HireJoin"));
+const Careers = lazy(() => import("./pages/Careers"));
+const InterviewTime = lazy(() => import("./pages/InterviewTime"));
+const OfferLetter = lazy(() => import("./pages/OfferLetter"));
 const HireJobNew = lazy(() => import("./pages/HireJobNew"));
 const HireJobDetail = lazy(() => import("./pages/HireJobDetail"));
 const PublicJob = lazy(() => import("./pages/PublicJob"));
@@ -129,7 +136,15 @@ export const AppRoutes: React.FC = () => {
           <Route path="jobs/:jobId" element={<HireJobDetail />} />
           <Route path="applicants" element={<HireApplicants />} />
           <Route path="settings" element={<HireSettings />} />
+          <Route path="home" element={<HireHome />} />
+          <Route path="team" element={<HireTeam />} />
+          <Route path="candidates/:id" element={<HireCandidate />} />
         </Route>
+        <Route path="/hire/join/:token" element={<HireJoin />} />
+        {/* Links sent to candidates: no sign-in */}
+        <Route path="/careers/:slug" element={<Careers />} />
+        <Route path="/interview-time/:token" element={<InterviewTime />} />
+        <Route path="/offer/:token" element={<OfferLetter />} />
         {/* Public apply page for a company opening: no sign-in */}
         <Route path="/jobs/:slug" element={<PublicJob />} />
         <Route path="/dsa-sheet" element={<DSASheet />} />

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { Briefcase, Loader2 } from "lucide-react";
 import { useHireAccount } from "@/components/hire/dashboard/HireLayout";
 import { WorkspaceSEO } from "@/components/hire/dashboard/WorkspaceSEO";
@@ -20,7 +20,7 @@ const VIEWS: Record<HireJob["status"], { title: string; empty: string }> = {
   closed: { title: "Closed jobs", empty: "No closed jobs. Jobs you stop hiring for move here." },
 };
 
-const Jobs: React.FC<{ displayName: string }> = ({ displayName }) => {
+const Jobs: React.FC<{ displayName: string; canRecruit: boolean }> = ({ displayName, canRecruit }) => {
   const navigate = useNavigate();
   const [jobs, setJobs] = useState<HireJob[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +49,7 @@ const Jobs: React.FC<{ displayName: string }> = ({ displayName }) => {
   const shown = view ? jobs.filter((j) => j.status === view) : jobs;
 
   // First visit: go straight to "Let's create your opening".
-  if (jobs.length === 0 && !view) {
+  if (jobs.length === 0 && !view && canRecruit) {
     return (
       <div className="mx-auto max-w-2xl px-5 pb-20 pt-12 sm:pt-16">
         <div className="mb-8 flex justify-center"><Steps current="Describe" /></div>
@@ -102,8 +102,9 @@ const Jobs: React.FC<{ displayName: string }> = ({ displayName }) => {
 };
 
 const HireWorkspace: React.FC = () => {
-  const { displayName } = useHireAccount();
-  return <><WorkspaceSEO title="Jobs" /><Jobs displayName={displayName} /></>;
+  const { displayName, canRecruit, me } = useHireAccount();
+  if (me.role === "interviewer") return <Navigate to="/hire/workspace/home" replace />;
+  return <><WorkspaceSEO title="Jobs" /><Jobs displayName={displayName} canRecruit={canRecruit} /></>;
 };
 
 export default HireWorkspace;

@@ -36,6 +36,10 @@ interface RoleDetails {
   skills: string[];
   start_date: string | null;
   country: string;
+  /** Rate each resume as it arrives. */
+  ai_screening: boolean;
+  /** What the recruiter tells the AI beyond the job post. */
+  screening_guide: string;
 }
 
 export interface HireJob extends Partial<RoleDetails> {
@@ -72,7 +76,7 @@ export interface JobDraft {
   country?: string;
 }
 
-export interface JobInput extends RoleDetails {
+export interface JobInput extends Omit<RoleDetails, "ai_screening" | "screening_guide">, Partial<Pick<RoleDetails, "ai_screening" | "screening_guide">> {
   company_name: string;
   title: string;
   description: string;
@@ -83,7 +87,18 @@ export interface JobInput extends RoleDetails {
   status: JobStatus;
 }
 
-export type ApplicationStatus = "new" | "shortlisted" | "rejected";
+export type ApplicationStatus = "new" | "shortlisted" | "interview" | "offer" | "hired" | "rejected";
+
+export const STAGES: { value: ApplicationStatus; label: string }[] = [
+  { value: "new", label: "New" }, { value: "shortlisted", label: "Shortlisted" }, { value: "interview", label: "Interview" },
+  { value: "offer", label: "Offer" }, { value: "hired", label: "Hired" }, { value: "rejected", label: "Rejected" },
+];
+
+export interface AiReport {
+  summary: string;
+  verdict: "strong" | "maybe" | "weak";
+  checks: { requirement: string; met: "yes" | "unclear" | "no"; evidence: string }[];
+}
 
 export interface JobApplication {
   id: string;
@@ -93,6 +108,9 @@ export interface JobApplication {
   resume_path: string;
   status: ApplicationStatus;
   created_at: string;
+  source: string | null;
+  ai_score: number | null;
+  ai_report: AiReport | null;
   /** Only when listing across jobs. */
   company_jobs?: { id: string; title: string } | null;
 }
@@ -131,7 +149,7 @@ export const publicJobUrl = (title: string, publicId: string): string => {
 
 /** True when PostgREST says the table or a column is missing, i.e. a migration has not been applied yet. */
 export const isSetupMissing = (message: string) =>
-  /company_jobs|job_applications/.test(message) && /(does not exist|schema cache|Could not find)/i.test(message);
+  /company_jobs|job_applications|company_id|ai_screening/.test(message) && /(does not exist|schema cache|Could not find)/i.test(message);
 
 const friendly = (message: string) =>
   isSetupMissing(message) ? "The jobs database isn't up to date. Apply the company_jobs migrations, then try again." : message;
@@ -185,7 +203,7 @@ export const hireJobsService = {
 
   /** One job's applicants, or everyone across the company's jobs. Newest first. */
   async applications(jobId?: string): Promise<JobApplication[]> {
-    const columns = "id, name, email, phone, resume_path, status, created_at";
+    const columns = "id, name, email, phone, resume_path, status, created_at, source, ai_score, ai_report";
     const query = db.from("job_applications").select(jobId ? columns : `${columns}, company_jobs(id, title)`).order("created_at", { ascending: false });
     return unwrap<JobApplication[]>(await (jobId ? query.eq("job_id", jobId) : query)) ?? [];
   },

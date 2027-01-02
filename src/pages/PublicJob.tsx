@@ -44,6 +44,7 @@ const ApplyForm: React.FC<{ job: Job }> = ({ job }) => {
     const data = new FormData(e.currentTarget);
     data.set("id", job.public_id);
     data.set("resume", file);
+    data.set("source", new URLSearchParams(window.location.search).get("src") ?? "");
     setBusy(true);
     setError(null);
     try { await publicJobsService.apply(data); setDone(true); }

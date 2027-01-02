@@ -1,10 +1,11 @@
 /** Public endpoint for company openings; see handler.ts. Deploy with --no-verify-jwt: candidates are signed out. */
 import { clientIp, getAdminClient, rateLimit } from "../_shared/auth.ts";
+import { screenApplication } from "../_shared/hire-screening.ts";
 import { type Deps, handle, type JobRow } from "./handler.ts";
 
 const BUCKET = "job-applications";
 const COLUMNS =
-  "id, public_id, status, company_name, title, designation, department, description, location, work_mode, employment_type, experience_min, experience_max, skills, start_date, must_haves, country, published_at, updated_at";
+  "id, public_id, status, company_name, title, designation, department, description, location, work_mode, employment_type, experience_min, experience_max, skills, start_date, must_haves, country, published_at, updated_at, ai_screening";
 const PAGE = 1000; // the API returns at most this many rows at a time
 
 const deps: Deps = {
@@ -32,10 +33,15 @@ const deps: Deps = {
   },
   async insertApplication(row) {
     // deno-lint-ignore no-explicit-any
-    const { error } = await (getAdminClient() as any).from("job_applications").insert(row);
-    if (error?.code === "23505") return "duplicate";
+    const { data, error } = await (getAdminClient() as any).from("job_applications").insert(row).select("id").single();
+    if (error?.code === "23505") return null;
     if (error) throw new Error(error.message);
-    return "ok";
+    return data;
+  },
+  screenLater(id) {
+    const job = screenApplication(id).catch((e) => console.error("[job-apply] screening:", (e as Error).message));
+    // deno-lint-ignore no-explicit-any
+    (globalThis as any).EdgeRuntime?.waitUntil(job);
   },
   allow: rateLimit,
   ip: clientIp,

@@ -3,7 +3,7 @@
  *
  * POST JSON { id }                                   -> { job } (open jobs only; never the interview questions or owner)
  * POST JSON { feed: true }                          -> { jobs } (every open job, for the job board feed and sitemap)
- * POST multipart { id, name, email, phone, resume }  -> { ok: true }
+ * POST multipart { id, name, email, phone, resume, source? }  -> { ok: true }
  *
  * Storage and database access is passed in so the rules can be tested without a live project.
  */
@@ -11,7 +11,7 @@ export interface JobRow {
   id: string; public_id: string; status: string; company_name: string; title: string; designation: string | null;
   department: string | null; description: string; location: string | null; work_mode: string | null; employment_type: string;
   experience_min: number | null; experience_max: number | null; skills: string[]; start_date: string | null; must_haves: string[];
-  country: string; published_at: string; updated_at: string;
+  country: string; published_at: string; updated_at: string; ai_screening: boolean;
 }
 
 export interface Deps {
@@ -19,8 +19,10 @@ export interface Deps {
   openJobs(): Promise<JobRow[]>;
   uploadResume(path: string, bytes: Uint8Array, contentType: string): Promise<void>;
   removeResume(path: string): Promise<void>;
-  /** Resolves to "duplicate" when this email already applied to the job. */
-  insertApplication(row: { job_id: string; name: string; email: string; phone: string; resume_path: string }): Promise<"ok" | "duplicate">;
+  /** Resolves to null when this email already applied to the job. */
+  insertApplication(row: { job_id: string; name: string; email: string; phone: string; resume_path: string; source: string | null }): Promise<{ id: string } | null>;
+  /** Starts AI screening without making the candidate wait. */
+  screenLater(applicationId: string): void;
   allow(bucket: string, limit: number, windowSeconds: number): Promise<boolean>;
   ip(req: Request): string;
 }
@@ -99,17 +101,20 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
 
     const path = `${job.id}/${crypto.randomUUID()}.${kind.ext}`;
     await deps.uploadResume(path, bytes, kind.type);
-    let result: "ok" | "duplicate";
+    // Where the link was shared, e.g. "linkedin" or "ref-<colleague's code>". Anything odd is dropped.
+    const source = /^[a-z0-9-]{2,40}$/.exec(text(form, "source").toLowerCase())?.[0] ?? null;
+    let saved: { id: string } | null;
     try {
-      result = await deps.insertApplication({ job_id: job.id, name, email, phone, resume_path: path });
+      saved = await deps.insertApplication({ job_id: job.id, name, email, phone, resume_path: path, source });
     } catch (e) {
       await deps.removeResume(path).catch(() => {});
       throw e;
     }
-    if (result === "duplicate") {
+    if (!saved) {
       await deps.removeResume(path).catch(() => {});
       return fail("You've already applied to this opening with this email.", 409);
     }
+    if (job.ai_screening) deps.screenLater(saved.id);
     return reply({ ok: true });
   } catch (e) {
     console.error("[job-apply]", (e as Error).message);

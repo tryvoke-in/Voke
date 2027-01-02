@@ -1,18 +1,27 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { User } from "@supabase/supabase-js";
 import { Loader2, Menu } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { VokeLoader } from "@/components/ui/VokeLoader";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Workspace, hireTeamService } from "@/services/hireTeamService";
 import { FIELD } from "./formStyles";
 import { HireSidebar } from "./HireSidebar";
+import { ErrorNote, SECONDARY } from "./ui";
 import { useWorkspaceCounts } from "./useWorkspaceCounts";
 
 export interface HireAccount {
   user: User;
   companyName: string;
   displayName: string;
+  me: Workspace["me"];
+  company: Workspace["company"];
+  team: Workspace["team"];
+  /** Can add jobs and run hiring: admins and recruiters. */
+  canRecruit: boolean;
+  /** Fetches the workspace again after the team or settings change. */
+  reload: () => Promise<void>;
 }
 
 interface Props {
@@ -21,13 +30,13 @@ interface Props {
 }
 
 /**
- * Wraps the dashboard: signed-out visitors go to sign in, and anyone without a company
- * name (Google sign-up, or a student login reused here) is asked for one before continuing.
- * Company details live in the account's own metadata.
+ * Wraps the dashboard: signed-out visitors go to sign in, then their company workspace loads.
+ * Anyone without one gets a new workspace, named from sign-up or, for Google sign-ups and student logins, asked for here.
  */
 export const HireAccountGate: React.FC<Props> = ({ children }) => {
   const navigate = useNavigate();
   const [user, setUser] = useState<User | null | undefined>(undefined);
+  const [workspace, setWorkspace] = useState<Workspace | null | undefined>(undefined);
   const [company, setCompany] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,16 +51,18 @@ export const HireAccountGate: React.FC<Props> = ({ children }) => {
     const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
       if (!active) return;
       if (!session) navigate("/hire/signup?mode=signin", { replace: true });
-      else setUser(session.user); // e.g. the company name changed in Settings
+      else setUser(session.user);
     });
     return () => { active = false; sub.subscription.unsubscribe(); };
   }, [navigate]);
 
-  if (!user) return <VokeLoader message="Loading your account..." />;
-
-  const meta = (user.user_metadata || {}) as Record<string, string | undefined>;
-  const companyName = meta.account_type === "company" ? meta.company_name?.trim() : "";
-  const displayName = meta.full_name || meta.name || user.email || "there";
+  const userId = user?.id;
+  const signUpName = user?.user_metadata?.account_type === "company" ? (user.user_metadata.company_name as string | undefined)?.trim() : undefined;
+  const reload = useCallback(async () => {
+    try { setWorkspace(await hireTeamService.workspace(signUpName)); setError(null); }
+    catch (e: any) { setError(e.message); }
+  }, [signUpName]);
+  useEffect(() => { if (userId) void reload(); }, [userId, reload]);
 
   const signOut = async () => {
     await supabase.auth.signOut();
@@ -62,13 +73,17 @@ export const HireAccountGate: React.FC<Props> = ({ children }) => {
     e.preventDefault();
     setSaving(true);
     setError(null);
-    const { data, error: err } = await supabase.auth.updateUser({ data: { account_type: "company", company_name: company.trim() } });
+    try { setWorkspace(await hireTeamService.workspace(company.trim())); }
+    catch (err: any) { setError(err.message); }
     setSaving(false);
-    if (err) setError(err.message);
-    else if (data.user) setUser(data.user);
   };
 
-  if (!companyName) {
+  if (user && workspace === undefined && error) {
+    return <Frame onSignOut={signOut}><div className="mx-auto max-w-md space-y-4 px-5 py-16 text-center"><ErrorNote>{error}</ErrorNote><button type="button" onClick={reload} className={SECONDARY}>Try again</button></div></Frame>;
+  }
+  if (!user || workspace === undefined) return <VokeLoader message="Loading your account..." />;
+
+  if (!workspace) {
     return (
       <Frame onSignOut={signOut}>
         <div className="mx-auto max-w-md px-5 py-16">
@@ -90,22 +105,25 @@ export const HireAccountGate: React.FC<Props> = ({ children }) => {
   }
 
   return (
-    <Frame companyName={companyName} email={user.email ?? undefined} onSignOut={signOut}>
-      {children({ user, companyName, displayName })}
+    <Frame workspace={workspace} email={user.email ?? undefined} onSignOut={signOut}>
+      {children({
+        user, companyName: workspace.company.name, displayName: workspace.me.name, ...workspace,
+        canRecruit: workspace.me.role === "admin" || workspace.me.role === "recruiter", reload,
+      })}
     </Frame>
   );
 };
 
-const Frame: React.FC<{ companyName?: string; email?: string; onSignOut: () => void; children: React.ReactNode }> = ({
-  companyName, email, onSignOut, children,
+const Frame: React.FC<{ workspace?: Workspace; email?: string; onSignOut: () => void; children: React.ReactNode }> = ({
+  workspace, email, onSignOut, children,
 }) => {
   const { pathname, search } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
-  const counts = useWorkspaceCounts(!!companyName);
+  const counts = useWorkspaceCounts(!!workspace);
   useEffect(() => setMenuOpen(false), [pathname, search]);
 
   // Still being asked for the company name: nothing to navigate to yet.
-  if (!companyName) {
+  if (!workspace) {
     return (
       <div className="min-h-screen bg-[#f8faf9] font-sans text-zinc-900 antialiased">
         <div className="flex justify-end p-4"><button type="button" onClick={onSignOut} className="text-sm font-medium text-zinc-600 hover:text-zinc-900">Sign out</button></div>
@@ -114,7 +132,7 @@ const Frame: React.FC<{ companyName?: string; email?: string; onSignOut: () => v
     );
   }
 
-  const sidebar = <HireSidebar companyName={companyName} email={email} counts={counts} onSignOut={onSignOut} />;
+  const sidebar = <HireSidebar workspace={workspace} email={email} counts={counts} onSignOut={onSignOut} />;
   return (
     <div className="min-h-screen bg-[#f8faf9] font-sans text-zinc-900 antialiased lg:pl-60">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 border-r border-zinc-200 lg:block">{sidebar}</aside>
@@ -127,7 +145,7 @@ const Frame: React.FC<{ companyName?: string; email?: string; onSignOut: () => v
             {sidebar}
           </SheetContent>
         </Sheet>
-        <span className="truncate font-semibold">{companyName}</span>
+        <span className="truncate font-semibold">{workspace.company.name}</span>
       </header>
       <main>{children}</main>
     </div>
